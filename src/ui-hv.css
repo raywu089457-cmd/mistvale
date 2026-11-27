@@ -3635,8 +3635,8 @@ html body #game-ui #hd2d-cam>.cam-more::before{content:"•••";font:700 9px/
 html body #game-ui #hd2d-cam.open>.cam-more::before{content:"×";font-size:18px;color:var(--hv-gold)}
 @media(pointer:coarse){
   :root{--cam-h:44px}
-  html body #game-ui #hd2d-cam:not(.open)>[data-action=camTilt]{display:none!important}
-  html body #game-ui #hd2d-cam:not(.open)>.cam-more::before{content:"3D";font-size:13px}
+  html body #game-ui #hd2d-cam>[data-action=camTilt]{display:none!important}
+  html body #game-ui #hd2d-cam:not(.open)>.cam-more::before{content:"3D ▾";font-size:12px;letter-spacing:0}
 }
 @media(hover:hover) and (pointer:fine){
   html body #game-ui #hd2d-cam>button[data-tip]:hover::after,html body #game-ui #hd2d-cam>button[data-tip]:focus-visible::after{left:0!important}
