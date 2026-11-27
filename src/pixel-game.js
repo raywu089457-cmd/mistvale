@@ -268,7 +268,7 @@ function sanitizeAffLast(v, now, oldDay) {
 }
 
 // 2026-11-26 拿掉日夜:「夜晚變暗」(night)設定一起拿掉;舊存檔的 settings.night 讀檔時直接丟掉
-const DEFAULT_SETTINGS = { quality: 'high', dpr: 'auto', fps: 30, shadows: true, shake: true, uiScale: 'auto' };
+const DEFAULT_SETTINGS = { quality: 'high', dpr: 'auto', fps: 30, shadows: true, shake: true, dither: false, uiScale: 'auto' };
 // Additional dynamic counter keys written during gameplay that are not initialized in fresh().
 const EXTRA_COUNT_KEYS = ['autoJunk', 'autoJunkGold', 'gemsBought', 'gemsBoughtGold', 'matSold', 'matSoldGold', 'merchantBuys', 'promoted', 'skills', 'tradeGold', 'wandererPurchases', 'recruitDeclined'];
 // Legacy class IDs removed on 2026-10-24 (ranger/witchhunter -> archer) and 2026-11-22 (traveler -> berserker).
@@ -348,6 +348,7 @@ function normalizeSettings(raw) {
     if (raw.fps === 60 || raw.fps === 30) s.fps = raw.fps;
     if (typeof raw.shadows === 'boolean') s.shadows = raw.shadows;
     if (typeof raw.shake === 'boolean') s.shake = raw.shake;
+    if (typeof raw.dither === 'boolean') s.dither = raw.dither;
     if (raw.uiScale === 'auto') s.uiScale = 'auto'; else if (Number.isFinite(raw.uiScale)) s.uiScale = [1, 1.15, 1.3, 1.5].reduce((a, b) => Math.abs(b - raw.uiScale) < Math.abs(a - raw.uiScale) ? b : a);   /* 2026-11-11:介面只放大不縮小,舊的 0.75/0.85 落到 1 */   // '自動' 或級距(0.75/0.85/1/1.15/1.3/1.5)；舊存檔的數字(0.95、1.4…)夾到最近級距，其他一律 'auto'
   }
   return s;

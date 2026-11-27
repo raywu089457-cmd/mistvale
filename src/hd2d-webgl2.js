@@ -468,6 +468,7 @@ uniform sampler2D uCloudTex;
 uniform sampler2D uGroundTex;
 uniform sampler2D uVillageTex;
 
+uniform float uDither;   // 1 = 舊的 Bayer 抖動(復古顆粒), 0 = 硬色階(預設)
 uniform vec3 uCamPos;
 uniform vec3 uCamRight;
 uniform vec3 uCamUp;
@@ -508,7 +509,7 @@ float bayer4x4(ivec2 p) {
      3.5/16.0, 11.5/16.0,  1.5/16.0,  9.5/16.0,
     15.5/16.0,  7.5/16.0, 13.5/16.0,  5.5/16.0
   );
-  return b[idx];
+  return uDither > 0.5 ? b[idx] : 0.5;
 }
 
 vec3 ditherStep2(vec3 a, vec3 b, float t, float bayer) {
@@ -1312,6 +1313,7 @@ uniform sampler2D uT[${n}];
 uniform sampler2D uSceneMeta;
 uniform vec2 uView;
 uniform vec3 uMistTint;
+uniform float uDither;
 
 in vec2 vUV;
 in vec4 vC;
@@ -1336,7 +1338,7 @@ float bayer4(ivec2 p) {
      3.5/16.0, 11.5/16.0,  1.5/16.0,  9.5/16.0,
     15.5/16.0,  7.5/16.0, 13.5/16.0,  5.5/16.0
   );
-  return b[idx];
+  return uDither > 0.5 ? b[idx] : 0.5;
 }
 
 void main() {
@@ -1439,6 +1441,7 @@ uniform vec3 uCamPos;
 uniform vec3 uSunDir;
 uniform float uTime;
 uniform float uGhost;
+uniform float uDither;
 uniform int uPointCount;
 uniform vec4 uPointPos[12];
 uniform vec3 uPointCol[12];
@@ -1455,7 +1458,7 @@ ${MESH_SHARED}
 void main() {
   ivec2 pix = ivec2(gl_FragCoord.xy);
   float bayer = bayer4x4(pix);
-  if (uGhost > 0.5 && ((pix.x + pix.y) & 1) == 1) discard;   // 擺放預覽:棋盤格半透明
+  if (uGhost > 0.5 && uDither > 0.5 && ((pix.x + pix.y) & 1) == 1) discard;   // 擺放預覽:棋盤格半透明
   int pb = int(vPart * 255.0 + 0.5);
   int mat = pb >> 5;
   vec3 N = normalize(vN);
@@ -1508,7 +1511,7 @@ void main() {
     }
   }
   col = applySteppedMist(col, rd, dist, vWP.y, bayer);
-  if (uGhost > 0.5) col = mix(col, vec3(0.86, 0.95, 0.66), 0.35);
+  if (uGhost > 0.5) col = mix(col, vec3(0.86, 0.95, 0.66), uDither > 0.5 ? 0.35 : 0.6);
 
   float normZ = clamp(vViewZ / MAX_VIEW_Z, 0.0, 1.0);
   float u16 = floor(normZ * 65535.0 + 0.5);
@@ -1597,6 +1600,14 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   let camX = VC_X, camZ = VC_Z, camLiftY = 0;
   let camYaw = DEFAULT_YAW, targetYaw = DEFAULT_YAW;
   let camPitch = DEFAULT_PITCH, targetPitch = DEFAULT_PITCH;
+  // 場景解析度:放大時像素變粗(手機一個場景像素約 2.5 個螢幕像素),放大到 >2x 起把場景高度慢慢加到 1.5 倍(四捨五入到 1/8 級距,避免一直重配 FBO)
+  let sceneBoostOn = true;
+  function sceneTargetHeight() {
+    const base = qualityHigh ? (isCoarseDevice ? 320 : 400) : 260;
+    if (!qualityHigh || !sceneBoostOn) return base;
+    const f = Math.round(Math.max(1, Math.min(1.5, 1 + (curScale - 2) * 0.25)) * 8) / 8;
+    return Math.round(base * f);
+  }
   let presetIdx = 0;
 
   let cssW = 800, cssH = 500, dpr = 1, W = 800, H = 500;
@@ -1618,7 +1629,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     focalPx = (cssH * 0.5) / TAN_HALF_FOV;
     camDist = focalPx / (WORLD_TO_LOGICAL * curScale);
     {
-      const sceneTargetH = qualityHigh ? (isCoarseDevice ? 320 : 400) : 260;
+      const sceneTargetH = sceneTargetHeight();
       meshDensity = (Math.min(sceneTargetH, cssH * 2) / cssH) * WORLD_TO_LOGICAL * curScale;
       const want = meshLod ? meshDensity >= MESH_LOD_OFF : meshDensity >= MESH_LOD_ON;
       if (want !== meshLod) { meshLod = want; smapDirty = true; }
@@ -1803,6 +1814,12 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     }
   }
 
+  // 俯／仰按鈕:每按一次改 ~7°(0.12 rad),夾在 orbitBy 同一組上下限(0.23~1.18);回傳目標角度(度)
+  function tiltStep(dir) {
+    orbitBy(0, (dir < 0 ? -1 : 1) * 0.12, false);
+    return Math.round((targetPitch * 180) / Math.PI);
+  }
+
   function cycleTilt() {
     presetIdx = (presetIdx + 1) % PITCH_PRESETS.length;
     targetPitch = PITCH_PRESETS[presetIdx];
@@ -1851,6 +1868,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   let shadowFbo = null, shadowFboTex = null, shadowW = 0, shadowH = 0, shadowFboEntry = null;
   let compFbo = null, compColorTex = null, compDepthTex = null, compW = 0, compH = 0;
   let postFxOn = true;
+  let ditherOn = false;   // 預設關:硬色階,沒有 Bayer 顆粒
   const pointPosArr = new Float32Array(12 * 4);
   const pointColArr = new Float32Array(12 * 3);
   let pointLightCount = 0;
@@ -2077,6 +2095,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   const meshActive = () => meshLive() && (decorCount > 0 || bldList.length > 0 || !!ghost);
   function bindSmapUniforms(prog, U) {
     const on = meshActive() ? 1 : 0;
+    gl.uniform1f(gl.getUniformLocation(prog, 'uDither'), ditherOn ? 1 : 0);
     if (U) { gl.uniformMatrix4fv(U.uSunMat, false, sunMat); gl.uniform4f(U.uSmapP, 1 / Math.max(1, smapSize), smapBias, on, 0); }
     else {
       gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uSunMat'), false, sunMat);
@@ -2452,7 +2471,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
 
   const isCoarseDevice = !!(globalThis.matchMedia?.('(pointer:coarse)')?.matches);
   function ensureSceneFbo() {
-    const targetH = qualityHigh ? (isCoarseDevice ? 320 : 400) : 260;
+    const targetH = sceneTargetHeight();
     const sw = Math.max(160, Math.round(targetH * (W / Math.max(1, H))));
     const sh = Math.max(120, targetH);
     if (sceneColorTex && sceneW === sw && sceneH === sh) return;
@@ -2576,11 +2595,19 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     curAnchorX = tag.ax; curAnchorY = tag.ay; curAnchorZ = tag.az;
   }
 
+  const degenStat = { sprites: 0, last: null, shadows: 0, lastShadow: null, shadowsClipped: 0, shadowsSkipped: 0 };
+  let shadowClipOn = true;   // 驗收用:關掉可重現修正前的破圖
+  const SHADOW_NEAR = 0.6;   // 影子四邊形角落的最小視深(> 頂點著色器的 0.25 夾制,留餘裕)
   function putSprite(L, t, a, b, c, d, e, f, u0, v0, u1, v1, cr, cg, cb, ca, mode = 0) {
     if ((L.n + 1) * SPRITE_FL > L.f.length) {
       const nf = new Float32Array(L.f.length * 2);
       nf.set(L.f);
       L.f = nf;
+    }
+    // 破圖偵測(只計數,不改畫面):基底向量不是有限數,或比整個畫面大很多倍 → 會拉成貫穿畫面的細線
+    const big = 4 * Math.max(cssW, cssH);
+    if (!(Number.isFinite(a + b + c + d + e + f)) || Math.abs(a) > big || Math.abs(b) > big || Math.abs(c) > big || Math.abs(d) > big) {
+      degenStat.sprites++; degenStat.last = { a, b, c, d, e, f, vz: curViewZ, world: curIsWorld };
     }
     const i = L.n * SPRITE_FL;
     L.t[L.n++] = t;
@@ -2615,16 +2642,42 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     // 4 world-space ground corners: 0=top-left, 1=top-right, 2=bot-left(foot), 3=bot-right(foot)
     const x2 = curAnchorX - rx, z2 = curAnchorZ - rz;
     const x3 = curAnchorX + rx, z3 = curAnchorZ + rz;
-    const x0 = x2 + tipDx, z0 = z2 + tipDz;
-    const x1 = x3 + tipDx, z1 = z3 + tipDz;
+    let clipKeep = 1;
+    let x0 = x2 + tipDx, z0 = z2 + tipDz;
+    let x1 = x3 + tipDx, z1 = z3 + tipDz;
 
-    const y0 = terrainHeight(x0, z0) + 0.03;
-    const y1 = terrainHeight(x1, z1) + 0.03;
     const y2 = terrainHeight(x2, z2) + 0.03;
     const y3 = terrainHeight(x3, z3) + 0.03;
+    let y0 = terrainHeight(x0, z0) + 0.03;
+    let y1 = terrainHeight(x1, z1) + 0.03;
+
+    // 近平面裁切(破圖修正):角落在鏡頭後面或貼臉時,頂點著色器把 vz 夾到 0.25,x/vz 會爆成幾萬像素,
+    // 影子四邊形就變成貫穿整個畫面的細長條。這裡先在世界座標把「腳→影尖」的邊裁在近平面前面(影子變短,貼圖 v 跟著縮),
+    // 腳本身已經貼臉就整張不畫。
+    const vzOf = (wx, wy, wz) => -((wx - camPos[0]) * camBack[0] + (wy - camPos[1]) * camBack[1] + (wz - camPos[2]) * camBack[2]);
+    let vzMin = Infinity;
+    if (shadowClipOn) {
+      const f2 = vzOf(x2, y2, z2), f3 = vzOf(x3, y3, z3), t0 = vzOf(x0, y0, z0), t1 = vzOf(x1, y1, z1);
+      if (Math.min(f2, f3) < SHADOW_NEAR) { degenStat.shadowsSkipped++; return; }
+      let keep = 1;
+      if (t0 < SHADOW_NEAR) keep = Math.min(keep, (f2 - SHADOW_NEAR) / (f2 - t0));
+      if (t1 < SHADOW_NEAR) keep = Math.min(keep, (f3 - SHADOW_NEAR) / (f3 - t1));
+      if (keep < 1) {
+        if (keep < 0.06) { degenStat.shadowsSkipped++; return; }
+        degenStat.shadowsClipped++;
+        x0 = x2 + (x0 - x2) * keep; z0 = z2 + (z0 - z2) * keep;
+        x1 = x3 + (x1 - x3) * keep; z1 = z3 + (z1 - z3) * keep;
+        y0 = terrainHeight(x0, z0) + 0.03; y1 = terrainHeight(x1, z1) + 0.03;
+        clipKeep = keep;
+      }
+      vzMin = Math.min(f2, f3, vzOf(x0, y0, z0), vzOf(x1, y1, z1));
+    }
+    if (!shadowClipOn) vzMin = Math.min(vzOf(x2, y2, z2), vzOf(x3, y3, z3), vzOf(x0, y0, z0), vzOf(x1, y1, z1));
+    if (vzMin < 0.25) { degenStat.shadows++; degenStat.lastShadow = { minVz: +vzMin.toFixed(3), kind }; }   // 裁切後不該再有(回歸檢查看這個計數)
 
     let u0 = Math.max(0, sx) / e.w, v0 = Math.max(0, sy) / e.h;
     let u1 = Math.min(e.w, sx + sw) / e.w, v1 = Math.min(e.h, sy + sh) / e.h;
+    if (clipKeep < 1) v0 = v1 + (v0 - v1) * clipKeep;   // 影尖那端被裁短,貼圖只取靠腳的那一段
     if (flip) { const tmp = u0; u0 = u1; u1 = tmp; }
 
     const L = shadow3DList;
@@ -2723,6 +2776,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     gl.useProgram(spriteProg);
     gl.bindVertexArray(spriteVao);
     gl.uniform2f(gl.getUniformLocation(spriteProg, 'uView'), W, H);
+    gl.uniform1f(gl.getUniformLocation(spriteProg, 'uDither'), ditherOn ? 1 : 0);
 
     // Mist tint follows camera look azimuth relative to sun
     const lookX = -camBack[0], lookZ = -camBack[2], ll = Math.hypot(lookX, lookZ) || 1;
@@ -3116,6 +3170,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     setTarget,
     orbitBy,
     cycleTilt,
+    tiltStep,
     resetAngle,
     rotDir,
     dirFromScreen,
@@ -3126,6 +3181,9 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     restoreDepthTag,
     castShadow3D,
     setPointLights,
+    setSceneBoost: on => { sceneBoostOn = !!on; },
+    setDither: on => { ditherOn = !!on; },
+    isDitherOn: () => ditherOn,
     togglePostFx: () => { postFxOn = !postFxOn; return postFxOn; },
     isPostFxOn: () => postFxOn,
     targetXZ: () => ({ x: camX, z: camZ }),
@@ -3141,6 +3199,8 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
       target: [+(camX.toFixed(2)), +(camZ.toFixed(2))],
       sceneRes: [sceneW, sceneH],
     }),
+    degenStat: () => degenStat,
+    setShadowClip: on => { shadowClipOn = !!on; },
     stats: () => ({
       mode: 'hd2d-webgl2', lost, draws, instances: inst, shadows3D: shadow3DList.n,
       textures: reg.size, mb: +(bytes / 1048576).toFixed(1), uploads,
