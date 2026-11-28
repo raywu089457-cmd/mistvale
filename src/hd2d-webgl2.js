@@ -41,7 +41,8 @@ const SUN_DIR = (() => {
 
 export const DEFAULT_YAW = Math.PI * 0.25;  // +45 deg: camera at (+x, +y, +z) looking (-x, -z), matching Mistvale compass
 export const DEFAULT_PITCH = 0.56;          // ~32.1 deg: classic HD-2D diorama tilt
-export const PITCH_PRESETS = [0.56, 0.23, 0.94]; // Standard (32°), Sunset Horizon Vista (13°), High Tactical (54°)
+export const PITCH_MIN = 0.23, PITCH_MAX = 1.18;   // 俯仰範圍(約 13°~68°),拉桿與按鍵、雙指共用
+export const DOF_MAX = 1.25;                       // 景深強度上限(1 = 原本的移軸景深與光暈強度)
 
 // Deterministic integer hash & smooth value noise / FBM for 3D terrain sculpting
 function hash2(ix, iz, seed) {
@@ -516,6 +517,12 @@ vec3 ditherStep2(vec3 a, vec3 b, float t, float bayer) {
   return (clamp(t, 0.0, 1.0) > bayer) ? b : a;
 }
 
+// 天空/霧/遠景用:抖動關掉時改成連續漸層(硬色階在這些大面積區域會變成不明色塊與硬接縫);近景地形與建築仍用 ditherStep2 保持銳利
+vec3 softMix(vec3 a, vec3 b, float t, float bayer) {
+  t = clamp(t, 0.0, 1.0);
+  return uDither > 0.5 ? ((t > bayer) ? b : a) : mix(a, b, t);
+}
+
 bool inHeightMap(vec2 xz) {
   return xz.x >= MAP_MIN_X && xz.x < MAP_MIN_X + MAP_WORLD &&
          xz.y >= MAP_MIN_Z && xz.y < MAP_MIN_Z + MAP_WORLD;
@@ -593,11 +600,11 @@ vec3 evalSky(vec3 rd, float bayer) {
   float tSky = clamp(hFactor * maxBand, 0.0, 5.999);
   int idx0 = int(floor(tSky));
   int idx1 = min(idx0 + 1, 6);
-  vec3 col = (fract(tSky) > bayer) ? skyPal[idx1] : skyPal[idx0];
+  vec3 col = softMix(skyPal[idx0], skyPal[idx1], fract(tSky), bayer);
 
   if (elev < 0.25 && sunAzAlign < 0.48) {
     float lavAmt = (1.0 - elev / 0.25) * (1.0 - sunAzAlign / 0.48) * 0.70;
-    col = ditherStep2(col, vec3(0.620, 0.514, 0.745), lavAmt, bayer);
+    col = softMix(col, vec3(0.620, 0.514, 0.745), lavAmt, bayer);
   }
 
   vec3 skySun = normalize(vec3(uSunDir.x, 0.095, uSunDir.z));
@@ -612,12 +619,18 @@ vec3 evalSky(vec3 rd, float bayer) {
   float rayBeam = pow(spoke1 * 0.65 + spoke2 * 0.35, 3.8);
   float rayFalloff = smoothstep(0.76, 0.05, sunDist) * smoothstep(-0.04, 0.03, rd.y);
   float rayStrength = rayBeam * rayFalloff * 0.88;
-  if (rayStrength > bayer * 0.55 + 0.08) {
-    vec3 rayCol = (sunDist < 0.22) ? vec3(1.000, 0.914, 0.702) : vec3(0.984, 0.761, 0.537);
-    col = ditherStep2(col, rayCol, min(1.0, rayStrength * 1.45), bayer);
+  if (uDither > 0.5) {
+    if (rayStrength > bayer * 0.55 + 0.08) {
+      vec3 rayCol = (sunDist < 0.22) ? vec3(1.000, 0.914, 0.702) : vec3(0.984, 0.761, 0.537);
+      col = ditherStep2(col, rayCol, min(1.0, rayStrength * 1.45), bayer);
+    }
+  } else if (rayStrength > 0.004) {
+    // 連續的太陽光束:顏色與強度都平滑過渡,沒有硬邊
+    vec3 rayCol = mix(vec3(0.984, 0.761, 0.537), vec3(1.000, 0.914, 0.702), smoothstep(0.30, 0.14, sunDist));
+    col = mix(col, rayCol, min(1.0, rayStrength * 1.05));
   }
   if (sunDist < 0.17) {
-    col = ditherStep2(col, vec3(1.000, 0.871, 0.612), ((0.17 - sunDist) / 0.17) * 0.88, bayer);
+    col = softMix(col, vec3(1.000, 0.871, 0.612), ((0.17 - sunDist) / 0.17) * 0.88, bayer);
   }
   if (sunDist < 0.076) {
     col = (sunDist < 0.054) ? vec3(1.000, 0.980, 0.867) : vec3(1.000, 0.890, 0.624);
@@ -638,7 +651,7 @@ vec3 evalMistColor(vec3 rd, float bayer) {
   float t = clamp(pow(align, 1.25) * 4.0, 0.0, 3.999);
   int i0 = int(floor(t));
   int i1 = min(i0 + 1, 4);
-  return (fract(t) > bayer) ? mistPal[i1] : mistPal[i0];
+  return softMix(mistPal[i0], mistPal[i1], fract(t), bayer);
 }
 
 vec3 applySteppedMist(vec3 baseCol, vec3 rd, float dist, float worldY, float bayer) {
@@ -646,7 +659,7 @@ vec3 applySteppedMist(vec3 baseCol, vec3 rd, float dist, float worldY, float bay
   float startDist = 92.0;
   float d = max(0.0, dist - startDist);
   float rawMist = clamp((1.0 - exp(-d * 0.0052 * heightAtten)) * 1.06, 0.0, 1.0);
-  float qMist = floor(rawMist * 5.0 + bayer) / 5.0;
+  float qMist = uDither > 0.5 ? floor(rawMist * 5.0 + bayer) / 5.0 : rawMist;   // 抖動關掉:連續霧(階梯霧會在遠景形成一圈圈硬邊)
   if (qMist <= 0.001) return baseCol;
   vec3 mistCol = evalMistColor(rd, bayer);
   return mix(baseCol, mistCol, qMist);
@@ -682,7 +695,7 @@ bool raymarchClouds(vec3 ro, vec3 rd, float maxT, float bayer, out float cloudT,
         );
         float ct = clamp(lit * 3.1 - 0.12, 0.0, 2.999);
         int ci0 = int(floor(ct)), ci1 = min(ci0 + 1, 3);
-        cloudCol = (fract(ct) > bayer) ? cPal[ci1] : cPal[ci0];
+        cloudCol = softMix(cPal[ci0], cPal[ci1], fract(ct), bayer);
         cloudCol = applySteppedMist(cloudCol, rd, cloudT, p.y, bayer);
         return true;
       }
@@ -1105,6 +1118,7 @@ uniform float uFocusZ;
 uniform float uDpr;
 uniform float uPitch;
 uniform float uPostFx;
+uniform float uDof;      // 景深強度(0 關 ~ 1.25),同時縮放散景半徑與光暈
 uniform vec2 uSunCorner; // screen UV corner where warm sun shafts enter
 
 float unpackZ(vec4 d) {
@@ -1123,7 +1137,7 @@ float calcCoC(vec4 d, vec2 uv, float deadZone) {
     smoothstep(0.89, 1.00, uv.y) * 0.42,
     smoothstep(0.08, 0.00, uv.y) * 0.34
   );
-  return clamp(max(zCoc, edgeTilt), 0.0, 1.0);
+  return clamp(max(zCoc, edgeTilt), 0.0, 1.0) * uDof;
 }
 
 void main() {
@@ -1188,7 +1202,7 @@ void main() {
       bloom += c1 * smoothstep(0.76, 1.02, l1) * 0.085;
       bloom += c2 * smoothstep(0.80, 1.04, l2) * 0.055;
     }
-    col = min(vec3(1.0), col + bloom * vec3(1.06, 0.90, 0.68) * 0.42);
+    col = min(vec3(1.0), col + bloom * vec3(1.06, 0.90, 0.68) * 0.42 * uDof);
   }
 
   // Subtle Diagonal Golden Sunset Shaft Wash from sun corner + Cinematic Vignette
@@ -1354,7 +1368,7 @@ void main() {
     }
     if (vD.w > 0.01) {
       float b = bayer4(ivec2(gl_FragCoord.xy));
-      float qm = floor(vD.w * 4.0 + b) / 4.0;
+      float qm = uDither > 0.5 ? floor(vD.w * 4.0 + b) / 4.0 : vD.w;
       t.rgb = mix(t.rgb, uMistTint * t.a, qm * 0.45);
     }
   }
@@ -1389,7 +1403,7 @@ function glslFn(src, sig) {
   }
   throw new Error('glslFn: unbalanced ' + sig);
 }
-const MESH_SHARED = ['float bayer4x4(', 'bool inHeightMap(', 'vec3 sampleTerrain(', 'vec4 sampleCloud(', 'float cloudShadowAt(', 'vec3 evalMistColor(', 'vec3 applySteppedMist(']
+const MESH_SHARED = ['float bayer4x4(', 'vec3 softMix(', 'bool inHeightMap(', 'vec3 sampleTerrain(', 'vec4 sampleCloud(', 'float cloudShadowAt(', 'vec3 evalMistColor(', 'vec3 applySteppedMist(']
   .map(sig => glslFn(TERRAIN_FS, sig)).join('\n\n');
 const MESH_NEAR = 0.3;
 
@@ -1598,7 +1612,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   // 3D Camera state (smoothly interpolated in stepCamera)
   let targetX = VC_X, targetZ = VC_Z, targetLiftY = 0;
   let camX = VC_X, camZ = VC_Z, camLiftY = 0;
-  let camYaw = DEFAULT_YAW, targetYaw = DEFAULT_YAW;
+  const camYaw = DEFAULT_YAW, YAW_C = Math.cos(DEFAULT_YAW), YAW_S = Math.sin(DEFAULT_YAW);   // 2026-11-28:鏡頭方位角鎖死(不能旋轉);建築只有朝鏡頭的兩面有細節
   let camPitch = DEFAULT_PITCH, targetPitch = DEFAULT_PITCH;
   // 場景解析度:放大時像素變粗(手機一個場景像素約 2.5 個螢幕像素),放大到 >2x 起把場景高度慢慢加到 1.5 倍(四捨五入到 1/8 級距,避免一直重配 FBO)
   let sceneBoostOn = true;
@@ -1608,7 +1622,6 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     const f = Math.round(Math.max(1, Math.min(1.5, 1 + (curScale - 2) * 0.25)) * 8) / 8;
     return Math.round(base * f);
   }
-  let presetIdx = 0;
 
   let cssW = 800, cssH = 500, dpr = 1, W = 800, H = 500;
   let curScale = 1.5, shakeX = 0, shakeY = 0, elapsed = 0, qualityHigh = true;
@@ -1635,7 +1648,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
       if (want !== meshLod) { meshLod = want; smapDirty = true; }
     }
 
-    const cb = Math.cos(camYaw), sb = Math.sin(camYaw);
+    const cb = YAW_C, sb = YAW_S;
     const cp = Math.cos(camPitch), sp = Math.sin(camPitch);
 
     const baseH = terrainHeight(camX, camZ);
@@ -1762,7 +1775,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   }
 
   function panByScreen(dxCss, dyCss) {
-    const cb = Math.cos(camYaw), sb = Math.sin(camYaw);
+    const cb = YAW_C, sb = YAW_S;
     const invW = 1 / (WORLD_TO_LOGICAL * curScale);
     const invH = invW / Math.max(0.28, Math.sin(camPitch));
     // Screen right = [sb, -cb]; Screen down = [cb, sb]
@@ -1799,42 +1812,25 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     camX += (targetX - camX) * k;
     camZ += (targetZ - camZ) * k;
     camLiftY += (targetLiftY - camLiftY) * k;
-    // Shortest-arc yaw interpolation
-    let dYaw = ((targetYaw - camYaw + Math.PI) % TAU + TAU) % TAU - Math.PI;
-    camYaw += dYaw * Math.min(1, k * 1.25);
     camPitch += (targetPitch - camPitch) * Math.min(1, k * 1.25);
   }
 
-  function orbitBy(dYaw, dPitch = 0, snap = false) {
-    targetYaw += dYaw;
-    targetPitch = Math.max(0.23, Math.min(1.18, targetPitch + dPitch));
-    if (snap) {
-      camYaw = targetYaw;
-      camPitch = targetPitch;
-    }
-  }
-
-  // 俯／仰按鈕:每按一次改 ~7°(0.12 rad),夾在 orbitBy 同一組上下限(0.23~1.18);回傳目標角度(度)
-  function tiltStep(dir) {
-    orbitBy(0, (dir < 0 ? -1 : 1) * 0.12, false);
+  // 俯仰:夾在 PITCH_MIN~PITCH_MAX;snap = 立刻到位(拉桿拖曳、雙指手勢),否則平滑跟過去
+  function setPitch(rad, snap = false) {
+    if (!Number.isFinite(rad)) return Math.round((targetPitch * 180) / Math.PI);
+    targetPitch = Math.max(PITCH_MIN, Math.min(PITCH_MAX, rad));
+    if (snap) camPitch = targetPitch;
     return Math.round((targetPitch * 180) / Math.PI);
   }
-
-  function cycleTilt() {
-    presetIdx = (presetIdx + 1) % PITCH_PRESETS.length;
-    targetPitch = PITCH_PRESETS[presetIdx];
-    return Math.round((targetPitch * 180) / Math.PI);
-  }
+  function tiltBy(dPitch, snap = false) { return setPitch(targetPitch + dPitch, snap); }
 
   function resetAngle() {
-    targetYaw = DEFAULT_YAW;
     targetPitch = DEFAULT_PITCH;
-    presetIdx = 0;
   }
 
-  // Rotate a world (dx, dz) into equivalent default-iso (dx', dz') so dir4.js & pixelfx work at ANY 360° yaw!
+  // 把世界方向 (dx, dz) 換成預設等角(+45°)下的 (dx', dz'),dir4.js 與 pixelfx 的方向規則用;方位角固定,所以這就是個固定旋轉
   function rotDir(dx, dz) {
-    const cb = Math.cos(camYaw), sb = Math.sin(camYaw);
+    const cb = YAW_C, sb = YAW_S;
     const ur = dx * sb - dz * cb; // along screen right
     const ud = dx * cb + dz * sb; // along screen down
     const s = Math.SQRT1_2;
@@ -1842,13 +1838,13 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   }
 
   function dirFromScreen(sx, sy) {
-    const cb = Math.cos(camYaw), sb = Math.sin(camYaw);
+    const cb = YAW_C, sb = YAW_S;
     const ux = sx / 9, uy = sy / 4.5;
     return { x: ux * sb + uy * cb, z: -ux * cb + uy * sb };
   }
 
   function screenVec(dx, dz) {
-    const cb = Math.cos(camYaw), sb = Math.sin(camYaw);
+    const cb = YAW_C, sb = YAW_S;
     const sx = (dx * sb - dz * cb) * 9;
     const sy = (dx * cb + dz * sb) * 9 * Math.max(0.25, Math.sin(camPitch));
     const l = Math.hypot(sx, sy) || 1;
@@ -1867,7 +1863,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   let sceneFbo = null, sceneColorTex = null, sceneMetaTex = null, sceneW = 0, sceneH = 0;
   let shadowFbo = null, shadowFboTex = null, shadowW = 0, shadowH = 0, shadowFboEntry = null;
   let compFbo = null, compColorTex = null, compDepthTex = null, compW = 0, compH = 0;
-  let postFxOn = true;
+  let dofStrength = 1;   // 景深(移軸散景 + 暖陽光暈)強度:0 = 關,1 = 原本強度,最多 DOF_MAX
   let ditherOn = false;   // 預設關:硬色階,沒有 Bayer 顆粒
   const pointPosArr = new Float32Array(12 * 4);
   const pointColArr = new Float32Array(12 * 3);
@@ -2932,7 +2928,8 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     gl.uniform1f(gl.getUniformLocation(postProg, 'uFocusZ'), camDist);
     gl.uniform1f(gl.getUniformLocation(postProg, 'uDpr'), dpr);
     gl.uniform1f(gl.getUniformLocation(postProg, 'uPitch'), camPitch);
-    gl.uniform1f(gl.getUniformLocation(postProg, 'uPostFx'), postFxOn && qualityHigh ? 1.0 : 0.0);
+    gl.uniform1f(gl.getUniformLocation(postProg, 'uPostFx'), dofStrength > 0.001 && qualityHigh ? 1.0 : 0.0);
+    gl.uniform1f(gl.getUniformLocation(postProg, 'uDof'), dofStrength);
     const sunScreenX = SUN_DIR[0] * camRight[0] + SUN_DIR[2] * camRight[2];
     gl.uniform2f(gl.getUniformLocation(postProg, 'uSunCorner'), 0.5 + sunScreenX * 0.48, 0.92);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, compColorTex);
@@ -3168,9 +3165,8 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     panByScreen,
     shiftTarget,
     setTarget,
-    orbitBy,
-    cycleTilt,
-    tiltStep,
+    setPitch,
+    tiltBy,
     resetAngle,
     rotDir,
     dirFromScreen,
@@ -3184,11 +3180,11 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     setSceneBoost: on => { sceneBoostOn = !!on; },
     setDither: on => { ditherOn = !!on; },
     isDitherOn: () => ditherOn,
-    togglePostFx: () => { postFxOn = !postFxOn; return postFxOn; },
-    isPostFxOn: () => postFxOn,
+    setDof: v => { const n = Number(v); dofStrength = Number.isFinite(n) ? Math.max(0, Math.min(DOF_MAX, n)) : 1; return dofStrength; },
+    getDof: () => dofStrength,
     targetXZ: () => ({ x: camX, z: camZ }),
     camForwardXZ: () => {
-      const cb = Math.cos(camYaw), sb = Math.sin(camYaw);
+      const cb = YAW_C, sb = YAW_S;
       return { x: -cb, z: -sb, toCamX: cb, toCamZ: sb };
     },
     yaw: () => camYaw,

@@ -1226,29 +1226,22 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
   const clampCam=()=>{target.x=Math.max(CAM_X0,Math.min(CAM_X1,target.x));target.y=Math.max(CAM_Y0,Math.min(CAM_Y1,target.y));};
   // T141：手機手感——拖曳甩動慣性、雙擊縮放、雙指縮放釘住指間的世界點
   let inertia=null;   // {vx,vy} 螢幕像素/毫秒，放手後指數衰減
-  let lastTapT=0,lastTapX=0,lastTapY=0,orbitDrag=null,pinchAngle=null,pinchMidY=null;
+  let lastTapT=0,lastTapX=0,lastTapY=0,pinchMidY=null;
   const camKeys=new Set();
   const onCamKeyDown=e=>{
     if(e.target?.matches?.('input,textarea,select,[contenteditable]'))return;
     const modalOpen=!!document.querySelector('#modal-backdrop:not(.hidden),#cmdk');
     if(modalOpen)return;
     const piloting=!!state?.pilot;
-    if(e.key==='['){camKeys.add('orbitL');return;}
-    if(e.key===']'){camKeys.add('orbitR');return;}
     if(e.key==='PageUp'){e.preventDefault();camKeys.add('tiltU');return;}
     if(e.key==='PageDown'){e.preventDefault();camKeys.add('tiltD');return;}
     if(!piloting){
-      if(e.key==='q'||e.key==='Q'){camKeys.add('orbitL');}
-      else if(e.key==='e'||e.key==='E'){camKeys.add('orbitR');}
-      else if(e.key==='r'||e.key==='R'){camKeys.add('tiltD');}
+      if(e.key==='r'||e.key==='R'){camKeys.add('tiltD');}
       else if(e.key==='f'||e.key==='F'){camKeys.add('tiltU');}
       else if((e.key==='c'||e.key==='C')&&!e.ctrlKey&&!e.metaKey){hd2d?.resetAngle();}
-      else if((e.key==='v'||e.key==='V')&&!e.ctrlKey&&!e.metaKey&&hd2d){const on=hd2d.togglePostFx();const btn=document.querySelector('#hd2d-cam [data-action="camFx"]');if(btn){btn.classList.toggle('on',on);btn.setAttribute('aria-pressed',String(on));}}
     }
   };
   const onCamKeyUp=e=>{
-    if(e.key==='['||e.key==='q'||e.key==='Q')camKeys.delete('orbitL');
-    if(e.key===']'||e.key==='e'||e.key==='E')camKeys.delete('orbitR');
     if(e.key==='PageUp'||e.key==='f'||e.key==='F')camKeys.delete('tiltU');
     if(e.key==='PageDown'||e.key==='r'||e.key==='R')camKeys.delete('tiltD');
   };
@@ -1259,30 +1252,22 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     if(hd2d){hd2d.updateCameraBasis(scale,width,height,shakeX,shakeY);const After=unproject(sx,sy);hd2d.shiftTarget(Before.x-After.x,Before.z-After.z);hd2d.updateCameraBasis(scale,width,height,shakeX,shakeY);return;}
     const after=unproject(sx,sy),b=iso(Before.x,Before.z),a=iso(after.x,after.z);target.x+=b.x-a.x;target.y+=b.y-a.y;cam={...target};clampCam();};
   function down(e){markInput();
-    // 右鍵、中鍵、或按住 Shift/Alt 左鍵拖曳 = 360° 旋轉與俯仰調整 3D 鏡頭!
-    if(hd2d&&(e.button===2||e.button===1||(e.button===0&&(e.altKey||e.shiftKey)))){
-      e.preventDefault?.();try{canvas.setPointerCapture?.(e.pointerId);}catch{}
-      orbitDrag={id:e.pointerId,x:e.clientX,y:e.clientY};inertia=null;canvas.style.cursor='all-scroll';return;}
     if(e.button!==undefined&&e.button!==0&&e.button!==1)return;try{canvas.setPointerCapture?.(e.pointerId);}catch{}   /* 取得到就鎖住指標;某些情況(合成事件、已被取消的指標)會拋錯,不能讓它中斷後面的手勢初始化 */pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pointers.size===2){const pts=[...pointers.values()];pinchDistance=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y);pinchAngle=Math.atan2(pts[1].y-pts[0].y,pts[1].x-pts[0].x);pinchMidY=(pts[0].y+pts[1].y)/2;pointer=null;return;}pointer={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,moved:false,t:performance.now(),vx:0,vy:0};inertia=null;canvas.style.cursor=placing?'crosshair':'grabbing';}
   function move(e){markInput();
-    if(orbitDrag&&orbitDrag.id===e.pointerId){
-      const dx=e.clientX-orbitDrag.x,dy=e.clientY-orbitDrag.y;orbitDrag.x=e.clientX;orbitDrag.y=e.clientY;
-      hd2d?.orbitBy(-dx*0.0068,dy*0.0046,true);return;}
     const prevPt=pointers.get(e.pointerId);
     hover=unproject(e.clientX,e.clientY);hoverBuilding=e.pointerType==='mouse'&&!pointer?hoverIdAt(hover.sx,hover.sy):null;if(pointers.has(e.pointerId))pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
-    if(pointers.size===2){const pts=[...pointers.values()],dist=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y),ang=Math.atan2(pts[1].y-pts[0].y,pts[1].x-pts[0].x),midY=(pts[0].y+pts[1].y)/2;
+    if(pointers.size===2){const pts=[...pointers.values()],dist=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y),midY=(pts[0].y+pts[1].y)/2;
       if(hd2d){
-        let dYaw=0,dPitch=0;
-        if(pinchAngle!==null){let da=ang-pinchAngle;if(da>Math.PI)da-=Math.PI*2;else if(da<-Math.PI)da+=Math.PI*2;if(Math.abs(da)<0.45)dYaw=da;}
+        let dPitch=0;
         // 雙指同向平行上下滑動（間距變化小時）＝ 平滑調整 3D 俯仰角（如 Google Maps 3D 手勢）
         if(pinchMidY!==null&&pinchDistance&&Math.abs(dist-pinchDistance)<Math.abs(midY-pinchMidY)*1.35){dPitch=(midY-pinchMidY)*0.0055;}
-        if(dYaw||dPitch)hd2d.orbitBy(dYaw,dPitch,true);
+        if(dPitch)hd2d.tiltBy(dPitch,true);
       }
-      if(pinchDistance&&dist>0&&(!hd2d||pinchMidY===null||Math.abs(dist-pinchDistance)>=Math.abs(midY-pinchMidY)*0.65)){zoomAt((pts[0].x+pts[1].x)/2,midY,dist/pinchDistance);}pinchDistance=dist;pinchAngle=ang;pinchMidY=midY;return;}
+      if(pinchDistance&&dist>0&&(!hd2d||pinchMidY===null||Math.abs(dist-pinchDistance)>=Math.abs(midY-pinchMidY)*0.65)){zoomAt((pts[0].x+pts[1].x)/2,midY,dist/pinchDistance);}pinchDistance=dist;pinchMidY=midY;return;}
     if(!pointer||pointer.id!==e.pointerId)return;const dx=e.clientX-pointer.x,dy=e.clientY-pointer.y;if(Math.hypot(e.clientX-pointer.startX,e.clientY-pointer.startY)>5)pointer.moved=true;
     if(!followFn){if(hd2d)hd2d.panByScreen(dx,dy);else{target.x-=dx/scale;target.y-=dy/scale;cam={...target};clampCam();}}
     const nowMs=performance.now(),dtMs=Math.max(1,nowMs-(pointer.t||nowMs));pointer.vx=(e.clientX-pointer.x)/dtMs;pointer.vy=(e.clientY-pointer.y)/dtMs;pointer.t=nowMs;pointer.x=e.clientX;pointer.y=e.clientY;}   // 跟隨角色時不讓拖曳把鏡頭拉走(下一幀就會被拉回來,只會抖一下)
-  function up(e){if(orbitDrag&&orbitDrag.id===e.pointerId){orbitDrag=null;canvas.style.cursor=placing?'crosshair':'grab';return;}const p=pointer;const wasTouch=(e.pointerType==='touch');pointers.delete(e.pointerId);pinchDistance=0;pinchAngle=null;pinchMidY=null;pointer=null;if(p&&p.moved&&wasTouch&&!followFn){inertia={vx:p.vx||0,vy:p.vy||0};}if(p&&!p.moved&&wasTouch&&!placing){const nowMs=performance.now();const near=Math.hypot(e.clientX-lastTapX,e.clientY-lastTapY)<28;if(nowMs-lastTapT<320&&near){lastTapT=0;inertia=null;zoomAt(e.clientX,e.clientY,scale>=ZOOM_MAX*0.98?1/1.25:1.25);canvas.style.cursor=placing?'crosshair':'grab';return;}lastTapT=nowMs;lastTapX=e.clientX;lastTapY=e.clientY;}canvas.style.cursor=placing?'crosshair':'grab';if(!p||p.moved)return;const q=unproject(e.clientX,e.clientY);if(placing){onPlace(placing,R(q.x*2)/2,Math.round(q.z*2)/2);return;}for(let i=hits.length-1;i>=0;i--){const hit=hits[i];if(q.sx>=hit.x&&q.sx<=hit.x+hit.w&&q.sy>=hit.y&&q.sy<=hit.y+hit.h){onSelect(hit.id);return;}}onSelect(null);}
+  function up(e){const p=pointer;const wasTouch=(e.pointerType==='touch');pointers.delete(e.pointerId);pinchDistance=0;pinchMidY=null;pointer=null;if(p&&p.moved&&wasTouch&&!followFn){inertia={vx:p.vx||0,vy:p.vy||0};}if(p&&!p.moved&&wasTouch&&!placing){const nowMs=performance.now();const near=Math.hypot(e.clientX-lastTapX,e.clientY-lastTapY)<28;if(nowMs-lastTapT<320&&near){lastTapT=0;inertia=null;zoomAt(e.clientX,e.clientY,scale>=ZOOM_MAX*0.98?1/1.25:1.25);canvas.style.cursor=placing?'crosshair':'grab';return;}lastTapT=nowMs;lastTapX=e.clientX;lastTapY=e.clientY;}canvas.style.cursor=placing?'crosshair':'grab';if(!p||p.moved)return;const q=unproject(e.clientX,e.clientY);if(placing){onPlace(placing,R(q.x*2)/2,Math.round(q.z*2)/2);return;}for(let i=hits.length-1;i>=0;i--){const hit=hits[i];if(q.sx>=hit.x&&q.sx<=hit.x+hit.w&&q.sy>=hit.y&&q.sy<=hit.y+hit.h){onSelect(hit.id);return;}}onSelect(null);}
   function wheel(e){e.preventDefault();markInput();zoomAt(e.clientX,e.clientY,e.deltaY<0?1.1:1/1.1);}
   canvas.addEventListener('pointerdown',down);canvas.addEventListener('pointermove',move);canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',up);canvas.addEventListener('wheel',wheel,{passive:false});canvas.addEventListener('pointerleave',()=>{hoverBuilding=null;});canvas.style.cursor='grab';
 
@@ -3001,9 +2986,8 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
   function update(dt,nextState){
     const camDt=Math.min(.06,Math.max(.016,dt||.033));
     if(hd2d&&camKeys.size){
-      const dYaw=((camKeys.has('orbitL')?-1:0)+(camKeys.has('orbitR')?1:0))*1.65*camDt;
       const dPit=((camKeys.has('tiltU')?1:0)+(camKeys.has('tiltD')?-1:0))*0.85*camDt;
-      if(dYaw||dPit)hd2d.orbitBy(dYaw,dPit,false);
+      if(dPit)hd2d.tiltBy(dPit,false);
     }
     // T141：放手後的滑行（指數衰減；拖曳或跟隨時立刻停）
     if(inertia&&!followFn){const f=Math.pow(.86,Math.max(1,camDt*1000)/16.7);inertia.vx*=f;inertia.vy*=f;if(Math.abs(inertia.vx)<.006&&Math.abs(inertia.vy)<.006){inertia=null;}else if(hd2d){hd2d.panByScreen(inertia.vx*camDt*1000,inertia.vy*camDt*1000);}else{target.x-=inertia.vx*camDt*1000/scale;target.y-=inertia.vy*camDt*1000/scale;cam={...target};clampCam();}}if(disposed)return;
@@ -3061,14 +3045,12 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     return list.filter(cls=>spawnVillager(cls));
   }
   resize();render();return{update,resize:responsiveResize,project,assetsReady,warmupAssets,textFont,textSize,focus:(id)=>{homeFraming=false;focus(id);},/* 驗收用:建築與地區立牌的可點範圍 */enemyFacing:()=>[...drawnFacing.entries()].filter(([k])=>k.startsWith('enemy:')).map(([k,v])=>({id:k.slice(6),f:v.f,act:v.act||null,t:v.t})),hitRects:()=>hits.filter(h=>BUILDINGS.some(h2=>h2.id===h.id)).map(h=>({id:h.id,x:h.x,y:h.y,w:h.w,h:h.h})),unitRects:()=>hits.filter(h=>String(h.id).startsWith('hunter:')).map(h=>({id:String(h.id).slice(7),x:h.x,y:h.y,w:h.w,h:h.h})),foeRects:()=>hits.filter(h=>String(h.id).startsWith('foe:')).map(h=>({id:String(h.id).slice(4),x:h.x,y:h.y,w:h.w,h:h.h})),buildingBoxes:()=>[...buildingBoxes.values()].map(b=>({...b})),signRects:()=>hits.filter(h=>String(h.id).startsWith('region:')).map(h=>({id:h.id,x:h.x,y:h.y,w:h.w,h:h.h})),buildingScale:id=>effectiveScale(id),/* T113：相機中心的世界座標（村莊環境音只在看得到村莊時響） */cameraXZ:()=>hd2d?hd2d.targetXZ():(()=>{const r=viewRect();const p=unproject(r.left+r.width/2,r.top+r.height/2);return{x:p.x,z:p.z};})(),lookAt:(x,z,v)=>{homeFraming=false;if(v)scale=Math.max(zoomFloor(),Math.min(ZOOM_MAX,v));if(hd2d)hd2d.setTarget(x,z,.85,true);target=iso(x,z);cam={...target};},zoomTo:(v)=>{homeFraming=false;scale=Math.max(zoomFloor(),Math.min(ZOOM_MAX,v));},getScale:()=>scale,panState:()=>({inertia:inertia?{vx:inertia.vx,vy:inertia.vy}:null,lastTapT}),setSelected,zoomBy,placeMode,setQuality,setFollow:(fn,opts)=>{followFn=typeof fn==='function'?fn:null;followOpts=(followFn&&opts&&typeof opts==='object')?opts:{};},dirFromScreen,followInfo:()=>followFn?(followOpts.centerBody?{centerBody:true,snap:!!followOpts.snap}:{centerBody:false,snap:!!followOpts.snap}):null,setShadows:(v)=>{shadowsOn=v!==false;compValid=false;},shake,hitStop:(ms)=>{if(!hitStopAllowed()||!(ms>0))return 0;hitStopUntil=performance.now()+ms;hitStopSeq++;hitStopPainted=-2;hitStopCount++;return ms;},unproject,
-    orbitBy:(dYaw,dPitch=0,snap=false)=>{markInput();homeFraming=false;hd2d?.orbitBy(dYaw,dPitch,snap);},
+    setPitchDeg:(deg,snap=true)=>{markInput();homeFraming=false;return hd2d?hd2d.setPitch(deg*Math.PI/180,snap):null;},   // 俯仰拉桿用
+    setDof:v=>hd2d?hd2d.setDof(v):null,   // 景深拉桿用(0 關 ~ 1.25)
+    getDof:()=>hd2d?hd2d.getDof():null,
     hd2dRenderer:()=>hd2d,   // 驗收／量測用
     setDither:on=>{if(hd2d)hd2d.setDither(on);},
-    tiltStep:d=>{markInput();homeFraming=false;return hd2d?hd2d.tiltStep(d):null;},
-    cycleTilt:()=>{markInput();homeFraming=false;return hd2d?hd2d.cycleTilt():null;},
     resetAngle:()=>{markInput();hd2d?.resetAngle();},
-    togglePostFx:()=>hd2d?hd2d.togglePostFx():false,
-    isPostFxOn:()=>hd2d?hd2d.isPostFxOn():false,
     angleState:()=>hd2d?hd2d.angleState():null,
     isHD2D:()=>!!hd2d,
     setDpr:(v)=>{dprCap=v==='auto'||v==null?null:Math.max(1,Math.min(3,Number(v)||autoDpr()));renderDprMax=Math.max(1,Math.min(dprCap||autoDpr(),globalThis.devicePixelRatio||1));resize();compValid=false;render();},

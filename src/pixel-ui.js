@@ -323,9 +323,23 @@ function paintHvHud(s){const q=s.quest;const el=$('#hv-quest');if(el&&q){const t
  const ar=s.arena||{},r1=$('#hv-act-arena1'),r2=$('#hv-act-arena2');if(r1&&r2){const locked=!s.buildings?.training,a=locked?['競技場','需修煉地']:ar.active?['對戰中','競技場']:ar.cooldown>0?['競技場',`${Math.ceil(ar.cooldown)} 秒後`]:s.expedition?.active?['競技場','討伐中']:['進入','競技場'];if(r1.textContent!==a[0])r1.textContent=a[0];if(r2.textContent!==a[1])r2.textContent=a[1];const btn=r1.closest('button');btn?.classList.toggle('cooling',locked||(!ar.active&&(ar.cooldown>0||!!s.expedition?.active)));btn?.setAttribute('aria-label',a.join(''));if(btn){const tp=a.join(''),cd=!locked&&!ar.active&&ar.cooldown>0?String(Math.ceil(ar.cooldown)):'';if(btn.dataset.tip!==tp)btn.dataset.tip=tp;if((btn.dataset.cd||'')!==cd){if(cd)btn.dataset.cd=cd;else delete btn.dataset.cd;}}}}
 // 2026-11-27 主畫面減量:顧問提示、村莊消息、區域狀態只在「新」的時候完整顯示一陣子,之後自己收起來(內容都還在、點得到);
 // 競技場鈕在還沒有修煉地時整個不顯示;地圖操作提示只教一次。
-// 2026-11-27 HUD 簡化:3D 鏡頭列平時只露「3D」與「⋯」(觸控只有「⋯」),展開後 ⟲ ⟳ 北 ✦ 才出現,5 秒沒操作自己收回
+// 2026-11-27 HUD 簡化:3D 鏡頭列平時只露「3D」與「⋯」(觸控只有「⋯」),改成「3D ▾」,展開是俯仰與景深兩根拉桿 + 重置(2026-11-28),8 秒沒操作自己收回
 let camBarTimer=0;
-function camBarOpen(on){const bar=document.querySelector('#hd2d-cam');if(!bar)return;bar.classList.toggle('open',!!on);bar.querySelector('[data-action=camMenu]')?.setAttribute('aria-expanded',String(!!on));clearTimeout(camBarTimer);if(on)camBarTimer=setTimeout(()=>camBarOpen(false),5000);}
+function camBarOpen(on){const bar=document.querySelector('#hd2d-cam');if(!bar)return;bar.classList.toggle('open',!!on);bar.querySelector('[data-action=camMenu]')?.setAttribute('aria-expanded',String(!!on));clearTimeout(camBarTimer);if(on)camBarTimer=setTimeout(()=>{if(document.activeElement?.matches?.('.cam-range')&&document.querySelector('.cam-range:active'))camBarOpen(true);else camBarOpen(false);},8000);}
+// 2026-11-28 鏡頭拉桿:俯仰(度,13~68)與景深(%,0 關~125)。拖曳時即時套用,放開(change)才存進設定;R／F 與雙指改俯仰時拉桿跟著動,穩定後也存
+const CAM_PITCH_DEFAULT=32.1;let camPitchSeen=null;
+function camSlidersSync(force){const pr=document.querySelector('#cam-pitch'),dr=document.querySelector('#cam-dof'),hd=world?.hd2dRenderer?.();if(!pr||!dr)return;const o=game?.state?.settings||{};
+  const set=(el,v,txt)=>{if(document.activeElement===el&&!force)return;el.value=String(v);el.setAttribute('aria-valuetext',txt);const out=el.parentElement?.querySelector('output');if(out)out.textContent=el===pr?v+'°':v+'%';};
+  if(hd){const deg=hd.pitch()*180/Math.PI;set(pr,Math.round(deg),Math.round(deg)+' 度');
+    if(!force&&camPitchSeen!==null&&Math.abs(deg-camPitchSeen)<0.05&&Math.abs(deg-(o.camPitch??CAM_PITCH_DEFAULT))>=0.5&&document.activeElement!==pr){game.setSetting('camPitch',Math.round(deg*10)/10);save();}   // 鍵盤／手勢停下來之後才存
+    camPitchSeen=deg;}
+  const d=Math.round((hd?hd.getDof():(o.dof??100)/100)*100);set(dr,d,d+'%');}
+setInterval(()=>{if(!document.hidden)camSlidersSync(false);},250);
+document.addEventListener('input',e=>{const el=e.target?.closest?.('[data-cam-slider]');if(!el||!world)return;const v=Number(el.value);
+  if(el.dataset.camSlider==='pitch'){world.setPitchDeg?.(v,true);el.setAttribute('aria-valuetext',v+' 度');}else{world.setDof?.(v/100);el.setAttribute('aria-valuetext',v+'%');}
+  const out=el.parentElement?.querySelector('output');if(out)out.textContent=el.dataset.camSlider==='pitch'?v+'°':v+'%';camBarOpen(true);});
+document.addEventListener('change',e=>{const el=e.target?.closest?.('[data-cam-slider]');if(!el||!game)return;const v=Number(el.value);
+  if(el.dataset.camSlider==='pitch')game.setSetting('camPitch',v);else game.setSetting('dof',v);save();});
 const CALM={notice:10000,region:8000,advisor:10000,quest:10000,hint:7000},HINT_KEY='mv-hint-seen';
 let calmNoticeSig=null,calmNoticeAt=0,calmRegion=null,calmRegionAt=0,calmQuestKey=null,calmQuestAt=0,calmHintAt=0,calmHintDone=null;
 // 讀取畫面／標題畫面還在的時候計時器不走(玩家看不到主畫面,不能先把「新」的東西收掉)
@@ -973,7 +987,7 @@ function modalHTML(type){const s=game.state;
       ['交易與花費','獵人付錢吃飯、休息、喝酒、療傷'],
       ['建設再變強','升級設施、學技能、換裝備，滿百級轉世'],
     ].map(([t,d],i)=>`<li class="hl-step"><b class="hl-num">${i+1}</b><span class="hl-body"><strong>${t}</strong><small>${d}</small></span></li>`).join('<li class="hl-arrow" aria-hidden="true"></li>');
-    const keys=[['Space','暫停遊戲（操作獵人時是攻擊）'],['右鍵拖曳 / Q·E','360° 旋轉 3D 鏡頭（R／F 調整仰角、C 重置視角）'],['U','選取建築時直接升級（六角鈕 ▲）'],['1 – 5','建設 · 地下城 · 獵人 · 倉庫 · 交易（與下方頁籤同順序）'],['6 / 7 / 8','競技場（地下城頁籤）· 委託 · 製作（倉庫頁籤）'],['Ctrl/⌘ + K','指令面板（搜尋並跳到任何面板）'],['Esc','關閉面板或單位小卡']]
+    const keys=[['Space','暫停遊戲（操作獵人時是攻擊）'],['R / F','3D 鏡頭俯仰（左下「3D ▾」面板有俯仰與景深拉桿；C 重置俯仰）'],['U','選取建築時直接升級（六角鈕 ▲）'],['1 – 5','建設 · 地下城 · 獵人 · 倉庫 · 交易（與下方頁籤同順序）'],['6 / 7 / 8','競技場（地下城頁籤）· 委託 · 製作（倉庫頁籤）'],['Ctrl/⌘ + K','指令面板（搜尋並跳到任何面板）'],['Esc','關閉面板或單位小卡']]
       .map(([k,d])=>`<div class="hk-row"><dt>${k}</dt><dd>${d}</dd></div>`).join('');
     const facilities=BUILDINGS.map(b=>`<li class="hf-item" data-id="${b.id}"><b>${esc(b.name)}</b><small>${esc(b.effect||b.desc||'')}</small></li>`).join('');
     const bullets=list=>`<ul class="help-list">${list.map(t=>`<li>${t}</li>`).join('')}</ul>`;
@@ -981,7 +995,7 @@ function modalHTML(type){const s=game.state;
       +"<nav class=\"help-nav\" aria-label=\"說明段落\">" + [['loop','核心循環'],['keys','基本操作'],['day','獵人的一天'],['economy','經濟與裝備'],['facilities','村莊設施'],['outside','村外內容']].map(([k,t]) => `<button type=\"button\" class=\"help-nav-chip\" data-action=\"helpNav\" data-target=\"help-sec-${k}\">${t}</button>`).join('') + "</nav>"
       +`<section class="help-sec" id="help-sec-loop"><h4 class="help-h">核心循環</h4><ol class="hl-steps">${loop}</ol></section>`
       +`<section class="help-sec" id="help-sec-keys"><h4 class="help-h"><i>${iconHTML('compass')}</i>基本操作</h4>${bullets([
-        coarse?'單指拖曳平移、雙指縮放與扭轉 3D 視角。':'左鍵拖曳平移、右鍵拖曳 360° 旋轉與俯仰 3D 視角、滾輪縮放（手機是單指平移、雙指縮放與旋轉）。',
+        coarse?'單指拖曳平移、雙指縮放、雙指同向上下滑調整俯仰。':'左鍵拖曳平移、滾輪縮放、R／F 調整俯仰（手機是單指平移、雙指縮放、雙指同向上下滑調整俯仰）。',
         '點建築、獵人或魔物，腳下會出現六角小鈕：按 i（或 Enter）看資訊，按 ×（或 Esc）取消選取；建築能升級時還有一顆 ▲（或 U）可以直接升級；餐廳、旅館、酒館、治療所還有一顆 ＋ 可以直接補一批貨。青綠色代表會先向行商補料。',
         '下方五個頁籤是村莊各項功能（建設、地下城、獵人、倉庫、交易）；競技場在地下城裡、倉庫裡分成材料倉庫、裝備倉庫與製作三頁，委託從左上任務追蹤或右上捲軸圖示進入。',
       ])}<dl class="help-keys">${keys}</dl></section>`
@@ -1043,11 +1057,7 @@ function doAction(el){const a=el.dataset.action,id=el.dataset.id;let r;
  if(a==='start')return start();if(a==='close'||a==='offlineOk')return closeModal(true);if(a==='toggleLeft'){leftOpen=!leftOpen;$('#left-panel').classList.toggle('hidden',!leftOpen);$('#reopen-left').classList.toggle('hidden',leftOpen);if(leftOpen){/* T111：手機上抽屜蓋不到建築面板(兩塊面板疊在一起會互相擋點擊)，開抽屜就收起建物面板 */if(TOP_NARROW.matches&&!$('#inspector')?.classList.contains('hidden'))closeInspector();}return;}if(a==='closeInspector'){closeInspector();return;}
  if(a==='home'){closeModal();world?.focus('home');return;}if(a==='zoomIn'){world?.zoomBy(1.15);return;}if(a==='zoomOut'){world?.zoomBy(1/1.15);return;}
  if(a==='camMenu'){camBarOpen(!$('#hd2d-cam')?.classList.contains('open'));return;}
- if(a==='camOrbitL'||a==='camOrbitR'){camBarOpen(true);world?.orbitBy?.(a==='camOrbitL'?-Math.PI/4:Math.PI/4,0);const ang=world?.angleState?.(),bar=$('#hd2d-cam');if(bar&&ang)bar.dataset.angle=`${ang.yawDeg},${ang.pitchDeg}`;return;}
- if(a==='camTiltDown'||a==='camTiltUp'){camBarOpen(true);const deg=world?.tiltStep?.(a==='camTiltDown'?1:-1);const ang=world?.angleState?.(),bar=$('#hd2d-cam');if(bar&&ang)bar.dataset.angle=`${ang.yawDeg},${ang.pitchDeg}`;if(deg!=null)logToast(`3D 鏡頭俯角：${deg}°`);return;}
- if(a==='camTilt'){camBarOpen($('#hd2d-cam')?.classList.contains('open'));const deg=world?.cycleTilt?.();const ang=world?.angleState?.(),bar=$('#hd2d-cam');if(bar&&ang)bar.dataset.angle=`${ang.yawDeg},${ang.pitchDeg}`;if(deg!=null)logToast(`3D 鏡頭仰角：${deg}°`);return;}
- if(a==='camReset'){camBarOpen(true);world?.resetAngle?.();const ang=world?.angleState?.(),bar=$('#hd2d-cam');if(bar&&ang)bar.dataset.angle=`${ang.yawDeg},${ang.pitchDeg}`;logToast('已重置預設 3D 視角');return;}
- if(a==='camFx'){camBarOpen(true);const on=!!world?.togglePostFx?.();el.classList.toggle('on',on);el.setAttribute('aria-pressed',String(on));logToast(on?'HD-2D 移軸景深與暖陽光暈：開':'HD-2D 移軸景深與暖陽光暈：關');return;}
+ if(a==='camReset'){camBarOpen(true);world?.resetAngle?.();world?.setDof?.(1);game.setSetting('camPitch',32.1);game.setSetting('dof',100);camSlidersSync(true);save();logToast('已重置俯仰與景深');return;}
  if(a==='pause'){game.state.paused=!game.state.paused;paint();return;}if(a==='speed'){game.state.speed=game.state.speed>=3?1:game.state.speed+1;paint();return;}
  if(a==='toggleParts'){const on=!(world?.getPartsVisible?.()??true);world?.setPartsVisible?.(on);el.textContent=on?'裝備顯示中':'裝備已卸下';logToast(on?'裝備零件層：開':'裝備零件層：關（同一個身體、不重生）',true);paint();return;}
  if(a==='peekWanderer'){const list=game.state.wanderers||[];if(!list.length)return logToast('目前沒有流浪英雄',false);wandererPeek=(wandererPeek+1)%list.length;const w=list[wandererPeek],c=CLASSES.find(v=>v.id===w.classId);closeModal();world?.lookAt(w.x,w.z,1.7);logToast(`${c?.name||w.classId} ${w.name} Lv.${w.level}｜${w.status}｜野外擊殺 ${game.state.wanderKills}`,true);return;}
@@ -1550,7 +1560,7 @@ addEventListener('orientationchange',()=>applyUiScale(uiScaleSetting));
 document.addEventListener('keydown',e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;const b=e.target.closest?.('[data-uiscale-step]');if(!b)return;
   const list=[...document.querySelectorAll('[data-uiscale-step]')].filter(x=>!x.disabled),i=list.indexOf(b);if(i<0)return;e.preventDefault();
   list[(i+(e.key==='ArrowRight'?1:list.length-1))%list.length].focus();});
-function applySettings(){const o=game?.state?.settings||{};try{sfxMuted(localStorage.getItem('mistvale-sfx')==='0');}catch{}world?.setQuality?.(o.quality!=='low');world?.setDpr?.(o.dpr||'auto');world?.setShadows?.(o.shadows!==false);world?.setDither?.(o.dither===true);fpsTarget=o.fps===60?60:30;applyUiScale(o.uiScale);}
+function applySettings(){const o=game?.state?.settings||{};try{sfxMuted(localStorage.getItem('mistvale-sfx')==='0');}catch{}world?.setQuality?.(o.quality!=='low');world?.setDpr?.(o.dpr||'auto');world?.setShadows?.(o.shadows!==false);world?.setDither?.(o.dither===true);{const hd=world?.hd2dRenderer?.();if(hd){const want=Number.isFinite(o.camPitch)?o.camPitch:CAM_PITCH_DEFAULT;if(Math.abs(hd.pitch()*180/Math.PI-want)>0.05)world.setPitchDeg(want,true);world.setDof?.((Number.isFinite(o.dof)?o.dof:100)/100);camPitchSeen=null;}}fpsTarget=o.fps===60?60:30;applyUiScale(o.uiScale);}
 let fpsTarget=30;
 function hunterCycleOrder(){const all=game.state.hunters||[],list=rosterList(all);return list.some(x=>x.id===hc.id)?list:all;}
 function cycleHunter(dir){const list=hunterCycleOrder();if(list.length<=1)return;const i=list.findIndex(x=>x.id===hc.id),next=list[(Math.max(0,i)+dir+list.length)%list.length];if(next)openHunter(next.id,true);}
