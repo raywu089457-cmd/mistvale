@@ -27,9 +27,16 @@ const projected=id=>{const p=game.state.layout[id];return{x:(p.x-p.z)*9,y:(p.x+p
  // 大街與路緣:大街寬 2×ROAD.half,兩側建地離大街至少一格路肩
  for(const b of BUILDINGS){const s=buildingSolid(b,game.state.layout[b.id]),dx=Math.min(Math.abs(s.minX-X),Math.abs(s.maxX-X)),dz=Math.min(Math.abs(s.minZ-Z),Math.abs(s.maxZ-Z));
   assert.ok(dx>=ROAD.half+.9&&dz>=ROAD.half+.9,`${b.name} leaves a curb between its walls and the cross road (${dx.toFixed(2)}, ${dz.toFixed(2)})`);}
- // 每棟建築的門都朝向道路:門口往前(+z)1 格以內就是大街或小巷
+ // 每棟建築四面都有道路（主大街或圍繞道路）：北、南、東、西四側離實心邊 1.3 格內必落在道路上，且正面門口朝路。
  const roadAt=(x,z)=>roads.some(r=>(r.role==='main'||r.role==='lane')&&(()=>{const dx=r.b.x-r.a.x,dz=r.b.z-r.a.z,t=Math.max(0,Math.min(1,((x-r.a.x)*dx+(z-r.a.z)*dz)/(dx*dx+dz*dz||1)));return Math.abs(x-r.a.x-t*dx)<=r.width+1e-6&&Math.abs(z-r.a.z-t*dz)<=r.width+1e-6;})());
  for(const b of BUILDINGS.filter(b=>b.id!=='dungeon')){const d=doorStand(b,game.state.layout[b.id]);let ok=false;for(let t=0;t<=1.001&&!ok;t+=.1)ok=roadAt(d.x,d.z+t);assert.ok(ok,`${b.name}'s door faces a road (${d.x.toFixed(2)},${d.z.toFixed(2)})`);}
+ for(const b of BUILDINGS){const s=buildingSolid(b,game.state.layout[b.id]),cx=game.state.layout[b.id].x,cz=game.state.layout[b.id].z;
+  for(const [side,dx,dz] of [['west',-1,0],['east',1,0],['north',0,-1],['south',0,1]]){
+   const bx=dx<0?s.minX:dx>0?s.maxX:cx,bz=dz<0?s.minZ:dz>0?s.maxZ:cz;
+   let hit=false;for(let t=.3;t<=1.501&&!hit;t+=.1)hit=roadAt(bx+dx*t,bz+dz*t);
+   assert.ok(hit,`${b.name} has a surrounding road on its ${side} side`);
+  }
+ }
  // 道路保留地:放置與搬家都拒絕大街,並說明原因
  {const g=createGame();const r1=g.moveBuilding('inn',X,Z+6);assert.equal(r1.ok,false,'a building cannot move onto the cross road');assert.match(r1.message,/大街/,'the refusal names the cross road');
   const r2=g.moveBuilding('inn',X-6,Z);assert.equal(r2.ok,false,'the east-west street is reserved too');assert.match(r2.message,/大街/);
@@ -70,9 +77,9 @@ for(let i=0;i<BUILDINGS.length;i++){
  for(const a of hs)for(const b of hs)if(a.id<b.id){const sa=BUILDING_SLOTS[a.id],sb=BUILDING_SLOTS[b.id];if(Math.abs(sa.i-sb.i)+Math.abs(sa.j-sb.j)!==1)continue;
   const across=(sa.i<0)!==(sb.i<0)||(sa.j<0)!==(sb.j<0),g=gapOf(a,b);
   assert.ok(across?g>=2*ROAD.half+1.8:g>=1.4,`${a.name} / ${b.name} are ${g.toFixed(2)} apart (${across?'across the cross road':'across a lane'})`);}
- for(const a of hs){const s=solid(a),d=Math.min(s.minX-VILLAGE_BOUNDS.minX,VILLAGE_BOUNDS.maxX-s.maxX,s.minZ-VILLAGE_BOUNDS.minZ,VILLAGE_BOUNDS.maxZ-s.maxZ);assert.ok(d>=1.6,`${a.name} leaves the fence walkway open (${d.toFixed(2)})`);}
- assert.ok(VILLAGE_BOUNDS.minX===-25&&VILLAGE_BOUNDS.minZ===-11.5&&Math.abs(VILLAGE_BOUNDS.maxX-5.1)<1e-9&&Math.abs(VILLAGE_BOUNDS.maxZ-15.4)<1e-9,'village bounds unchanged by the cross-road layout');
- const area=(VILLAGE_BOUNDS.maxX-VILLAGE_BOUNDS.minX)*(VILLAGE_BOUNDS.maxZ-VILLAGE_BOUNDS.minZ);assert.ok(area<900,`the village is compact (${area.toFixed(0)} square units)`);}
+ for(const a of hs){const s=solid(a),d=Math.min(s.minX-VILLAGE_BOUNDS.minX,VILLAGE_BOUNDS.maxX-s.maxX,s.minZ-VILLAGE_BOUNDS.minZ,VILLAGE_BOUNDS.maxZ-s.maxZ);assert.ok(d>=2.5,`${a.name} leaves the expanded perimeter road + fence open (${d.toFixed(2)})`);}
+ assert.ok(VILLAGE_BOUNDS.minX===-27&&VILLAGE_BOUNDS.minZ===-13.5&&Math.abs(VILLAGE_BOUNDS.maxX-7.1)<1e-9&&Math.abs(VILLAGE_BOUNDS.maxZ-17.4)<1e-9,'village bounds expanded outward by 1 fence strip (2 world units)');
+ const area=(VILLAGE_BOUNDS.maxX-VILLAGE_BOUNDS.minX)*(VILLAGE_BOUNDS.maxZ-VILLAGE_BOUNDS.minZ);assert.ok(area<1150,`the expanded village remains compact (${area.toFixed(0)} square units)`);}
 // 村界木柵欄:沿村界一圈,四個方向的正中央各留一個出村口(缺口寬 2×EXIT_GAP);柵欄在村界上、不壓到建築、出村口的路穿得過去。
 {const inRect=(r,x,z)=>x>r.minX&&x<r.maxX&&z>r.minZ&&z<r.maxZ;
  const alongZ=x=>x.side==='east'||x.side==='west';   // 東西兩側的柵欄沿 z 走,缺口也沿 z

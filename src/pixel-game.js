@@ -7,8 +7,8 @@ import {sfx} from './sfx.js';
 import { SKILLS, BUILDINGS, CLASSES, RARITIES, PROMOTE, TRAITS, AFFINITY, MATERIALS, PRODUCTS, RECIPES, GEAR_SLOTS, EQUIP_SLOTS, GEAR_TIERS, GEAR_TIER_MAX, gearAt, DIFFICULTIES, CAMP, HUNT_ZONE, PILOT_ATTACK, PILOT_ORB, MERCHANT, TRADE_RESERVE, AI_ATTACK_LOCK, KITE, PROVOKE, MONSTER_RANGED, LEGACY_LAYOUT_V14, LEGACY_LAYOUT_V15, LEGACY_LAYOUT_V16, ART_LAYOUT_HISTORY, REGION_DENSITY, DEFAULT_REGION_DENSITY, MONSTER_POP, MONSTER_SPEED_MULT, MONSTER_ATTACK_RATE, EQUIPMENT, CLASS_STARTER, GEAR_DROP, gearItemView, gearGradeOf, dungeonGearGrade, recipeItemId, recipesForSlot, canWield, migrateGearId, craftWeaponFor, LEGACY_CRAFT_WEAPON, CRAFT_WEAPON_ITEMS, CLASS_WEAPON_TYPES, WEAPON_TYPES, academySkillMult, REALTIME } from './pixel-data.js';
 import { SPECS, SPEC_BY_ID, STATUS_DEFS, SPEC_SWITCH_LV, SCHOOL_COLORS, defaultSpecOf, specsOf, specOf, unlockedSkills, heroSkills, skillSlotMult as skillSlotMultBase, skillSlotCd, heroWeaponType } from './pixel-skills.js';
 
-// 村莊版面版本:3 = 2026-10-19 緊湊棋盤,4 = 2026-11-28 十字大街(讀檔時 ≤3 的存檔照舊街區編號搬到新建地,見 migrateLayoutV3)
-export const LAYOUT_REVISION = 4;
+// 村莊版面版本:3 = 2026-10-19 緊湊棋盤,4 = 2026-11-28 十字大街,5 = 2026-11-28 圍欄外擴＋全建地四面環路(讀檔時 ≤4 的存檔照街區編號搬到新建地,見 migrateLayoutV3)
+export const LAYOUT_REVISION = 5;
 const mapById = list =>Object.assign(Object.create(null), Object.fromEntries(list.map(item => [item.id, item])));
 const CLASS = mapById(CLASSES), BUILDING = mapById(BUILDINGS), RARITY = mapById(RARITIES), RECIPE = mapById(RECIPES);
 // 六格裝備的空白狀態(weapon + 六件防具)。h.equipment 是由 h.gear 推回來的布林值:true = 這格穿著鐵匠鋪升級件(有數值)。
@@ -731,16 +731,20 @@ export function createGame(saved = null, opts = {}) {
   const LOOP_N = VILLAGE_LOOP.length;
   const loopIdx = k => ((k % LOOP_N) + LOOP_N) % LOOP_N;
   // 直線 a→b 的額外成本(危險區);直線會穿過村莊 → Infinity(那種走法只能從出村口進出)
+  // 每 0.25 格取樣並對踩進更危險區的段加上至少 1 格的進入懲罰,避免直線擦過鄰區尖角(例:草原東端貼著山麓直線交界)
   function lineExtra(a, b, risk, ownId) {
-    const L = distance(a, b), n = Math.max(1, Math.ceil(L / 0.5)), step = L / n;
-    let extra = 0;
+    const L = distance(a, b), n = Math.max(1, Math.ceil(L / 0.25)), step = L / n;
+    let extra = 0, worst = 0;
     for (let i = 1; i <= n; i++) {
       const x = a.x + (b.x - a.x) * i / n, z = a.z + (b.z - a.z) * i / n;
       if (inVillage(x, z)) return Infinity;
       const rid = regionAt(x, z).id;
-      if (rid !== ownId) extra += TRAVEL_RISK_W * Math.max(0, (RISK_OF[rid] ?? 1) - risk) * step;
+      if (rid !== ownId) {
+        const d = Math.max(0, (RISK_OF[rid] ?? 1) - risk);
+        if (d > 0) { extra += TRAVEL_RISK_W * d * step; if (d > worst) worst = d; }
+      }
     }
-    return extra;
+    return extra + TRAVEL_RISK_W * worst;
   }
   function loopLegCost(ia, ib, dir, risk) {
     const a = loopIdx(Math.round(ia)), b = loopIdx(Math.round(ib)), steps = dir > 0 ? loopIdx(b - a) : loopIdx(a - b);
@@ -3416,12 +3420,14 @@ export function createGame(saved = null, opts = {}) {
     return PLOT_KEYS.find(k => !used.has(k) && k !== PLAZA_KEY && k !== DUNGEON_KEY) || null;
   }
   const plotPoint = key => { const [i, j] = key.split(',').map(Number); return blockCenter(i, j); };
-  function migrateLayoutV3(old) {
+  function migrateLayoutV3(old, rev = 3) {
     const out = {}, used = new Set(), withS = (p, q) => (Number.isFinite(p?.s) && p.s !== 1 ? { ...q, s: p.s } : q);
     const movable = BUILDINGS.filter(b => b.id !== 'dungeon');
     for (const b of movable) {
       const p = old?.[b.id]; if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.z)) continue;
-      const { i, j } = legacyBlockIndex(p.x, p.z), key = `${i},${j}`;
+      const idx = rev >= 4 ? blockAt(p.x, p.z) : legacyBlockIndex(p.x, p.z);
+      if (!idx) continue;
+      const { i, j } = idx, key = `${i},${j}`;
       if (used.has(key) || key === PLAZA_KEY || key === DUNGEON_KEY || !BLOCK_PLAN[key]) continue;
       used.add(key); const c = blockCenter(i, j); out[b.id] = withS(p, { x: c.x, z: c.z });
     }
@@ -3507,7 +3513,7 @@ export function createGame(saved = null, opts = {}) {
     // 2026-11-28 十字大街版面(layoutRevision 4,一次性遷移):舊棋盤(layoutRevision ≤ 3)的每棟建築照「舊街區編號 (i,j)」搬到新版面同編號的建地,
     //   玩家搬過/互換過的排列、建築大小(s)都保留;等級與狀態本來就不在 layout 裡,完全不動。見 migrateLayoutV3。
     let inputLayout=migrateDefault?Object.fromEntries(BUILDINGS.map(b=>[b.id,{x:b.x,z:b.z}])):source.layout;
-    if (!migrateDefault && !(source.layoutRevision >= LAYOUT_REVISION)) inputLayout = migrateLayoutV3(source.layout);
+    if (!migrateDefault && !(source.layoutRevision >= LAYOUT_REVISION)) inputLayout = migrateLayoutV3(source.layout, source.layoutRevision || 3);
     const layout = Object.fromEntries(BUILDINGS.map(b => { const sc = number(inputLayout?.[b.id]?.s, 1, .6, 1.6); const pinned = b.id === 'dungeon'; /* 地下城入口固定在野外;其餘建築一律在村界內 */ return [b.id, { x: pinned ? b.x : number(inputLayout?.[b.id]?.x, b.x, VILLAGE_BOUNDS.minX, VILLAGE_BOUNDS.maxX), z: pinned ? b.z : number(inputLayout?.[b.id]?.z, b.z, VILLAGE_BOUNDS.minZ, VILLAGE_BOUNDS.maxZ), ...(sc !== 1 ? { s: sc } : {}) }]; }));
     settleLayout(layout);   // 不論存檔版本:壓到十字大街或跟別棟疊在一起的建築放回空的建地(大街是保留地)
     state.layout = layout;

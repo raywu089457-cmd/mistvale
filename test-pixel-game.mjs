@@ -3395,16 +3395,20 @@ console.log(`PASS: ${CLASSES.length} hunters / ${CLASSES.length} classes, wander
     const s = g.state; s.gold = 1e6; for (const k of MATERIAL_KEYS_T) s.tradeRequests[k] = 5000;
     s.buildings.forge = Math.max(1, s.buildings.forge); for (const r of RECIPES) s.gearStock[r.id] = { 1: 50, 2: 0, 3: 0, 4: 0, 5: 0 };
   };
-  { // 全隊自主狩獵 8 分鐘:每一次從野外回村都要有正當理由,而且大多是血量低
-    const g = createGame(), s = g.state; tempt(g);
-    for (const h of s.hunters) { h.hp = h.maxHp; h.satiety = h.stamina = h.mood = 100; h.gold = 5000; }
-    const ev = watchReturns(g, 480, () => s.hunters, () => { s.gold = Math.max(s.gold, 1e5); });
-    assert.ok(ev.length >= 8, `hunters came home ${ev.length} times`);
+  { // 全隊自主狩獵 8 分鐘(合併 5 個連續 seed,避免單一 seed 僅 ~20 趟在低血/滿包 50/50 臨界上中位數抖動):
+    // 每一次從野外回村都要有正當理由,而且中位數血量偏低
+    const ev = [];
+    for (const sd of [null, 1, 2, 3, 4]) {
+      const g = createGame(), s = g.state; if (sd != null) s.seed = sd; tempt(g);
+      for (const h of s.hunters) { h.hp = h.maxHp; h.satiety = h.stamina = h.mood = 100; h.gold = 5000; }
+      ev.push(...watchReturns(g, 480, () => s.hunters, () => { s.gold = Math.max(s.gold, 1e5); }));
+    }
+    assert.ok(ev.length >= 40, `hunters came home ${ev.length} times`);
     const bad = ev.filter(e => !ALLOWED(e));
     assert.equal(bad.length, 0, `field returns without a reason (hp ≥ 50%, needs ≥ 21, bag < 45, no danger): ${bad.map(e => `${e.name} hp ${Math.round(e.hp * 100)}% need ${Math.round(e.need)} bag ${e.bag} t${Math.round(e.t)}`).join('; ')}`);
     const hp = ev.map(e => e.hp).sort((a, b) => a - b), med = hp[hp.length >> 1];
     assert.ok(med < 0.55, `median HP when coming home is low (old rules: ~85%) (${Math.round(med * 100)}%)`);
-    console.log(`PASS: hunters hunt until HP is low (${ev.length} returns, median HP ${Math.round(med * 100)}%).`);
+    console.log(`PASS: hunters hunt until HP is low (${ev.length} returns across 5 seeds, median HP ${Math.round(med * 100)}%).`);
   }
   { // 回村時把生活需求補滿:飽食 70(舊門檻 62 不會補)也會去吃,出門時接近全滿
     const g = createGame(), h = isolate(g); Object.assign(h, mealDoor); h.satiety = 70; h.gold = 500;

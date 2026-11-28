@@ -35,19 +35,29 @@ export function villagePonds(layout={},levels={}){
  return BLOCKS.filter(blk=>blk.use==='park'&&!taken(blk)).map(blk=>({x:blk.x,z:blk.z+.4,rx:2.5,rz:1.9}));}
 // 點(x,z)是否在池塘裡(pad = 往外多留的邊,池塘邊緣有一點起伏)。
 export const inPond=(ponds,x,z,pad=0)=>ponds.some(p=>((x-p.x)/(p.rx+pad))**2+((z-p.z)/(p.rz+pad))**2<1);
-// 門前窄巷(東西向):北象限前後兩列之間、南象限前後兩列之間、南象限最後一列門前(到柵欄之間的人行道)。
-// 西半邊從外圈人行道接到南北大街中線、東半邊從大街中線接到外圈人行道。半寬取「兩側建地邊框之間」放得下的寬度。
-export const LANES=[[STREET_Z[1],.55],[STREET_Z[3],.55],[STREET_Z[4],.4]].flatMap(([z,half])=>[{z,half,x0:STREET_X[0],x1:ROAD.x},{z,half,x0:ROAD.x,x1:STREET_X.at(-1)}]);
+// 圍繞每塊獨立建地四周的 8 條次要道路（4 條東西向＋4 條南北向，含沿圍欄內側一圈與象限內道路），
+// 與中央十字大街組成完整 5×5 路網，讓 16 塊建地每一塊都四面環路、獨立成塊。
+export const LANE_HALF=.78;
+export const LANES=[
+  ...[STREET_Z[0],STREET_Z[1],STREET_Z[3],STREET_Z[4]].flatMap(z=>[
+    {axis:'x',z,half:LANE_HALF,a:{x:STREET_X[0],z},b:{x:ROAD.x,z}},
+    {axis:'x',z,half:LANE_HALF,a:{x:ROAD.x,z},b:{x:STREET_X.at(-1),z}},
+  ]),
+  ...[STREET_X[0],STREET_X[1],STREET_X[3],STREET_X[4]].flatMap(x=>[
+    {axis:'z',x,half:LANE_HALF,a:{x,z:STREET_Z[0]},b:{x,z:ROAD.z}},
+    {axis:'z',x,half:LANE_HALF,a:{x,z:ROAD.z},b:{x,z:STREET_Z.at(-1)}},
+  ]),
+];
 export function getRoads(layout={},levels={}){
  const roads=[];
- // 2026-11-28 十字大街版面(src/village-grid.js):
- //   main = 南北、東西兩條大街(半寬 ROAD.half = 出村口缺口半寬),從柵欄內側一路接到四個出村口;
- //   lane = 門前窄巷:後排建築(北象限的第一列、南象限的兩列)門口朝的那條東西向巷子,從外圈人行道接到南北大街。
- //   整個村莊地板仍然鋪滿石板(paved);街道畫在石板上面(不同材質＋路緣),大街是保留地,窄巷是門口的路。
+ // 2026-11-28 十字大街＋全建地四面環路版面(src/village-grid.js):
+ //   main = 南北、東西兩條主大街(半寬 ROAD.half = 出村口缺口半寬),從柵欄內側一路接到四個出村口;
+ //   lane = 圍繞每棟建築四周的 8 條次要道路（4 條東西向＋4 條南北向），每塊建地都是四面環路的獨立街廓。
+ //   整個村莊地板仍然鋪滿石板(paved);街道畫在石板上面(不同材質＋路緣),大街是保留地。
  const fenceIn={minX:FENCE.minX+FENCE_T,maxX:FENCE.maxX-FENCE_T,minZ:FENCE.minZ+FENCE_T,maxZ:FENCE.maxZ-FENCE_T};
  roads.push({a:{x:ROAD.x,z:fenceIn.minZ},b:{x:ROAD.x,z:fenceIn.maxZ},width:ROAD.half,kind:'stone',role:'main'});
  roads.push({a:{x:fenceIn.minX,z:ROAD.z},b:{x:fenceIn.maxX,z:ROAD.z},width:ROAD.half,kind:'stone',role:'main'});
- for(const l of LANES)roads.push({a:{x:l.x0,z:l.z},b:{x:l.x1,z:l.z},width:l.half,kind:'stone',role:'lane'});
+ for(const l of LANES)roads.push({a:l.a,b:l.b,width:l.half,kind:'stone',role:'lane'});
  // 出村:大街穿過出村口,路鋪到村界為止(切平、不圓頭);村外沒有路,自由走。
  for(const e of EXITS)roads.push({a:{x:e.street.x,z:e.street.z},b:{x:e.edge.x,z:e.edge.z},width:ROAD.half,kind:'stone',role:'main',cap:'butt'});
  // 2026-11-26:拿掉環村道路(以前圍籬外一圈 kind:'ring' 的土路＋四條引道)。村外沒有任何路,地面一路是狩獵區的地形到圍籬。

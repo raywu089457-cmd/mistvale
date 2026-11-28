@@ -5,7 +5,7 @@
 // twilight sun rays, cumulus clouds, and golden/lavender horizon mist) with
 // upright camera-facing 2D pixel-art billboards & world-space 3D ground shadows.
 
-import { WORLD, REGIONS, inWorld, biomeAt } from './overworld.js';   // 2026-11-27:環村道路(RING_ROAD/onRingRoad)已拿掉,這裡不再畫路面
+import { WORLD, REGIONS, inWorld, biomeAt, COAST_MIN, COAST_MAX } from './overworld.js';   // 2026-11-27:環村道路(RING_ROAD/onRingRoad)已拿掉,這裡不再畫路面
 import { VILLAGE_BOUNDS, EXITS, EXIT_GAP } from './village-grid.js';
 import { tagPattern, parseColorForGL } from './gl-renderer.js';
 import { buildModel, bakeStatic, MESH_DECOR, BUILDING_KINDS } from './hd2d-meshes.js';   // 2026-11-27:建築與地圖物件改成真 3D 低多邊形
@@ -101,7 +101,7 @@ function coastSignedDist(x, z) {
   const w = a => (Math.sin(a) + 1) * 0.5;
   const f = 0.45 * w(x * 0.185 + z * 0.115) + 0.30 * w(z * 0.365 - x * 0.225 + 1.4)
           + 0.15 * w((x + z) * 0.61 + 2.2) + 0.10 * w((x - z) * 1.13 + 0.7);
-  const inset = 1.6 + f * (5.9 - 1.6);
+  const inset = COAST_MIN + f * (COAST_MAX - COAST_MIN);
   const depth = Math.min(x - (WORLD.minX + 1), (WORLD.maxX - 1) - x, z - (WORLD.minZ + 1), (WORLD.maxZ - 1) - z);
   return depth - inset;
 }

@@ -1,4 +1,4 @@
-import {getRoads,roadStyle,onRoad,PALISADE,villagePonds as pondsOf,doorFoot} from './landscape-layout.js';
+import {getRoads,roadStyle,onRoad,PALISADE,LANE_HALF,villagePonds as pondsOf,doorFoot} from './landscape-layout.js';
 import {wildProps,signProps,villageProps} from './world-props.js';
 import { BUILDINGS, CLASSES, RARITIES, MONSTER_RANGED, SKILLS } from './pixel-data.js';
 import {dollActionTick,dollDirName,advanceNoSkip,hurtChain,trackAttackStamp,dollAttackVariant,dollVictoryAction,dollLifeAction,getSlot as dollSlot} from './paperdoll-hero.js';   // DV2 的出招對時/逐格播放 helper(動作時間點照舊);英雄美術本體已換成 HeroLoom
@@ -1090,33 +1090,45 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     vc.save();vc.translate(0,.8);vc.fillStyle='rgba(70,48,24,.55)';vc.fill(earth);vc.restore();fill(earth,conceptTex.earth);vc.fillStyle='rgba(60,35,15,.12)';vc.fill(earth);
     vc.save();vc.translate(0,1.2);vc.fillStyle='rgba(96,80,66,.85)';vc.fill(stone);vc.restore();   // 石板路緣暗邊
     isoFill(stone,conceptTex.stone);
-    // 2026-11-28 使用者:「村莊建築布局設計修改，原地面不變，設計明顯十字道路和道路建築底部邊界」—— 石板地面照舊,上面再畫:
-    //   ① 象限裡的小巷:淡一點的細石板;② 南北/東西兩條大街:大顆路石(石板材質放大 2 倍)+ 偏暖的路面色,一眼就看得出主要道路;
-    //   ③ 大街兩側的路緣石(亮色石條 + 路面那側一條暗影);④ 每塊建地一圈石砌地基邊框(建築底部邊界)。
-    {const R=ROAD,h=R.half,cw=.18;
-      const k2=9*TILE/16,o=iso(B.minX,B.minZ);
-      const lanes=new Path2D();for(const r of roads)if(r.role==='lane')seg(lanes,r,r.width);
-      vc.fillStyle='rgba(236,222,196,.16)';vc.fill(lanes);
-      const main=new Path2D();quad(main,R.x-h,B.minZ,R.x+h,B.maxZ);quad(main,B.minX,R.z-h,B.maxX,R.z+h);
-      {const pat=vc.createPattern(conceptTex.stone,'repeat');vc.save();vc.clip(main);
+    // 2026-11-28 十字大街＋全建地四面環路（16 塊獨立街廓，每棟建築單獨一塊地、四周皆有道路圍繞）：
+    //   ① 統一繪製 10 條道路（2 條主大街＋8 條圍繞道路）的外側亮石路緣與暗溝邊線，25 個交叉口無縫相連不被切斷；
+    //   ② 8 條圍繞道路鋪 1.5× 石板＋溫潤石路色；2 條中央十字大街鋪 2× 大塊路石＋暖色石面；
+    //   ③ 16 塊獨立建地各鋪清爽淺色院落石面，再以立體石砌地基邊框＋陰影＋內緣亮線獨立框出。
+    {const R=ROAD,h=R.half,lh=LANE_HALF,cw=.16,gw=.05;
+      const k15=9*TILE/21.5,k2=9*TILE/16,o=iso(B.minX,B.minZ);
+      const sx0=STREET_X[0],sx4=STREET_X[4],sz0=STREET_Z[0],sz4=STREET_Z[4];
+      const addNet=(path,mainPad,lanePad)=>{
+        const mh=h+mainPad,ml=lh+lanePad;
+        quad(path,R.x-mh,B.minZ,R.x+mh,B.maxZ);
+        quad(path,B.minX,R.z-mh,B.maxX,R.z+mh);
+        for(const z of [STREET_Z[0],STREET_Z[1],STREET_Z[3],STREET_Z[4]])quad(path,sx0-ml,z-ml,sx4+ml,z+ml);
+        for(const x of [STREET_X[0],STREET_X[1],STREET_X[3],STREET_X[4]])quad(path,x-ml,sz0-ml,x+ml,sz4+ml);
+      };
+      const curbAll=new Path2D(),gutterAll=new Path2D(),laneRoad=new Path2D(),mainRoad=new Path2D();
+      addNet(curbAll,cw,cw*.82);
+      addNet(gutterAll,gw,gw);
+      for(const z of [STREET_Z[0],STREET_Z[1],STREET_Z[3],STREET_Z[4]])quad(laneRoad,sx0-lh,z-lh,sx4+lh,z+lh);
+      for(const x of [STREET_X[0],STREET_X[1],STREET_X[3],STREET_X[4]])quad(laneRoad,x-lh,sz0-lh,x+lh,sz4+lh);
+      quad(mainRoad,R.x-h,B.minZ,R.x+h,B.maxZ);
+      quad(mainRoad,B.minX,R.z-h,B.maxX,R.z+h);
+      vc.fillStyle='rgba(226,214,190,.90)';vc.fill(curbAll);
+      vc.fillStyle='rgba(56,42,30,.54)';vc.fill(gutterAll);
+      {const pat=vc.createPattern(conceptTex.stone,'repeat');vc.save();vc.clip(laneRoad);
+        if(pat.setTransform){pat.setTransform(new DOMMatrix([2*k15,k15,-2*k15,k15,o.x,o.y]));vc.fillStyle=pat;vc.fillRect(VBOX.x0,VBOX.y0,VBOX.w,VBOX.h);}
+        vc.fillStyle='rgba(142,108,70,.22)';vc.fillRect(VBOX.x0,VBOX.y0,VBOX.w,VBOX.h);vc.restore();}
+      {const pat=vc.createPattern(conceptTex.stone,'repeat');vc.save();vc.clip(mainRoad);
         if(pat.setTransform){pat.setTransform(new DOMMatrix([2*k2,k2,-2*k2,k2,o.x,o.y]));vc.fillStyle=pat;vc.fillRect(VBOX.x0,VBOX.y0,VBOX.w,VBOX.h);}
-        vc.fillStyle='rgba(150,110,66,.26)';vc.fillRect(VBOX.x0,VBOX.y0,VBOX.w,VBOX.h);vc.restore();}
-      // 路緣:每個象限一個 L 形(南北段 + 東西段),從路口轉角一路到村界
-      const curb=new Path2D(),edge=new Path2D();
-      for(const sx of [-1,1])for(const sz of [-1,1]){const zEnd=sz<0?B.minZ:B.maxZ,xEnd=sx<0?B.minX:B.maxX,ex=R.x+sx*h,ez=R.z+sz*h;
-        quad(curb,Math.min(ex,ex+sx*cw),Math.min(ez,zEnd),Math.max(ex,ex+sx*cw),Math.max(ez,zEnd));
-        quad(curb,Math.min(ex,xEnd),Math.min(ez,ez+sz*cw),Math.max(ex,xEnd),Math.max(ez,ez+sz*cw));
-        quad(edge,Math.min(ex,ex-sx*.07),Math.min(ez,zEnd),Math.max(ex,ex-sx*.07),Math.max(ez,zEnd));
-        quad(edge,Math.min(ex,xEnd),Math.min(ez,ez-sz*.07),Math.max(ex,xEnd),Math.max(ez,ez-sz*.07));}
-      vc.fillStyle='rgba(58,44,32,.55)';vc.fill(edge);
-      vc.fillStyle='rgba(226,214,190,.92)';vc.fill(curb);
-      // 建地地基邊框:外框 plotRect、內框 = 實心地基(evenodd 挖空中間)
-      const rim=new Path2D(),rimIn=new Path2D();
-      for(const b of BLOCKS){const r=plotRect(b.i,b.j),i0=PLOT_RIM;quad(rim,r.minX,r.minZ,r.maxX,r.maxZ);quad(rim,r.minX+i0,r.minZ+i0,r.maxX-i0,r.maxZ-i0);
+        vc.fillStyle='rgba(154,112,66,.28)';vc.fillRect(VBOX.x0,VBOX.y0,VBOX.w,VBOX.h);vc.restore();}
+      // 16 塊獨立建地（每棟建築單獨一塊地）：淺色院落石坪＋立體石砌邊框＋外陰影＋內亮線
+      const padIn=new Path2D(),rim=new Path2D(),rimIn=new Path2D();
+      for(const b of BLOCKS){const r=plotRect(b.i,b.j),i0=PLOT_RIM;
+        quad(padIn,r.minX+i0,r.minZ+i0,r.maxX-i0,r.maxZ-i0);
+        quad(rim,r.minX,r.minZ,r.maxX,r.maxZ);quad(rim,r.minX+i0,r.minZ+i0,r.maxX-i0,r.maxZ-i0);
         quad(rimIn,r.minX+i0,r.minZ+i0,r.maxX-i0,r.maxZ-i0);}
-      vc.save();vc.translate(0,.7);vc.fillStyle='rgba(52,40,30,.5)';vc.fill(rim,'evenodd');vc.restore();   // 邊框往下的陰影
-      vc.fillStyle='rgba(118,100,80,.92)';vc.fill(rim,'evenodd');
-      vc.lineWidth=.5;vc.strokeStyle='rgba(232,218,190,.55)';vc.stroke(rimIn);   // 地基內緣的亮線
+      vc.fillStyle='rgba(232,224,206,.18)';vc.fill(padIn);
+      vc.save();vc.translate(0,.75);vc.fillStyle='rgba(48,36,26,.54)';vc.fill(rim,'evenodd');vc.restore();
+      vc.fillStyle='rgba(116,98,78,.94)';vc.fill(rim,'evenodd');
+      vc.lineWidth=.55;vc.strokeStyle='rgba(238,224,198,.66)';vc.stroke(rimIn);
     }
     vc.restore();
     // 池塘岸:一圈濕土與石頭色描邊

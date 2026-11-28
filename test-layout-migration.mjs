@@ -7,7 +7,7 @@ import { BUILDINGS } from './src/pixel-data.js';
 import { legacyBlockCenter, blockCenter, blockAt, rectOnMainRoad, ROAD, BUILDING_SLOTS } from './src/village-grid.js';
 import { buildingSolid, doorStand } from './src/landscape-layout.js';
 
-assert.equal(LAYOUT_REVISION, 4);
+assert.equal(LAYOUT_REVISION, 5);
 const fresh = createGame();
 assert.equal(fresh.serialize().layoutRevision, LAYOUT_REVISION, 'new saves carry the cross-road layout revision');
 
@@ -79,12 +79,21 @@ function checkVillage(g, label) {
   assert.equal(keys.size, BUILDINGS.length - 1, 'every building gets its own plot');
 }
 
-// ④ 新版存檔裡壓到大街的位置(手改或舊 bug)也會被放回建地;正常的新版存檔原樣保留
+// ④ 新版存檔裡壓到大街的位置(手改或舊 bug)也會被放回建地;正常的新版存檔原樣保留;rev-4 十字大街存檔遷移到 rev-5 保留互換與搬家
 {
   const s = fresh.serialize(); s.layout.clinic = { x: ROAD.x, z: ROAD.z + 6 };
   const g = createGame(s); checkVillage(g, 'clinic on the road');
   const n = fresh.serialize(), mk = blockCenter(-2, 0); n.layout.bounty = { x: mk.x, z: mk.z };
-  assert.deepEqual(createGame(n).state.layout.bounty, { x: mk.x, z: mk.z }, 'a valid rev-4 layout is kept as saved');
+  assert.deepEqual(createGame(n).state.layout.bounty, { x: mk.x, z: mk.z }, 'a valid rev-5 layout is kept as saved');
+  // rev-4 存檔（外擴前的十字大街座標）→ 照街區編號無損搬到 rev-5
+  const rev4X = { '-2': -20.95, '-1': -14.75, '0': -5.15, '1': 1.05 }, rev4Z = { '-2': -7.95, '-1': -2.45, '0': 6.35, '1': 11.85 };
+  const s4 = fresh.serialize(); s4.layoutRevision = 4;
+  s4.layout = Object.fromEntries(BUILDINGS.map(b => { const sl = BUILDING_SLOTS[b.id]; return [b.id, b.id === 'dungeon' ? { x: rev4X[1], z: rev4Z[1] } : { x: rev4X[sl.i], z: rev4Z[sl.j] }]; }));
+  const hs = BUILDING_SLOTS.hall, fs = BUILDING_SLOTS.forge;
+  s4.layout.hall = { x: rev4X[fs.i], z: rev4Z[fs.j] }; s4.layout.forge = { x: rev4X[hs.i], z: rev4Z[hs.j] };
+  const g4 = createGame(s4); checkVillage(g4, 'rev-4 migrated village');
+  assert.deepEqual(g4.state.layout.hall, { x: blockCenter(fs.i, fs.j).x, z: blockCenter(fs.i, fs.j).z }, 'rev-4 swapped hall keeps its plot');
+  assert.deepEqual(g4.state.layout.forge, { x: blockCenter(hs.i, hs.j).x, z: blockCenter(hs.i, hs.j).z }, 'rev-4 swapped forge keeps its plot');
 }
 
-console.log('PASS: layout migration rev 3 → 4 (old default → new default; swapped/moved buildings keep their block, size and level; crowded/plaza/outside placements get free plots; nothing on the cross road; every door reachable; migration runs once).');
+console.log('PASS: layout migration rev 3/4 → 5 (old default → new default; swapped/moved buildings keep their block, size and level; crowded/plaza/outside placements get free plots; nothing on the cross road; every door reachable; migration runs once).');
