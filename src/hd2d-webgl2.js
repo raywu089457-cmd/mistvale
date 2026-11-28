@@ -9,6 +9,11 @@ import { WORLD, REGIONS, inWorld, biomeAt } from './overworld.js';   // 2026-11-
 import { VILLAGE_BOUNDS, EXITS, EXIT_GAP } from './village-grid.js';
 import { tagPattern, parseColorForGL } from './gl-renderer.js';
 import { buildModel, bakeStatic, MESH_DECOR, BUILDING_KINDS } from './hd2d-meshes.js';   // 2026-11-27:建築與地圖物件改成真 3D 低多邊形
+import {
+  makeCwDetailTextures, classifySurface, computeTriangleTriplanarUV,
+  cwWeatherPreset, cwBiomeCover,
+  CW_TEX_N, CW_TEX_LAYERS, L_ROCK, L_MASON, L_COBBLE, L_DIRT,
+} from './cw-materials.js';
 
 const TAU = Math.PI * 2;
 const WORLD_TO_LOGICAL = 9 * Math.SQRT2; // 1.0 3D world unit = 12.727922 Mistvale sprite logical px
@@ -457,6 +462,7 @@ void main() {
 
 const TERRAIN_FS = `#version 300 es
 precision highp float;
+precision highp sampler2DArray;
 
 in vec2 vUV;
 layout(location = 0) out vec4 fragColor;
@@ -468,8 +474,11 @@ uniform sampler2D uMaxMipTex;
 uniform sampler2D uCloudTex;
 uniform sampler2D uGroundTex;
 uniform sampler2D uVillageTex;
+uniform sampler2DArray uCwTexA;
+uniform sampler2DArray uCwTexH;
 
 uniform float uDither;   // 1 = 舊的 Bayer 抖動(復古顆粒), 0 = 硬色階(預設)
+uniform float uCW;       // 1 = Cinderwatch 線性 HDR＋程序材質凹凸模式
 uniform vec3 uCamPos;
 uniform vec3 uCamRight;
 uniform vec3 uCamUp;
@@ -871,6 +880,66 @@ vec3 shadeLand(vec3 hp, vec3 rd, float hitT, float bayer, out float isCliff) {
   float shMask = min(bakedSh > 0.45 ? 1.0 : bakedSh * 1.65, cSh);
   // 3D 建築/樹木投在地上的影子(陰影圖,邊緣用 Bayer 抖動)
   float meshVis = smapVis(hp + N * 0.10);
+
+  if (uCW > 0.5) {
+    // Cinderwatch 線性 HDR 地形著色：程序化岩石／石砌／鵝卵石微紋理＋凹凸＋1/(d²+1.6) 柔和點光源
+    vec3 linBase = pow(max(baseCol, vec3(0.0)), vec3(2.0));
+    float nearMask = smoothstep(95.0, 26.0, hitT);
+    if (isCliff > 0.5) {
+      float layer = (code == 1) ? float(${L_MASON}) : float(${L_ROCK});
+      vec2 cuv = vec2((hp.x + hp.z) * 0.36, hp.y * 0.42);
+      vec4 cwA = texture(uCwTexA, vec3(cuv, layer));
+      linBase *= mix(vec3(1.0), pow(max(cwA.rgb * 2.0, vec3(0.02)), vec3(1.4)), 0.78 * nearMask);
+      float h0 = texture(uCwTexH, vec3(cuv, layer)).a;
+      float hx = texture(uCwTexH, vec3(cuv + vec2(0.03, 0.0), layer)).a - h0;
+      float hy = texture(uCwTexH, vec3(cuv + vec2(0.0, 0.03), layer)).a - h0;
+      vec3 tang = normalize(cross(vec3(0.0, 1.0, 0.0), N + vec3(1e-4, 0.0, 0.0)));
+      N = normalize(N - (tang * hx + vec3(0.0, 1.0, 0.0) * hy) * (0.42 * nearMask));
+      ndl = max(0.0, dot(N, uSunDir));
+    } else if (nearMask > 0.01) {
+      float layer = (code == 1) ? float(${L_COBBLE}) : float(${L_DIRT});
+      float sc = (code == 1) ? 0.46 : 0.32;
+      float mixK = ((code == 1) ? 0.24 : 0.16) * nearMask;
+      vec2 guv = hp.xz * sc;
+      vec4 cwA = texture(uCwTexA, vec3(guv, layer));
+      linBase *= mix(vec3(1.0), pow(max(cwA.rgb * 2.0, vec3(0.05)), vec3(1.25)), mixK);
+      float h0 = texture(uCwTexH, vec3(guv, layer)).a;
+      float hx = texture(uCwTexH, vec3(guv + vec2(0.03, 0.0), layer)).a - h0;
+      float hz = texture(uCwTexH, vec3(guv + vec2(0.0, 0.03), layer)).a - h0;
+      N = normalize(N - vec3(hx, 0.0, hz) * (mixK * 0.55));
+      ndl = max(0.0, dot(N, uSunDir));
+    }
+    float cwVis = min(min(clamp(bakedSh * 1.15, 0.0, 1.0), cSh), mix(0.28, 1.0, meshVis));
+    vec3 hemiAmb = mix(vec3(0.16, 0.15, 0.24), vec3(0.34, 0.36, 0.54), clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
+    vec3 sunCol = vec3(1.22, 0.88, 0.54);
+    vec3 col = linBase * (hemiAmb + sunCol * pow(ndl, 0.92) * cwVis);
+    // 柔和平滑點光源 1/(d² + 1.6)
+    for (int i = 0; i < 12; i++) {
+      if (i >= uPointCount) break;
+      vec3 toL = uPointPos[i].xyz - hp;
+      float rad = max(uPointPos[i].w, 1.0);
+      float d2 = dot(toL, toL);
+      float maxD2 = rad * rad * 2.1;
+      if (d2 < maxD2) {
+        float dL = sqrt(d2);
+        float win = clamp(1.0 - d2 / maxD2, 0.0, 1.0);
+        float att = (win * win * 4.4) / (d2 + 1.6);
+        float ndlP = max(0.24, dot(N, toL / max(0.01, dL)));
+        vec3 lc = pow(max(uPointCol[i], vec3(0.0)), vec3(1.6));
+        col += (linBase * 0.92 + vec3(0.05)) * lc * (att * ndlP);
+      }
+    }
+    // 遠景黃昏霧（線性空間）
+    float heightAtten = clamp(1.0 - max(0.0, hp.y) / 36.0, 0.30, 1.0);
+    float dm = max(0.0, hitT - 92.0);
+    float rawMist = clamp((1.0 - exp(-dm * 0.0052 * heightAtten)) * 1.06, 0.0, 1.0);
+    if (rawMist > 0.001) {
+      vec3 mistLin = pow(max(evalMistColor(rd, bayer), vec3(0.0)), vec3(2.2));
+      col = mix(col, mistLin, rawMist);
+    }
+    return col;
+  }
+
   if (meshVis < 0.99) shMask = min(shMask, (meshVis > bayer * 0.9 + 0.05) ? 1.0 : 0.30);
 
   // Preserve readability on flat village plaza while giving 3D hills/cliffs rich contrast
@@ -968,13 +1037,16 @@ vec3 shadeWater(vec3 hp, vec3 rd, float hitT, float bayer) {
     }
   }
 
+  float hdrGlint = 0.0;
   // Sun glitter path & transient white sparkles
   if (inSun && hitT < 420.0) {
     vec3 refl = reflect(rd, wNorm);
     float spec = max(0.0, dot(normalize(refl), uSunDir));
     if (spec > 0.968) {
       col = (spec > 0.991) ? vec3(1.000, 0.973, 0.867) : vec3(1.000, 0.808, 0.498);
-    } else {
+      hdrGlint = (spec > 0.991) ? 1.65 : 1.25;
+    } else if (uCW < 0.5 || hitT < 135.0) {
+      // Cinderwatch 模式只保留中近距水面星點，避免極遠散景區單像素極亮點拉成離散圓圈
       vec2 cell = floor(hp.xz * 2.1);
       float h1 = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
       float h2 = fract(sin(dot(cell, vec2(269.5, 183.3)) + floor(uTime * 5.0) * 1.73) * 24634.6345);
@@ -982,9 +1054,33 @@ vec3 shadeWater(vec3 hp, vec3 rd, float hitT, float bayer) {
       float sunRoad = pow(max(0.0, dot(camToP, normalize(uSunDir.xz))), 3.0);
       float thresh = 0.991 - sunRoad * 0.048;
       if (h1 > 0.56 && h2 > thresh) {
-        col = (h2 > thresh + 0.004) ? vec3(1.0, 1.0, 1.0) : vec3(1.0, 0.86, 0.58);
+        float sf = uCW > 0.5 ? smoothstep(135.0, 75.0, hitT) : 1.0;
+        vec3 spCol = (h2 > thresh + 0.004) ? vec3(1.0, 1.0, 1.0) : vec3(1.0, 0.86, 0.58);
+        col = mix(col, spCol, sf);
+        hdrGlint = 1.0 + sf * ((h2 > thresh + 0.004) ? 0.35 : 0.20);
       }
     }
+  }
+
+  if (uCW > 0.5) {
+    vec3 wLin = pow(max(col, vec3(0.0)), vec3(2.2));
+    if (hdrGlint > 0.0) wLin *= hdrGlint;
+    // 水面吃點光源倒影（村莊池塘與沿岸）
+    for (int i = 0; i < 12; i++) {
+      if (i >= uPointCount) break;
+      vec3 toL = uPointPos[i].xyz - hp;
+      float rad = max(uPointPos[i].w, 1.0);
+      float d2 = dot(toL, toL);
+      if (d2 < rad * rad * 2.2) {
+        vec3 H = normalize(normalize(toL) - rd);
+        float sp = pow(max(0.0, dot(wNorm, H)), 28.0);
+        wLin += pow(max(uPointCol[i], vec3(0.0)), vec3(1.6)) * ((1.2 + 5.0 * sp) / (d2 + 2.0));
+      }
+    }
+    float dm = max(0.0, hitT - 92.0);
+    float rawMist = clamp((1.0 - exp(-dm * 0.0052)) * 1.06, 0.0, 1.0);
+    if (rawMist > 0.001) wLin = mix(wLin, pow(max(evalMistColor(rd, bayer), vec3(0.0)), vec3(2.2)), rawMist);
+    return wLin;
   }
 
   return applySteppedMist(col, rd, hitT, 0.0, bayer);
@@ -1014,7 +1110,7 @@ void main() {
   float hBand = 0.0;
 
   if (hitCloud && (!hitSurf || cloudT < hitT)) {
-    col = cloudCol;
+    col = uCW > 0.5 ? pow(max(cloudCol, vec3(0.0)), vec3(2.2)) : cloudCol;
     viewZ = min(MAX_VIEW_Z, cloudT * dot(rd, -uCamBack));
     matClass = 0.0;
   } else if (hitSurf) {
@@ -1032,6 +1128,12 @@ void main() {
     }
   } else {
     col = evalSky(rd, bayer);
+    if (uCW > 0.5) {
+      vec3 skySun = normalize(vec3(uSunDir.x, 0.095, uSunDir.z));
+      float sunDist = acos(clamp(dot(rd, skySun), -1.0, 1.0));
+      col = pow(max(col, vec3(0.0)), vec3(2.2));
+      if (sunDist < 0.085) col *= mix(1.0, 2.6, smoothstep(0.085, 0.042, sunDist));
+    }
     matClass = 0.0;
   }
 
@@ -1055,6 +1157,7 @@ layout(location = 1) out vec4 outDepth;
 uniform sampler2D uSceneColor;
 uniform sampler2D uSceneMeta;
 uniform vec2 uSceneTexel;
+uniform float uInkScale; // 1.0 = 原版 HD-2D 描邊，0.28 = Cinderwatch 柔和建築勾線（線性空間）
 
 float unpackZ(vec4 m) {
   return (m.r * 255.0 * 256.0 + m.g * 255.0) / 65535.0 * ${MAX_VIEW_Z.toFixed(4)};
@@ -1070,21 +1173,21 @@ void main() {
   vec4 mR = texture(uSceneMeta, vUV + vec2(uSceneTexel.x, 0.0));
   vec4 mU = texture(uSceneMeta, vUV + vec2(0.0, uSceneTexel.y));
   vec4 mD = texture(uSceneMeta, vUV - vec2(0.0, uSceneTexel.y));
-  const vec3 INK = vec3(0.137, 0.094, 0.133);
+  vec3 inkCol = uInkScale < 0.8 ? vec3(0.014, 0.008, 0.016) : vec3(0.137, 0.094, 0.133);
 
   if (isMesh(mC)) {
     // 白皮書 §5:網格內部的 1px 分件線(部件位元組不同)與深度摺線,只看右、上兩個鄰居,線才不會變 2px
     float ct = max(0.9, zC * 0.02);
     bool seam = (isMesh(mR) && (abs(mR.a - mC.a) > 0.002 || abs(unpackZ(mR) - zC) > ct)) ||
                 (isMesh(mU) && (abs(mU.a - mC.a) > 0.002 || abs(unpackZ(mU) - zC) > ct));
-    if (seam) col = mix(col, INK, 0.5);
+    if (seam) col = mix(col, inkCol, 0.5 * uInkScale);
   } else {
     // 網格外圍 1px 深色輪廓:畫在「後面那一格」(地形/天空/較遠的東西),不吃掉細小的物件
     float th = max(0.9, zC * 0.025);
     bool rim = (isMesh(mL) && zC - unpackZ(mL) > th) || (isMesh(mR) && zC - unpackZ(mR) > th) ||
                (isMesh(mU) && zC - unpackZ(mU) > th) || (isMesh(mD) && zC - unpackZ(mD) > th);
     if (rim) {
-      col = mix(col, INK, 0.88);
+      col = mix(col, inkCol, 0.88 * uInkScale);
     } else if (mC.b > 0.1) {
       // 1px dark silhouette & cliff-ridge crease inking (from VESPER WING BLIT_FRAG)
       float maxJump = max(
@@ -1094,9 +1197,9 @@ void main() {
       bool skyEdge = (mL.b < 0.05 || mR.b < 0.05 || mU.b < 0.05 || mD.b < 0.05);
       float thresh = max(1.8, zC * 0.055);
       if (skyEdge || maxJump > thresh) {
-        col *= vec3(0.46, 0.40, 0.54);
+        col *= mix(vec3(1.0), vec3(0.46, 0.40, 0.54), uInkScale);
       } else if (mC.b > 0.85 && maxJump > thresh * 0.45) {
-        col *= vec3(0.74, 0.70, 0.80);
+        col *= mix(vec3(1.0), vec3(0.74, 0.70, 0.80), uInkScale);
       }
     }
   }
@@ -1304,6 +1407,7 @@ layout(location = 4) in vec4 aF;
 layout(location = 5) in vec4 aD; // x = viewZ, y = depthTol, z = isWorld (1=3D depth-tested, 0=2D overlay), w = mistFactor
 
 uniform vec2 uView;
+uniform vec2 uSubNdc; // Cinderwatch 像素網格對齊偏移（NDC）
 out vec2 vUV;
 out vec4 vC;
 out vec4 vF;
@@ -1314,7 +1418,9 @@ void main() {
   vec2 q = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
   if (aT.z > 0.5 && q.x > 0.5 && q.y > 0.5) q.x = 0.0;
   vec2 p = aT.xy + aM.xy * q.x + aM.zw * q.y;
-  gl_Position = vec4(p.x / uView.x * 2.0 - 1.0, 1.0 - p.y / uView.y * 2.0, 0.0, 1.0);
+  vec2 ndc = vec2(p.x / uView.x * 2.0 - 1.0, 1.0 - p.y / uView.y * 2.0);
+  if (aD.z > 0.5) ndc += uSubNdc;
+  gl_Position = vec4(ndc, 0.0, 1.0);
   vUV = mix(aUV.xy, aUV.zw, q);
   vC = aC;
   vF = aF;
@@ -1327,8 +1433,10 @@ precision highp float;
 uniform sampler2D uT[${n}];
 uniform sampler2D uSceneMeta;
 uniform vec2 uView;
+uniform vec2 uFragView;
 uniform vec3 uMistTint;
 uniform float uDither;
+uniform float uCW;
 
 in vec2 vUV;
 in vec4 vC;
@@ -1361,7 +1469,7 @@ void main() {
   if (t.a * vC.a < 0.008) discard;
 
   if (vD.z > 0.5) {
-    vec2 suv = gl_FragCoord.xy / uView;
+    vec2 suv = gl_FragCoord.xy / uFragView;
     vec4 m = texture(uSceneMeta, suv);
     if (m.b > 0.05) {
       float terrainZ = (m.r * 255.0 * 256.0 + m.g * 255.0) / 65535.0 * ${MAX_VIEW_Z.toFixed(4)};
@@ -1376,7 +1484,16 @@ void main() {
 
   t.rgb = mix(t.rgb, vF.rgb * t.a, vF.a);
   vec4 outC = t * vC;
-  o = outC;
+  if (uCW > 0.5) {
+    // 預乘 sRGB → 預乘線性 HDR，與 3D 線性場景無縫合成（受擊閃白微幅超亮觸發柔和輝光）
+    float a = max(outC.a, 1e-4);
+    vec3 srgb = clamp(outC.rgb / a, 0.0, 1.0);
+    vec3 lin = pow(srgb, vec3(2.0));
+    if (vF.a > 0.15) lin *= (1.0 + vF.a * 0.85);
+    o = vec4(lin * outC.a, outC.a);
+  } else {
+    o = outC;
+  }
   if (outC.a >= 0.48) {
     if (vD.z > 0.5) {
       float normZ = clamp(vD.x / ${MAX_VIEW_Z.toFixed(4)}, 0.0, 1.0);
@@ -1412,6 +1529,8 @@ const MESH_VS = `#version 300 es
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec4 aNrm;   // Int8 normalized
 layout(location = 2) in vec4 aCol;   // Uint8 normalized:rgb + 部件位元組
+layout(location = 3) in vec4 aSurf;  // Uint8 normalized:layer*16, rough, sway, emis
+layout(location = 4) in vec2 aUv;    // Int16 unnormalized:triplanar UV * 512
 uniform vec4 uXf;    // (tx, ty, tz, scale)
 uniform vec2 uRot;   // (cos, sin) 繞 y 軸
 uniform vec3 uCamPos;
@@ -1421,19 +1540,33 @@ uniform vec3 uCamBack;
 uniform vec2 uFullSize;
 uniform vec2 uPrincipal;
 uniform float uFocalPx;
+uniform float uTime;
+uniform float uWind;
+uniform float uCW;
 out vec3 vWP;
 out vec3 vN;
 out vec3 vCol;
 flat out float vPart;
 out float vViewZ;
+out vec4 vSurf;
+out vec2 vUv;
 void main() {
   vec3 lp = aPos * uXf.w;
   vec3 wp = vec3(lp.x * uRot.x - lp.z * uRot.y, lp.y, lp.x * uRot.y + lp.z * uRot.x) + uXf.xyz;
+  if (uCW > 0.5 && aSurf.z > 0.001) {
+    // Cinderwatch 三頻風動：樹冠與旗幟在世界座標隨風輕搖，樹幹根部完全不動
+    float ph = uTime * 1.65 + wp.x * 0.85 + wp.z * 0.72;
+    float g = sin(ph) * 0.6 + sin(ph * 2.3 + 1.7) * 0.4;
+    wp.x += g * 0.095 * aSurf.z * uWind;
+    wp.z += cos(ph * 0.8) * 0.065 * aSurf.z * uWind;
+    wp.y += sin(ph * 1.9) * 0.025 * aSurf.z * uWind;
+  }
   vec3 n = aNrm.xyz;
   vN = vec3(n.x * uRot.x - n.z * uRot.y, n.y, n.x * uRot.y + n.z * uRot.x);
   vec3 d = wp - uCamPos;
   float vx = dot(d, uCamRight), vy = dot(d, uCamUp), vz = -dot(d, uCamBack);
   vWP = wp; vCol = aCol.rgb; vPart = aCol.a; vViewZ = vz;
+  vSurf = aSurf; vUv = aUv * (1.0 / 512.0);
   // 跟 project3D / 地形光線同一套針孔投影(含主點偏移與鏡頭震動),只是寫成齊次座標讓 GPU 做透視除法
   float cx = (2.0 * uPrincipal.x / uFullSize.x - 1.0) * vz + vx * uFocalPx * 2.0 / uFullSize.x;
   float cy = (1.0 - 2.0 * uPrincipal.y / uFullSize.y) * vz + vy * uFocalPx * 2.0 / uFullSize.y;
@@ -1443,20 +1576,27 @@ void main() {
 
 const MESH_FS = `#version 300 es
 precision highp float;
+precision highp sampler2DArray;
 in vec3 vWP;
 in vec3 vN;
 in vec3 vCol;
 flat in float vPart;
 in float vViewZ;
+in vec4 vSurf;
+in vec2 vUv;
 layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 fragMeta;
 uniform sampler2D uTerrainTex;
 uniform sampler2D uCloudTex;
+uniform sampler2DArray uCwTexA;
+uniform sampler2DArray uCwTexH;
 uniform vec3 uCamPos;
 uniform vec3 uSunDir;
 uniform float uTime;
 uniform float uGhost;
 uniform float uDither;
+uniform float uCW;
+uniform float uBump;
 uniform int uPointCount;
 uniform vec4 uPointPos[12];
 uniform vec3 uPointCol[12];
@@ -1470,6 +1610,27 @@ const float MAX_VIEW_Z = ${MAX_VIEW_Z.toFixed(4)};
 ${SMAP_GLSL}
 ${MESH_SHARED}
 
+// Cinderwatch Mikkelsen 無切線螢幕空間微分凹凸貼圖（10-gfx.js）
+vec3 cwBump(vec3 P, vec3 N, float dBx, float dBy, float sc) {
+  vec3 dPdx = dFdx(P), dPdy = dFdy(P);
+  vec3 R1 = cross(dPdy, N), R2 = cross(N, dPdx);
+  float det = dot(dPdx, R1);
+  float adet = abs(det);
+  if (adet < 1e-10) return N;
+  vec3 grad = sign(det) * (dBx * R1 + dBy * R2);
+  return normalize(adet * N - sc * grad);
+}
+float cwH(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float cwN(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(cwH(i), cwH(i + vec2(1.0, 0.0)), f.x), mix(cwH(i + vec2(0.0, 1.0)), cwH(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
 void main() {
   ivec2 pix = ivec2(gl_FragCoord.xy);
   float bayer = bayer4x4(pix);
@@ -1478,55 +1639,144 @@ void main() {
   int mat = pb >> 5;
   vec3 N = normalize(vN);
   if (!gl_FrontFacing) N = -N;
+  vec3 geomN = N;
   vec3 base = vCol;
   vec3 toP = vWP - uCamPos;
   float dist = length(toP);
   vec3 rd = toP / max(dist, 1e-4);
   vec3 col;
-  if (mat == 1) {
-    // 自發光:窗戶燈光、爐火、火把(微微閃動,分兩階)
-    float fl = step(0.5, fract(uTime * 2.3 + floor(vWP.x * 1.7 + vWP.z * 1.3) * 0.37));
-    col = base * (0.93 + 0.07 * fl);
-  } else if (mat == 3) {
-    col = base;
-  } else {
-    float ndl = dot(N, uSunDir);
-    float vis = smapVis(vWP + N * 0.08);
-    if (cloudShadowAt(vWP) < 0.6) vis = 0.0;
+
+  if (uCW > 0.5) {
+    // Cinderwatch 線性 HDR 著色：11 層 TEXTURE_2D_ARRAY＋Mikkelsen 凹凸＋生態區覆蓋層＋PBR 高光＋自發光
+    float cwL = floor(vSurf.x * (255.0 / 16.0) + 0.5);
+    vec4 cwT = texture(uCwTexA, vec3(vUv, cwL));
+    vec3 linBase = pow(max(base, vec3(0.0)), vec3(2.2)) * pow(max(cwT.rgb * 2.0, vec3(0.02)), vec3(1.48));
+    float rough = clamp(vSurf.y * (1.15 - 0.30 * cwT.a), 0.08, 1.0);
+    float cwH0 = texture(uCwTexH, vec3(vUv, cwL)).a;
+    {
+      vec2 cdx = dFdx(vUv), cdy = dFdy(vUv);
+      float hx = texture(uCwTexH, vec3(vUv + cdx, cwL)).a - cwH0;
+      float hy = texture(uCwTexH, vec3(vUv + cdy, cwL)).a - cwH0;
+      N = cwBump(vWP, N, hx, hy, uBump);
+    }
+
     vec3 ts = sampleTerrain(vWP.xz);
-    if (vWP.y < ts.x + 2.5 && ts.y < 0.45) vis = min(vis, ts.y * 1.65);   // 山的長影子也蓋在山腳的樹與石頭上
-    // 三色階:冷紫暗面 / 原色 / 暖亮面(跟地形 shadeLand 同一套階數,Bayer 抖動交界)
-    // 暗面:冷紫,但比地形的暗面淺(立面上的門窗要看得清楚);朝上的面(屋頂)吃到天光再亮一點
-    vec3 shCol = base * mix(vec3(0.68, 0.64, 0.86), vec3(0.80, 0.76, 0.92), clamp(N.y, 0.0, 1.0));
-    vec3 hiCol = min(vec3(1.0), base * vec3(1.16, 1.08, 0.95));
-    bool lit = ndl > 0.0 && vis > bayer * 0.9 + 0.05;
-    if (!lit) col = shCol;
-    else {
-      float st = floor(clamp((ndl - 0.06) / 0.55, 0.0, 1.0) * 2.0 + bayer * 0.75) / 2.0;
-      col = st < 0.25 ? mix(shCol, base, 0.6) : (st < 0.75 ? base : hiCol);
+    int bCode = int(ts.z + 0.5);
+    // 依所在生態區自動堆疊世界空間積雪／青苔／風沙（發光面排除）
+    if (mat != 1 && mat != 3 && (bCode == 7 || bCode == 4 || bCode == 5 || bCode == 6)) {
+      float covStr = (bCode == 7) ? 0.78 : (bCode == 6 ? 0.52 : 0.44);
+      float minNy = (bCode == 7) ? 0.52 : 0.70;
+      float nSpan = (bCode == 7) ? 0.34 : 0.78;
+      vec3 covCol = (bCode == 7) ? vec3(0.68, 0.76, 0.90) : (bCode == 6 ? vec3(0.54, 0.41, 0.24) : vec3(0.11, 0.20, 0.07));
+      float n1 = cwN(vWP.xz * 0.8 + 17.0), n2 = cwN(vWP.xz * 3.4 + vWP.y * 1.3), nn = n1 * 0.62 + n2 * 0.38;
+      float cv = smoothstep(minNy, minNy + 0.2, N.y + (nn - 0.5) * nSpan);
+      cv *= covStr * (1.0 - clamp(vSurf.w * 20.0, 0.0, 1.0));
+      linBase = mix(linBase, covCol * (0.9 + 0.2 * n1), cv);
+      rough = mix(rough, (bCode == 7) ? 0.72 : 0.92, cv);
+      N = normalize(mix(N, geomN, cv * ((bCode == 7) ? 0.75 : 0.35)));
     }
-    if (mat == 2) {
-      // 水晶、冰:偏亮 + 太陽反光點
-      col = mix(col, min(vec3(1.0), base * 1.12 + 0.06), 0.45);
-      if (dot(reflect(rd, N), uSunDir) > 0.82) col = vec3(0.93, 0.98, 1.0);
-    }
-    for (int i = 0; i < 12; i++) {
-      if (i >= uPointCount) break;
-      vec3 toL = uPointPos[i].xyz - vWP;
-      float rad = uPointPos[i].w;
-      float d2 = dot(toL, toL);
-      if (d2 < rad * rad) {
-        float dL = sqrt(d2);
-        float ndlP = dot(N, toL / max(0.01, dL));
-        if (ndlP < -0.2) continue;
-        float att = pow(1.0 - dL / rad, 1.55);
-        float qGlow = floor(att * max(0.25, ndlP) * 3.2 + bayer * 0.85) / 3.0;
-        if (qGlow > 0.01) col = min(vec3(1.0), col + base * uPointCol[i] * qGlow * 0.82 + uPointCol[i] * qGlow * 0.16);
+
+    if (mat == 1) {
+      // HDR 自發光：窗戶暖光、爐火、燈籠、火把（超白驅動真實 HDR 輝光）
+      float fl = 0.92 + 0.08 * sin(uTime * 6.5 + vWP.x * 2.1 + vWP.z * 1.7);
+      col = linBase * (1.15 + vSurf.w * 4.8) * fl;
+    } else if (mat == 3) {
+      col = linBase * 0.65;
+    } else {
+      float ndl = max(0.0, dot(N, uSunDir));
+      float vis = smapVis(vWP + geomN * 0.08);
+      if (cloudShadowAt(vWP) < 0.6) vis *= 0.45;
+      if (vWP.y < ts.x + 2.5 && ts.y < 0.45) vis = min(vis, ts.y * 1.65);
+      // 柔和半球環境光（立面稍微提亮讓門窗細節清晰，屋頂吃天光）
+      vec3 hemi = mix(vec3(0.16, 0.14, 0.26), vec3(0.32, 0.34, 0.54), clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
+      vec3 sunCol = vec3(1.30, 0.92, 0.55);
+      vec3 H = normalize(uSunDir - rd);
+      float specPow = mix(96.0, 7.0, rough * rough);
+      float specStr = mix(0.68, 0.03, rough);
+      float spec = pow(max(0.0, dot(N, H)), specPow) * specStr * vis;
+      col = linBase * (hemi + sunCol * ndl * vis) + sunCol * spec;
+
+      if (mat == 2) {
+        // 聖所水晶與冰岩：菲涅耳天光反光＋HDR 自發光
+        float fr = pow(1.0 - max(0.0, dot(N, -rd)), 2.6);
+        col += vec3(0.28, 0.62, 0.95) * fr * 0.85 + linBase * vSurf.w * 4.2;
+      }
+
+      // 12 盞動態點光源：1 / (d² + 1.6) 柔和衰減＋粗糙度鏡面反射
+      for (int i = 0; i < 12; i++) {
+        if (i >= uPointCount) break;
+        vec3 toL = uPointPos[i].xyz - vWP;
+        float rad = max(uPointPos[i].w, 1.0);
+        float d2 = dot(toL, toL);
+        float maxD2 = rad * rad * 2.1;
+        if (d2 < maxD2) {
+          float dL = sqrt(d2);
+          vec3 Ldir = toL / max(0.01, dL);
+          float ndlP = dot(N, Ldir);
+          if (ndlP < -0.25) continue;
+          float win = clamp(1.0 - d2 / maxD2, 0.0, 1.0);
+          float att = (win * win * 4.4) / (d2 + 1.6);
+          vec3 lc = pow(max(uPointCol[i], vec3(0.0)), vec3(1.6));
+          vec3 Hp = normalize(Ldir - rd);
+          float spP = pow(max(0.0, dot(N, Hp)), specPow) * specStr * 0.7;
+          col += (linBase * max(0.22, ndlP) + vec3(spP)) * lc * att;
+        }
       }
     }
+    // 遠景黃昏霧（線性空間）
+    float heightAtten = clamp(1.0 - max(0.0, vWP.y) / 36.0, 0.30, 1.0);
+    float dm = max(0.0, dist - 92.0);
+    float rawMist = clamp((1.0 - exp(-dm * 0.0052 * heightAtten)) * 1.06, 0.0, 1.0);
+    if (rawMist > 0.001) {
+      col = mix(col, pow(max(evalMistColor(rd, bayer), vec3(0.0)), vec3(2.2)), rawMist);
+    }
+    if (uGhost > 0.5) col = mix(col, vec3(0.75, 0.92, 0.42), 0.55);
+  } else {
+    if (mat == 1) {
+      // 自發光:窗戶燈光、爐火、火把(微微閃動,分兩階)
+      float fl = step(0.5, fract(uTime * 2.3 + floor(vWP.x * 1.7 + vWP.z * 1.3) * 0.37));
+      col = base * (0.93 + 0.07 * fl);
+    } else if (mat == 3) {
+      col = base;
+    } else {
+      float ndl = dot(N, uSunDir);
+      float vis = smapVis(vWP + N * 0.08);
+      if (cloudShadowAt(vWP) < 0.6) vis = 0.0;
+      vec3 ts = sampleTerrain(vWP.xz);
+      if (vWP.y < ts.x + 2.5 && ts.y < 0.45) vis = min(vis, ts.y * 1.65);   // 山的長影子也蓋在山腳的樹與石頭上
+      // 三色階:冷紫暗面 / 原色 / 暖亮面(跟地形 shadeLand 同一套階數,Bayer 抖動交界)
+      // 暗面:冷紫,但比地形的暗面淺(立面上的門窗要看得清楚);朝上的面(屋頂)吃到天光再亮一點
+      vec3 shCol = base * mix(vec3(0.68, 0.64, 0.86), vec3(0.80, 0.76, 0.92), clamp(N.y, 0.0, 1.0));
+      vec3 hiCol = min(vec3(1.0), base * vec3(1.16, 1.08, 0.95));
+      bool lit = ndl > 0.0 && vis > bayer * 0.9 + 0.05;
+      if (!lit) col = shCol;
+      else {
+        float st = floor(clamp((ndl - 0.06) / 0.55, 0.0, 1.0) * 2.0 + bayer * 0.75) / 2.0;
+        col = st < 0.25 ? mix(shCol, base, 0.6) : (st < 0.75 ? base : hiCol);
+      }
+      if (mat == 2) {
+        // 水晶、冰:偏亮 + 太陽反光點
+        col = mix(col, min(vec3(1.0), base * 1.12 + 0.06), 0.45);
+        if (dot(reflect(rd, N), uSunDir) > 0.82) col = vec3(0.93, 0.98, 1.0);
+      }
+      for (int i = 0; i < 12; i++) {
+        if (i >= uPointCount) break;
+        vec3 toL = uPointPos[i].xyz - vWP;
+        float rad = uPointPos[i].w;
+        float d2 = dot(toL, toL);
+        if (d2 < rad * rad) {
+          float dL = sqrt(d2);
+          float ndlP = dot(N, toL / max(0.01, dL));
+          if (ndlP < -0.2) continue;
+          float att = pow(1.0 - dL / rad, 1.55);
+          float qGlow = floor(att * max(0.25, ndlP) * 3.2 + bayer * 0.85) / 3.0;
+          if (qGlow > 0.01) col = min(vec3(1.0), col + base * uPointCol[i] * qGlow * 0.82 + uPointCol[i] * qGlow * 0.16);
+        }
+      }
+    }
+    col = applySteppedMist(col, rd, dist, vWP.y, bayer);
+    if (uGhost > 0.5) col = mix(col, vec3(0.86, 0.95, 0.66), uDither > 0.5 ? 0.35 : 0.6);
   }
-  col = applySteppedMist(col, rd, dist, vWP.y, bayer);
-  if (uGhost > 0.5) col = mix(col, vec3(0.86, 0.95, 0.66), uDither > 0.5 ? 0.35 : 0.6);
 
   float normZ = clamp(vViewZ / MAX_VIEW_Z, 0.0, 1.0);
   float u16 = floor(normZ * 65535.0 + 0.5);
@@ -1551,6 +1801,377 @@ const SMAP_FS = `#version 300 es
 precision mediump float;
 void main() {}`;
 
+// ============================================================================
+// CINDERWATCH 風格渲染管線著色器（移植自 Cinderwatch 20-post.js + 41-weather.js）
+// Pass 1c GPU 實例化天氣 → Pass 2 SSAO＋點光照明高度霧 → Pass 3 合成＋2D精靈 →
+// Pass 4 40-tap 黃金角散景 DoF → Pass 5 雙層多尺度 HDR 輝光 → Pass 6 ACES Filmic＋選用 Bayer8 量化 →
+// Pass 7 像素中心銳利放大＋子像素補償＋柔和底片微粒
+// ============================================================================
+const CW_BAYER_GLSL = `
+float bayer2(vec2 a){ a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
+float bayer4(vec2 a){ return bayer2(0.5 * a) * 0.25 + bayer2(a); }
+float bayer8(vec2 a){ return bayer4(0.5 * a) * 0.25 + bayer2(a); }
+float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+`;
+
+const CW_WEATHER_VS = `#version 300 es
+layout(location = 0) in vec4 iSeed;
+uniform float uTime;
+uniform float uFade;
+uniform vec3 uCenter;
+uniform vec3 uCamPos;
+uniform vec3 uCamRight;
+uniform vec3 uCamUp;
+uniform vec3 uCamBack;
+uniform vec2 uFullSize;
+uniform vec2 uPrincipal;
+uniform float uFocalPx;
+uniform int uPointCount;
+uniform vec4 uPointPos[12];
+uniform vec3 uPointCol[12];
+uniform vec3 uAmb;
+uniform vec2 uN;
+uniform vec3 uVelA; uniform vec3 uVelB;
+uniform vec2 uSwayA; uniform vec2 uSwayB;
+uniform vec2 uSizeA; uniform vec2 uSizeB;
+uniform vec4 uColA; uniform vec4 uColB;
+uniform vec3 uAlA; uniform vec3 uAlB;
+uniform vec2 uYA; uniform vec2 uYB;
+out vec4 vCol;
+out vec2 vUv;
+out float vAdd;
+void main() {
+  vec2 corner = vec2((gl_VertexID & 1) == 0 ? -1.0 : 1.0, (gl_VertexID >> 1) == 0 ? -1.0 : 1.0);
+  float isB = step(iSeed.w, uN.y);
+  float show = step(iSeed.w, uN.x + uN.y);
+  vec3 vel = mix(uVelA, uVelB, isB);
+  vec3 al = mix(uAlA, uAlB, isB);
+  vec2 sway = mix(uSwayA, uSwayB, isB);
+  vec2 sz = mix(uSizeA, uSizeB, isB);
+  vec2 yr = mix(uYA, uYB, isB);
+  vec4 cp = mix(uColA, uColB, isB);
+  float r1 = fract(iSeed.w * 91.7 + iSeed.x * 3.1);
+  float r2 = fract(iSeed.w * 357.3 + iSeed.z * 5.7);
+  float span = max(yr.y - yr.x, 0.01);
+  vec3 p = vec3(iSeed.x * 48.0, iSeed.y * span, iSeed.z * 48.0) + vel * uTime * (0.65 + 0.7 * r1);
+  p.x += sin(uTime * sway.y * (0.6 + r2) + iSeed.y * 40.0) * sway.x;
+  p.z += cos(uTime * sway.y * (0.5 + r1) + iSeed.x * 40.0) * sway.x;
+  p.y += sin(uTime * sway.y * 0.7 + r1 * 30.0) * sway.x * 0.3;
+  vec2 relXZ = vec2(mod(p.x - uCenter.x, 48.0) - 24.0, mod(p.z - uCenter.z, 48.0) - 24.0);
+  p.x = uCenter.x + relXZ.x;
+  p.z = uCenter.z + relXZ.y;
+  p.y = uCenter.y + mod(p.y, span) + yr.x;
+
+  vec3 d = p - uCamPos;
+  float vx = dot(d, uCamRight), vy = dot(d, uCamUp), vz = -dot(d, uCamBack);
+  if (show < 0.5 || vz <= 0.6 || vz >= ${MAX_VIEW_Z.toFixed(1)}) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    vCol = vec4(0.0); vUv = corner; vAdd = 0.0;
+    return;
+  }
+  float size = mix(sz.x, sz.y, r2);
+  vec2 vv = vec2(dot(vel, uCamRight), dot(vel, uCamUp));
+  float vl = length(vv);
+  vec2 dir = vl > 0.0001 ? vv / vl : vec2(0.0, 1.0);
+  vec2 ofs = corner.x * vec2(-dir.y, dir.x) * size + corner.y * dir * size * (1.0 + al.z * vl);
+  vx += ofs.x; vy += ofs.y;
+
+  float cx = (2.0 * uPrincipal.x / uFullSize.x - 1.0) * vz + vx * uFocalPx * 2.0 / uFullSize.x;
+  float cy = (1.0 - 2.0 * uPrincipal.y / uFullSize.y) * vz + vy * uFocalPx * 2.0 / uFullSize.y;
+  float normZ = clamp(vz / ${MAX_VIEW_Z.toFixed(4)}, 0.0, 1.0);
+  gl_Position = vec4(cx, cy, (2.0 * normZ - 1.0) * vz, vz);
+
+  vec3 L = uAmb;
+  for (int i = 0; i < 12; i++) {
+    if (i >= uPointCount) break;
+    vec3 dp = uPointPos[i].xyz - p;
+    float d2 = dot(dp, dp);
+    L += pow(max(uPointCol[i], vec3(0.0)), vec3(1.5)) * (3.6 / (d2 + 3.0));
+  }
+  float tw = al.y > 0.0 ? pow(max(0.0, sin(uTime * al.y * (0.5 + r1) + r2 * 60.0)), 4.0) : 1.0;
+  float ly = p.y - uCenter.y;
+  float ef = smoothstep(24.0, 20.5, max(abs(relXZ.x), abs(relXZ.y)))
+           * smoothstep(yr.x, yr.x + 0.6, ly)
+           * smoothstep(yr.y, yr.y - 1.4, ly);
+  vCol = vec4(cp.rgb * mix(vec3(1.0), L, cp.a), al.x * tw * ef * uFade);
+  vAdd = 1.0 - cp.a;
+  vUv = corner;
+}`;
+
+const CW_WEATHER_FS = `#version 300 es
+precision highp float;
+in vec4 vCol;
+in vec2 vUv;
+in float vAdd;
+out vec4 fragColor;
+void main() {
+  float a = smoothstep(1.0, 0.25, length(vUv)) * vCol.a;
+  if (a < 0.004) discard;
+  fragColor = vec4(vCol.rgb * a, a * (1.0 - vAdd));
+}`;
+
+const CW_ATMO_FS = `#version 300 es
+precision highp float;
+in vec2 vUV;
+out vec4 fragColor;
+uniform sampler2D tColor;
+uniform sampler2D tMeta;
+uniform vec3 uCamPos;
+uniform vec3 uCamRight;
+uniform vec3 uCamUp;
+uniform vec3 uCamBack;
+uniform vec2 uFullSize;
+uniform vec2 uPrincipal;
+uniform float uFocalPx;
+uniform vec2 uPx;
+uniform int uPointCount;
+uniform vec4 uPointPos[12];
+uniform vec3 uPointCol[12];
+uniform vec3 uMistAmb;
+uniform vec4 uMist;     // (baseOffset, heightScale, density, lightGain)
+uniform vec3 uAO;       // (strength, radiusTexels, maxDistSq)
+uniform vec2 uDither;
+uniform vec2 uWind;
+${CW_BAYER_GLSL}
+
+float unpackZ(vec4 m) {
+  return (m.r * 255.0 * 256.0 + m.g * 255.0) / 65535.0 * ${MAX_VIEW_Z.toFixed(4)};
+}
+vec3 wpos(vec2 uv, float vz) {
+  vec2 css = vec2(uv.x * uFullSize.x, (1.0 - uv.y) * uFullSize.y);
+  float nx = (css.x - uPrincipal.x) / uFocalPx;
+  float ny = (uPrincipal.y - css.y) / uFocalPx;
+  return uCamPos + (-uCamBack + uCamRight * nx + uCamUp * ny) * vz;
+}
+float vn(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+void main() {
+  vec3 col = texture(tColor, vUV).rgb;
+  vec4 mC = texture(tMeta, vUV);
+  // 排除天空與雲層（matClass < 0.05）
+  if (mC.b >= 0.05) {
+    float zC = unpackZ(mC);
+    vec3 P = wpos(vUV, zC);
+    // 10-tap 黃金角螢幕空間環境光遮蔽（SSAO），略過水面與極遠山景
+    float aoFade = smoothstep(140.0, 80.0, zC);
+    bool isWater = (mC.b > 0.18 && mC.b < 0.34);
+    if (uAO.x > 0.005 && !isWater && aoFade > 0.01) {
+      float zr = unpackZ(texture(tMeta, vUV + vec2(uPx.x, 0.0)));
+      float zl = unpackZ(texture(tMeta, vUV - vec2(uPx.x, 0.0)));
+      float zu = unpackZ(texture(tMeta, vUV + vec2(0.0, uPx.y)));
+      float zd = unpackZ(texture(tMeta, vUV - vec2(0.0, uPx.y)));
+      vec3 ddx = abs(zr - zC) < abs(zC - zl) ? wpos(vUV + vec2(uPx.x, 0.0), zr) - P : P - wpos(vUV - vec2(uPx.x, 0.0), zl);
+      vec3 ddy = abs(zu - zC) < abs(zC - zd) ? wpos(vUV + vec2(0.0, uPx.y), zu) - P : P - wpos(vUV - vec2(0.0, uPx.y), zd);
+      vec3 cr = cross(ddx, ddy);
+      if (dot(cr, cr) > 1e-10) {
+        vec3 N = normalize(cr);
+        if (dot(N, uCamBack) < 0.0) N = -N;
+        float occ = 0.0, ang = bayer4(gl_FragCoord.xy + uDither) * 6.2831853;
+        for (int i = 0; i < 10; i++) {
+          float fi = (float(i) + 0.5) / 10.0, a = ang + float(i) * 2.39996;
+          vec2 suv = clamp(vUV + vec2(cos(a), sin(a)) * uAO.y * sqrt(fi) * uPx, vec2(0.001), vec2(0.999));
+          vec4 mS = texture(tMeta, suv);
+          if (mS.b < 0.05) continue;
+          vec3 V = wpos(suv, unpackZ(mS)) - P;
+          float vv = dot(V, V);
+          occ += max(0.0, dot(V, N) - 0.055) / (vv + 0.08) * step(vv, uAO.z);
+        }
+        float ao = clamp(1.0 - occ * uAO.x * 0.085 * aoFade, 0.34, 1.0);
+        col *= ao;
+      }
+    }
+    // 雙八度漂浮高度霧＋12 盞動態點光源照亮霧氣（村莊台地與野外山谷各自貼合地面高度）
+    float mistFade = smoothstep(145.0, 82.0, zC);
+    if (uMist.z > 0.001 && mistFade > 0.01) {
+      float inVilX = smoothstep(${(VILLAGE_BOUNDS.minX - 2.5).toFixed(2)}, ${(VILLAGE_BOUNDS.minX + 1.0).toFixed(2)}, P.x)
+                   * smoothstep(${(VILLAGE_BOUNDS.maxX + 2.5).toFixed(2)}, ${(VILLAGE_BOUNDS.maxX - 1.0).toFixed(2)}, P.x);
+      float inVilZ = smoothstep(${(VILLAGE_BOUNDS.minZ - 2.5).toFixed(2)}, ${(VILLAGE_BOUNDS.minZ + 1.0).toFixed(2)}, P.z)
+                   * smoothstep(${(VILLAGE_BOUNDS.maxZ + 2.5).toFixed(2)}, ${(VILLAGE_BOUNDS.maxZ - 1.0).toFixed(2)}, P.z);
+      float floorY = mix(0.55, ${(VILLAGE_H - 0.12).toFixed(2)}, inVilX * inVilZ) + uMist.x;
+      float n = vn(P.xz * 0.16 + uWind) * 0.65 + vn(P.xz * 0.47 - uWind * 1.7) * 0.35;
+      float tau = min(uMist.z * exp(-max(0.0, P.y - floorY) / uMist.y), 0.95)
+                * smoothstep(0.32, 0.86, n)
+                * smoothstep(-1.2, 0.05, P.y)
+                * mistFade;
+      float f = 1.0 - exp(-tau);
+      if (f > 0.002) {
+        vec3 L = uMistAmb;
+        vec3 Pm = P + vec3(0.0, 0.45, 0.0);
+        for (int i = 0; i < 12; i++) {
+          if (i >= uPointCount) break;
+          vec3 dv = uPointPos[i].xyz - Pm;
+          float rad = max(uPointPos[i].w, 1.0);
+          float d2 = dot(dv, dv);
+          float win = clamp(1.0 - d2 / (rad * rad * 2.4), 0.0, 1.0);
+          L += pow(max(uPointCol[i], vec3(0.0)), vec3(1.5)) * (win * win * 3.8 / (d2 + 2.0));
+        }
+        col = mix(col, L * uMist.w, f);
+      }
+    }
+  }
+  fragColor = vec4(col, 1.0);
+}`;
+
+const CW_DOF_FS = `#version 300 es
+precision highp float;
+in vec2 vUV;
+out vec4 fragColor;
+uniform sampler2D tColor;
+uniform sampler2D tDepth;
+uniform vec2 uPx;
+uniform vec4 uDof;   // (focusZ, deadZone, farSpan, maxRadTexels)
+uniform vec4 uNear;  // (nearDead, nearSpan, nearMul, fastOutThresh)
+uniform vec2 uDither;
+${CW_BAYER_GLSL}
+
+float unpackZ(vec4 d) {
+  return (d.r * 255.0 * 256.0 + d.g * 255.0) / 65535.0 * ${MAX_VIEW_Z.toFixed(4)};
+}
+float cocAt(vec4 d, vec2 uv) {
+  if (d.b > 0.5) return 0.0; // 2D UI 標記／血條永遠銳利
+  float z = unpackZ(d);
+  float rel = (z > uDof.x)
+    ? (z - uDof.x) / max(14.0, uDof.x * 1.12)
+    : (uDof.x - z) / max(10.0, uDof.x * 0.62);
+  float zCoc = (z > uDof.x)
+    ? clamp((rel - uDof.y) / uDof.z, 0.0, 1.0)
+    : clamp((rel - uNear.x) / uNear.y, 0.0, 1.0) * uNear.z;
+  float edgeTilt = max(smoothstep(0.89, 1.0, uv.y) * 0.36, smoothstep(0.08, 0.0, uv.y) * 0.28);
+  return clamp(max(zCoc, edgeTilt), 0.0, 1.0) * uDof.w;
+}
+void main() {
+  vec3 col = texture(tColor, vUV).rgb;
+  if (uDof.w < 0.55) { fragColor = vec4(col, 1.0); return; }
+  vec4 dC = texture(tDepth, vUV);
+  float zC = unpackZ(dC), cc = cocAt(dC, vUV);
+  if (dC.b > 0.5) { fragColor = vec4(col, 1.0); return; }
+  if (cc < uNear.w) {
+    float near = 0.0;
+    for (int i = 0; i < 8; i++) {
+      float a = float(i) * 0.7853982;
+      vec2 o = vec2(cos(a), sin(a)) * uPx * uDof.w * (mod(float(i), 2.0) < 0.5 ? 0.95 : 0.5);
+      vec2 suv = clamp(vUV + o, vec2(0.001), vec2(0.999));
+      vec4 dS = texture(tDepth, suv);
+      if (dS.b < 0.5 && unpackZ(dS) < zC) near = max(near, cocAt(dS, suv));
+    }
+    if (near < 0.5) { fragColor = vec4(col, 1.0); return; }
+  }
+  float tot = 1.0, rad = 0.72, ang = bayer4(gl_FragCoord.xy + uDither) * 6.2831853;
+  for (int i = 0; i < 40; i++) {
+    ang += 2.39996323;
+    vec2 tc = clamp(vUV + vec2(cos(ang), sin(ang)) * uPx * rad, vec2(0.001), vec2(0.999));
+    vec4 dS = texture(tDepth, tc);
+    float zS = unpackZ(dS), sc = cocAt(dS, tc);
+    if (zS > zC) sc = clamp(sc, 0.0, cc * 2.0);
+    float m = smoothstep(rad - 0.5, rad + 0.5, sc);
+    col += mix(col / tot, texture(tColor, tc).rgb, m);
+    tot += 1.0;
+    rad += 0.92 / rad;
+    if (rad > uDof.w) break;
+  }
+  fragColor = vec4(col / tot, 1.0);
+}`;
+
+const CW_BRIGHT_FS = `#version 300 es
+precision highp float;
+in vec2 vUV;
+out vec4 fragColor;
+uniform sampler2D tColor;
+uniform vec2 uPx;
+uniform vec2 uThr;
+void main() {
+  vec3 c = texture(tColor, vUV + uPx * vec2(-0.5, -0.5)).rgb
+         + texture(tColor, vUV + uPx * vec2( 0.5, -0.5)).rgb
+         + texture(tColor, vUV + uPx * vec2(-0.5,  0.5)).rgb
+         + texture(tColor, vUV + uPx * vec2( 0.5,  0.5)).rgb;
+  c *= 0.25;
+  float l = max(c.r, max(c.g, c.b));
+  c *= smoothstep(uThr.x, uThr.x + uThr.y, l);
+  fragColor = vec4(min(c, vec3(24.0)), 1.0);
+}`;
+
+const CW_BLUR_FS = `#version 300 es
+precision highp float;
+in vec2 vUV;
+out vec4 fragColor;
+uniform sampler2D tColor;
+uniform vec2 uDir;
+void main() {
+  vec3 c = texture(tColor, vUV).rgb * 0.227027;
+  c += (texture(tColor, vUV + uDir * 1.3846).rgb + texture(tColor, vUV - uDir * 1.3846).rgb) * 0.316216;
+  c += (texture(tColor, vUV + uDir * 3.2308).rgb + texture(tColor, vUV - uDir * 3.2308).rgb) * 0.070270;
+  fragColor = vec4(c, 1.0);
+}`;
+
+const CW_COMP_FS = `#version 300 es
+precision highp float;
+in vec2 vUV;
+out vec4 fragColor;
+uniform sampler2D tColor;
+uniform sampler2D tBloomA;
+uniform sampler2D tBloomB;
+uniform vec4 uGrade;    // (exposure, saturation, vignette, fade)
+uniform vec3 uBloom;    // (bloomA, bloomB, quantLevels: 0 = 平滑, 28 = Cinderwatch Bayer8 復古量化)
+uniform vec3 uLift;     // 深色陰影冷色調提亮
+uniform vec2 uDither;
+uniform vec2 uSunCorner;
+${CW_BAYER_GLSL}
+
+vec3 filmic(vec3 x) {
+  x = max(x, vec3(0.0));
+  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+void main() {
+  vec3 c = texture(tColor, vUV).rgb;
+  c += texture(tBloomA, vUV).rgb * uBloom.x + texture(tBloomB, vUV).rgb * uBloom.y;
+  // 夕陽角落柔和光幕（線性空間）
+  float sunDist = length((vUV - uSunCorner) * vec2(1.0, 0.85));
+  float sunVeil = pow(clamp(1.0 - sunDist * 0.92, 0.0, 1.0), 2.5) * 0.055;
+  c += vec3(1.0, 0.62, 0.24) * sunVeil;
+  c *= uGrade.x;
+  vec2 q = (vUV - 0.5) * vec2(1.0, 0.92);
+  float vig = smoothstep(0.95, 0.30, length(q) * 1.25);
+  c *= mix(1.0 - uGrade.z, 1.0, vig);
+  c = filmic(c);
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = max(mix(vec3(l), c, uGrade.y), vec3(0.0));
+  c += uLift * (1.0 - smoothstep(0.0, 0.30, l)) * mix(0.55, 1.0, vig);
+  c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)) * uGrade.w;
+  if (uBloom.z > 1.0) {
+    float b = bayer8(gl_FragCoord.xy + uDither);
+    c = floor(c * uBloom.z + b) / uBloom.z;
+  }
+  fragColor = vec4(c, 1.0);
+}`;
+
+const CW_UP_FS = `#version 300 es
+precision highp float;
+in vec2 vUV;
+out vec4 fragColor;
+uniform sampler2D tColor;
+uniform vec2 uTex;
+uniform vec2 uOut;
+uniform vec2 uSub;
+uniform float uGrain;
+uniform float uSeed;
+${CW_BAYER_GLSL}
+void main() {
+  vec2 texel = vUV * uTex + uSub;
+  vec2 scale = max(uOut / uTex, vec2(1.0));
+  vec2 tf = floor(texel), f = texel - tf;
+  vec2 region = 0.5 - 0.5 / scale, cen = f - 0.5;
+  vec2 off = (cen - clamp(cen, -region, region)) * scale + 0.5;
+  vec3 c = texture(tColor, clamp((tf + off) / uTex, vec2(0.0005), vec2(0.9995))).rgb;
+  if (uGrain > 0.0005) {
+    float g = hash12(gl_FragCoord.xy + uSeed) - 0.5;
+    c += g * uGrain * (0.35 + 0.65 * (1.0 - dot(c, vec3(0.333))));
+  }
+  fragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+}`;
+
 // 每一種地圖物件的大小(對齊原本 PROP_ATLAS 立牌的外框高度)與朝向
 const DECOR_SCALE = {
   oak: 0.86, autumnOak: 0.86, birch: 0.76, pine: 0.86, snowpine: 0.86, cactus: 0.72, mushroom: 0.95,
@@ -1564,11 +2185,50 @@ function decorHash(x, z) {
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
-function interleaveMesh(m) {
-  const buf = new ArrayBuffer(m.count * 20), f = new Float32Array(buf), b = new Int8Array(buf), u = new Uint8Array(buf);
-  for (let i = 0; i < m.count; i++) {
-    f[i * 5] = m.pos[i * 3]; f[i * 5 + 1] = m.pos[i * 3 + 1]; f[i * 5 + 2] = m.pos[i * 3 + 2];
-    for (let k = 0; k < 4; k++) { b[i * 20 + 12 + k] = m.nrm[i * 4 + k]; u[i * 20 + 16 + k] = m.col[i * 4 + k]; }
+// 28 bytes/vert：aPos(12B) + aNrm(4B) + aCol(4B) + aSurf(4B: layer*16,rough,sway,emis) + aUv(4B: 2×Int16 * 512)
+const MESH_STRIDE = 28;
+function interleaveMesh(m, kind = '') {
+  const buf = new ArrayBuffer(m.count * MESH_STRIDE);
+  const f = new Float32Array(buf), b = new Int8Array(buf), u = new Uint8Array(buf), s16 = new Int16Array(buf);
+  const spans = Array.isArray(m.spans) && m.spans.length
+    ? m.spans
+    : [{ kind, first: 0, count: m.count, baseY: 0, maxY: Math.max(0.5, m.max?.[1] || 4) }];
+  for (const sp of spans) {
+    const end = sp.first + sp.count;
+    for (let i = sp.first; i < end; i += 3) {
+      const i0 = i, i1 = i + 1, i2 = i + 2;
+      const pb = m.col[i0 * 4 + 3];
+      const r = m.col[i0 * 4], g = m.col[i0 * 4 + 1], bl = m.col[i0 * 4 + 2];
+      const nx = m.nrm[i0 * 4] / 127, ny = m.nrm[i0 * 4 + 1] / 127, nz = m.nrm[i0 * 4 + 2] / 127;
+      const avgY = (m.pos[i0 * 3 + 1] + m.pos[i1 * 3 + 1] + m.pos[i2 * 3 + 1]) / 3 - sp.baseY;
+      const surf = classifySurface(sp.kind, pb, r, g, bl, nx, ny, nz, avgY, sp.maxY);
+      const uv = computeTriangleTriplanarUV(
+        m.pos[i0 * 3], m.pos[i0 * 3 + 1], m.pos[i0 * 3 + 2],
+        m.pos[i1 * 3], m.pos[i1 * 3 + 1], m.pos[i1 * 3 + 2],
+        m.pos[i2 * 3], m.pos[i2 * 3 + 1], m.pos[i2 * 3 + 2],
+        nx, ny, nz, surf.uvs
+      );
+      for (let v = 0; v < 3; v++) {
+        const vi = i + v;
+        const bo = vi * MESH_STRIDE;
+        const fo = vi * 7;
+        f[fo] = m.pos[vi * 3]; f[fo + 1] = m.pos[vi * 3 + 1]; f[fo + 2] = m.pos[vi * 3 + 2];
+        for (let k = 0; k < 4; k++) {
+          b[bo + 12 + k] = m.nrm[vi * 4 + k];
+          u[bo + 16 + k] = m.col[vi * 4 + k];
+        }
+        // 個別頂點依高度計算風動漸層（樹冠頂晃大、下緣平順銜接樹幹）
+        const ly = m.pos[vi * 3 + 1] - sp.baseY;
+        const vSurf = (surf.sway > 0) ? classifySurface(sp.kind, m.col[vi * 4 + 3], m.col[vi * 4], m.col[vi * 4 + 1], m.col[vi * 4 + 2], nx, ny, nz, ly, sp.maxY) : surf;
+        u[bo + 20] = (vSurf.layer & 15) * 16;
+        u[bo + 21] = Math.round(vSurf.rough * 255);
+        u[bo + 22] = Math.round(vSurf.sway * 255);
+        u[bo + 23] = Math.round(vSurf.emis * 255);
+        const so = vi * 14 + 12;
+        s16[so] = uv[v * 2];
+        s16[so + 1] = uv[v * 2 + 1];
+      }
+    }
   }
   return buf;
 }
@@ -1615,6 +2275,59 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   let camX = VC_X, camZ = VC_Z, camLiftY = 0;
   const camYaw = DEFAULT_YAW, YAW_C = Math.cos(DEFAULT_YAW), YAW_S = Math.sin(DEFAULT_YAW);   // 2026-11-28:鏡頭方位角鎖死(不能旋轉);建築只有朝鏡頭的兩面有細節
   let camPitch = DEFAULT_PITCH, targetPitch = DEFAULT_PITCH;
+  // ============================================================================
+  // CINDERWATCH 渲染模式設定與自適應品質狀態（exp/cinderwatch-render 預設開啟）
+  // 支援 URL 參數：?cw=0（關）/ ?cw=1（開）/ ?cw_quant=1（28階復古量化）/ ?cw_weather=0（關GPU天氣）/ ?noscale=1（停用動態降解析）
+  // ============================================================================
+  const URL_QS = globalThis.location?.search || '';
+  const URL_CW_OFF = /[?&]cw=0\b/.test(URL_QS);
+  const URL_CW_ON = /[?&]cw=1\b/.test(URL_QS);
+  const URL_CW_PINNED = URL_CW_OFF || URL_CW_ON;
+  const URL_CW_QUANT = /[?&]cw_quant=1\b/.test(URL_QS);
+  const URL_CW_WEATHER_OFF = /[?&]cw_weather=0\b/.test(URL_QS);
+  const URL_NO_SCALE = /[?&]noscale=1\b/.test(URL_QS);
+
+  let cwOn = !URL_CW_OFF;
+  let cwReady = false;
+  let cwHdr = false;
+  let cwQuant = URL_CW_QUANT;
+  let cwWeatherOn = !URL_CW_WEATHER_OFF;
+  let cwSnapOn = true;
+  let cwQuality = 1.0;
+  let cwLite = false;
+  let cwExposure = 0.80;
+  let cwSat = 1.06;
+  let cwVignette = 0.36;
+  let cwAoGain = 1.0;
+  let cwMistGain = 1.0;
+  let cwBloomGain = 1.0;
+  let cwBumpScale = 0.055;
+  let cwGrain = 0.015;
+  let cwBiome = 'village';
+  let cwRainOn = false;
+  let cwReducedMotion = false;
+  let cwWeatherFade = 1.0;
+  let cwWeatherCur = null;
+  let cwWeatherTarget = cwWeatherPreset('village', false);
+  const cwSub = [0, 0];
+  const cwDitherOfs = [0, 0];
+  let cwPxWorld = 0.08;
+  let cwPerfSum = 0, cwPerfCnt = 0, cwPerfStart = 0, cwAvgRenderMs = 0;
+
+  // Cinderwatch 智慧內解析公式（20-post.js）：像素預算 690,000、短邊上限 620、寬度上限 1500
+  function cwInternalSize() {
+    const dw = Math.max(8, W), dh = Math.max(8, H);
+    const maxPix = isCoarseDevice ? 360000 : 690000;
+    const maxIH = isCoarseDevice ? 520 : 620;
+    const minTexel = Math.min(dw, dh) < 520 ? 1.45 : 2;
+    const texel = Math.max(minTexel, Math.sqrt((dw * dh) / maxPix), Math.min(dw, dh) / maxIH);
+    let ih = Math.round((dh / texel) * cwQuality);
+    ih = Math.max(ih, Math.min(dh, 240));
+    let iw = Math.max(8, Math.round((dw * ih) / dh));
+    if (iw > 1500) { ih = Math.round((ih * 1500) / iw); iw = 1500; }
+    return { sw: iw, sh: ih };
+  }
+
   // 場景解析度:放大時像素變粗(手機一個場景像素約 2.5 個螢幕像素),放大到 >2x 起把場景高度慢慢加到 1.5 倍(四捨五入到 1/8 級距,避免一直重配 FBO)
   let sceneBoostOn = true;
   function sceneTargetHeight() {
@@ -1628,7 +2341,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   let curScale = 1.5, shakeX = 0, shakeY = 0, elapsed = 0, qualityHigh = true;
 
   // Derived per-frame 3D camera basis
-  let camPos = [0, 30, 0], camRight = [1, 0, 0], camUp = [0, 1, 0], camBack = [0, 0, 1];
+  let camPos = [0, 30, 0], renderCamPos = [0, 30, 0], camRight = [1, 0, 0], camUp = [0, 1, 0], camBack = [0, 0, 1];
   let camDist = 60, focalPx = 700, prinX = 400, prinY = 276;
   // Unshaken basis for accurate pointer unprojection
   let uPrinX = 400, uPrinY = 276;
@@ -1643,7 +2356,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     focalPx = (cssH * 0.5) / TAN_HALF_FOV;
     camDist = focalPx / (WORLD_TO_LOGICAL * curScale);
     {
-      const sceneTargetH = sceneTargetHeight();
+      const sceneTargetH = (cwOn && cwReady) ? (sceneH || cwInternalSize().sh) : sceneTargetHeight();
       meshDensity = (Math.min(sceneTargetH, cssH * 2) / cssH) * WORLD_TO_LOGICAL * curScale;
       const want = meshLod ? meshDensity >= MESH_LOD_OFF : meshDensity >= MESH_LOD_ON;
       if (want !== meshLod) { meshLod = want; smapDirty = true; }
@@ -1690,6 +2403,30 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     uPrinY = cssH * 0.5 + 24 + lowTilt * cssH * 0.13;
     prinX = uPrinX + shakeX;
     prinY = uPrinY + shakeY;
+
+    // Cinderwatch 相機像素網格對齊（90-main.js）：渲染相機鎖在整數場景紋素，殘餘量交給 CW_UP_FS 平滑補償
+    if (cwOn && cwReady && cwSnapOn) {
+      const sh = sceneH || cwInternalSize().sh;
+      cwPxWorld = (camDist / Math.max(1, focalPx)) * (cssH / Math.max(1, sh));
+      const ux = (camPos[0] * camRight[0] + camPos[1] * camRight[1] + camPos[2] * camRight[2]) / cwPxWorld;
+      const uy = (camPos[0] * camUp[0] + camPos[1] * camUp[1] + camPos[2] * camUp[2]) / cwPxWorld;
+      const sxSnap = Math.round(ux), sySnap = Math.round(uy);
+      cwSub[0] = ux - sxSnap;
+      cwSub[1] = uy - sySnap;
+      cwDitherOfs[0] = ((sxSnap % 8) + 8) % 8;
+      cwDitherOfs[1] = ((sySnap % 8) + 8) % 8;
+      const ox = cwSub[0] * cwPxWorld, oy = cwSub[1] * cwPxWorld;
+      renderCamPos = [
+        camPos[0] - camRight[0] * ox - camUp[0] * oy,
+        camPos[1] - camRight[1] * ox - camUp[1] * oy,
+        camPos[2] - camRight[2] * ox - camUp[2] * oy,
+      ];
+    } else {
+      cwSub[0] = cwSub[1] = 0;
+      cwDitherOfs[0] = cwDitherOfs[1] = 0;
+      cwPxWorld = (camDist / Math.max(1, focalPx)) * (cssH / Math.max(1, sceneH || 400));
+      renderCamPos = camPos;
+    }
   }
 
   function isOccluded3D(wx, wz, liftWorld = 1.6, graceDist = 2.8) {
@@ -1861,9 +2598,27 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   let terrainTex, detailTex, maxMipTex, cloudTex, groundTex = null, villageTex = null;
   let hasGroundTex = false, hasVillageTex = false;
   let groundBox = [0, 0, 1, 1], villageBox = [0, 0, 1, 1];
-  let sceneFbo = null, sceneColorTex = null, sceneMetaTex = null, sceneW = 0, sceneH = 0;
+  let sceneFbo = null, sceneColorTex = null, sceneMetaTex = null, sceneW = 0, sceneH = 0, sceneIsHdr = false;
   let shadowFbo = null, shadowFboTex = null, shadowW = 0, shadowH = 0, shadowFboEntry = null;
   let compFbo = null, compColorTex = null, compDepthTex = null, compW = 0, compH = 0;
+
+  // Cinderwatch WebGL2 資源：11 層材質陣列、GPU 3D 天氣實例緩衝、6 段 HDR 後製 FBO 鏈
+  let cwTexA = null, cwTexH = null;
+  let cwWeatherProg = null, cwWeatherU = null, cwWeatherVao = null, cwWeatherBuf = null;
+  const CW_WEATHER_N = 2600;
+  let cwAtmoProg = null, cwAtmoU = null;
+  let cwDofProg = null, cwDofU = null;
+  let cwBrightProg = null, cwBrightU = null;
+  let cwBlurProg = null, cwBlurU = null;
+  let cwCompProg = null, cwCompU = null;
+  let cwUpProg = null, cwUpU = null;
+  let cwFboW = 0, cwFboH = 0, cwFboHdr = false;
+  let cwAtmoFbo = null, cwAtmoTex = null;
+  let cwLitFbo = null, cwLitColorTex = null, cwLitDepthTex = null;
+  let cwDofFbo = null, cwDofTex = null;
+  let cwBloomAFbo = null, cwBloomATex = null, cwBloomA2Fbo = null, cwBloomA2Tex = null, cwBW = 0, cwBH = 0;
+  let cwBloomBFbo = null, cwBloomBTex = null, cwBloomB2Fbo = null, cwBloomB2Tex = null, cwCW = 0, cwCH = 0;
+  let cwFinalFbo = null, cwFinalTex = null;
   let dofStrength = 1;   // 景深(移軸散景 + 暖陽光暈)強度:0 = 關,1 = 原本強度,最多 DOF_MAX
   let ditherOn = false;   // 預設關:硬色階,沒有 Bayer 顆粒
   const pointPosArr = new Float32Array(12 * 4);
@@ -1905,24 +2660,31 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   }
   function initMeshes() {
     meshReady = false;
-    meshProg = compileProgram(MESH_VS, MESH_FS);
-    smapProg = compileProgram(SMAP_VS, SMAP_FS);
+    [meshProg, smapProg] = compileProgramsBatch([
+      [MESH_VS, MESH_FS],
+      [SMAP_VS, SMAP_FS],
+    ]);
     meshU = meshLoc(meshProg, ['uXf', 'uRot', 'uCamPos', 'uCamRight', 'uCamUp', 'uCamBack', 'uFullSize', 'uPrincipal', 'uFocalPx',
-      'uSunDir', 'uTime', 'uGhost', 'uPointCount', 'uPointPos', 'uPointCol', 'uSunMat', 'uSmapP', 'uTerrainTex', 'uCloudTex', 'uSmap']);
+      'uSunDir', 'uTime', 'uWind', 'uGhost', 'uCW', 'uBump', 'uPointCount', 'uPointPos', 'uPointCol', 'uSunMat', 'uSmapP',
+      'uTerrainTex', 'uCloudTex', 'uSmap', 'uCwTexA', 'uCwTexH']);
     smapU = meshLoc(smapProg, ['uXf', 'uRot', 'uSunMat']);
     gl.useProgram(meshProg);
     gl.uniform1i(meshU.uTerrainTex, 0);
     gl.uniform1i(meshU.uCloudTex, 1);
     gl.uniform1i(meshU.uSmap, 2);
+    gl.uniform1i(meshU.uCwTexA, 3);
+    gl.uniform1i(meshU.uCwTexH, 4);
     gl.useProgram(terrainProg);
     gl.uniform1i(gl.getUniformLocation(terrainProg, 'uSmap'), 6);
     const mkVao = () => {
       const vao = gl.createVertexArray(), buf = gl.createBuffer();
       gl.bindVertexArray(vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
-      gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.BYTE, true, 20, 12);
-      gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, 20, 16);
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, MESH_STRIDE, 0);
+      gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.BYTE, true, MESH_STRIDE, 12);
+      gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, MESH_STRIDE, 16);
+      gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, MESH_STRIDE, 20);
+      gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 2, gl.SHORT, false, MESH_STRIDE, 24);
       gl.bindVertexArray(null);
       return [vao, buf];
     };
@@ -1959,10 +2721,10 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     const models = kinds.map(k => [k, buildModel(k, 0)]).filter(([, m]) => m && m.count);
     let total = 0;
     for (const [, m] of models) total += m.count;
-    const buf = new ArrayBuffer(total * 20), u8 = new Uint8Array(buf);
+    const buf = new ArrayBuffer(total * MESH_STRIDE), u8 = new Uint8Array(buf);
     let o = 0;
     for (const [k, m] of models) {
-      u8.set(new Uint8Array(interleaveMesh(m)), o * 20);
+      u8.set(new Uint8Array(interleaveMesh(m, k)), o * MESH_STRIDE);
       protos.set(k, { first: o, count: m.count, min: m.min, max: m.max, hull: m.hull, anchors: m.anchors || {} });
       o += m.count;
     }
@@ -1985,7 +2747,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     }
     const baked = bakeStatic(items);
     gl.bindBuffer(gl.ARRAY_BUFFER, decorBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, baked.count ? interleaveMesh(baked) : new ArrayBuffer(20), gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, baked.count ? interleaveMesh(baked) : new ArrayBuffer(MESH_STRIDE), gl.STATIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     decorCount = baked.count;
     decorBounds = baked.count ? { min: baked.min, max: baked.max } : null;
@@ -2100,6 +2862,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     }
   }
   function renderMeshPass() {
+    const cwActive = cwOn && cwReady;
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     gl.depthMask(true);
@@ -2107,7 +2870,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     gl.disable(gl.CULL_FACE);
     gl.useProgram(meshProg);
     const U = meshU;
-    gl.uniform3fv(U.uCamPos, camPos);
+    gl.uniform3fv(U.uCamPos, cwActive ? renderCamPos : camPos);
     gl.uniform3fv(U.uCamRight, camRight);
     gl.uniform3fv(U.uCamUp, camUp);
     gl.uniform3fv(U.uCamBack, camBack);
@@ -2116,16 +2879,25 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     gl.uniform1f(U.uFocalPx, focalPx);
     gl.uniform3fv(U.uSunDir, SUN_DIR);
     gl.uniform1f(U.uTime, elapsed);
+    gl.uniform1f(U.uWind, cwReducedMotion ? 0.0 : (cwRainOn ? 1.45 : 1.0));
     gl.uniform1f(U.uGhost, 0);
+    gl.uniform1f(U.uCW, cwActive ? 1.0 : 0.0);
+    gl.uniform1f(U.uBump, cwBumpScale);
     gl.uniform1i(U.uPointCount, pointLightCount);
     if (pointLightCount > 0) { gl.uniform4fv(U.uPointPos, pointPosArr); gl.uniform3fv(U.uPointCol, pointColArr); }
     bindSmapUniforms(meshProg, U);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, terrainTex);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, cloudTex);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, smapTex);
+    if (cwTexA && cwTexH) {
+      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D_ARRAY, cwTexA);
+      gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D_ARRAY, cwTexH);
+    }
     drawMeshes(U, true);
     gl.disable(gl.DEPTH_TEST);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
   }
   // 建築在畫面上的範圍(CSS px):把模型輪廓點投影到螢幕取外框。每幀快取。
   function meshRect(id) {
@@ -2175,24 +2947,33 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   const BUDGET = budgetMB * 1048576, uns = {};
   const miss = k => { uns[k] = (uns[k] || 0) + 1; };
 
-  function compileProgram(vsSrc, fsSrc) {
-    const sh = (t, s) => {
-      const o = gl.createShader(t);
-      gl.shaderSource(o, s);
-      gl.compileShader(o);
-      if (!gl.getShaderParameter(o, gl.COMPILE_STATUS) && !gl.isContextLost()) {
-        throw new Error('HD2D shader error: ' + gl.getShaderInfoLog(o));
+  function compileProgramsBatch(defs) {
+    const items = defs.map(([vsSrc, fsSrc]) => {
+      const vs = gl.createShader(gl.VERTEX_SHADER);
+      gl.shaderSource(vs, vsSrc);
+      gl.compileShader(vs);
+      const fs = gl.createShader(gl.FRAGMENT_SHADER);
+      gl.shaderSource(fs, fsSrc);
+      gl.compileShader(fs);
+      const p = gl.createProgram();
+      gl.attachShader(p, vs);
+      gl.attachShader(p, fs);
+      gl.linkProgram(p);
+      return { vs, fs, p };
+    });
+    return items.map(({ vs, fs, p }) => {
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) {
+        if (!gl.getShaderParameter(vs, gl.COMPILE_STATUS)) throw new Error('HD2D shader error: ' + gl.getShaderInfoLog(vs));
+        if (!gl.getShaderParameter(fs, gl.COMPILE_STATUS)) throw new Error('HD2D shader error: ' + gl.getShaderInfoLog(fs));
+        throw new Error('HD2D link error: ' + gl.getProgramInfoLog(p));
       }
-      return o;
-    };
-    const p = gl.createProgram();
-    gl.attachShader(p, sh(gl.VERTEX_SHADER, vsSrc));
-    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fsSrc));
-    gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) {
-      throw new Error('HD2D link error: ' + gl.getProgramInfoLog(p));
-    }
-    return p;
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      return p;
+    });
+  }
+  function compileProgram(vsSrc, fsSrc) {
+    return compileProgramsBatch([[vsSrc, fsSrc]])[0];
   }
 
   function uploadWorldTextures() {
@@ -2386,16 +3167,253 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     for (const e of old) { if (bytes <= BUDGET * 0.8) break; free(e); }
   }
 
+  function initCinderwatch() {
+    cwReady = false;
+    cwHdr = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
+
+    // 上傳 11 層 64×64 程序化材質陣列（Nearest 反照率 + Linear 高度圖，各自產生 mipmap）
+    const det = makeCwDetailTextures();
+    const mkArrTex = (linear) => {
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, linear ? gl.LINEAR : gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, det.width, det.height, det.layers, 0, gl.RGBA, gl.UNSIGNED_BYTE, det.data);
+      gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      return t;
+    };
+    cwTexA = mkArrTex(false);
+    cwTexH = mkArrTex(true);
+
+    // 平行批次編譯 Cinderwatch 7 支著色器（GPU 3D 天氣＋6 段線性 HDR 後製）
+    [cwWeatherProg, cwAtmoProg, cwDofProg, cwBrightProg, cwBlurProg, cwCompProg, cwUpProg] = compileProgramsBatch([
+      [CW_WEATHER_VS, CW_WEATHER_FS],
+      [QUAD_VS, CW_ATMO_FS],
+      [QUAD_VS, CW_DOF_FS],
+      [QUAD_VS, CW_BRIGHT_FS],
+      [QUAD_VS, CW_BLUR_FS],
+      [QUAD_VS, CW_COMP_FS],
+      [QUAD_VS, CW_UP_FS],
+    ]);
+    cwWeatherU = meshLoc(cwWeatherProg, [
+      'uTime', 'uFade', 'uCenter', 'uCamPos', 'uCamRight', 'uCamUp', 'uCamBack', 'uFullSize', 'uPrincipal', 'uFocalPx',
+      'uPointCount', 'uPointPos', 'uPointCol', 'uAmb', 'uN',
+      'uVelA', 'uVelB', 'uSwayA', 'uSwayB', 'uSizeA', 'uSizeB', 'uColA', 'uColB', 'uAlA', 'uAlB', 'uYA', 'uYB',
+    ]);
+    // 2,600 顆天氣粒子實例種子（Mulberry32 決定性亂數，與 Cinderwatch 41-weather.js 一致）
+    const seed = new Float32Array(CW_WEATHER_N * 4);
+    let rs = 4242 >>> 0;
+    const rng = () => {
+      rs = (rs + 0x6D2B79F5) | 0;
+      let t = Math.imul(rs ^ (rs >>> 15), 1 | rs);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    for (let i = 0; i < CW_WEATHER_N; i++) {
+      seed[i * 4] = rng();
+      seed[i * 4 + 1] = rng();
+      seed[i * 4 + 2] = rng();
+      seed[i * 4 + 3] = (i + 0.5) / CW_WEATHER_N;
+    }
+    cwWeatherVao = gl.createVertexArray();
+    cwWeatherBuf = gl.createBuffer();
+    gl.bindVertexArray(cwWeatherVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cwWeatherBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, seed, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 16, 0);
+    gl.vertexAttribDivisor(0, 1);
+    gl.bindVertexArray(null);
+
+    cwAtmoU = meshLoc(cwAtmoProg, [
+      'tColor', 'tMeta', 'uCamPos', 'uCamRight', 'uCamUp', 'uCamBack', 'uFullSize', 'uPrincipal', 'uFocalPx',
+      'uPx', 'uPointCount', 'uPointPos', 'uPointCol', 'uMistAmb', 'uMist', 'uAO', 'uDither', 'uWind',
+    ]);
+    gl.useProgram(cwAtmoProg);
+    gl.uniform1i(cwAtmoU.tColor, 0);
+    gl.uniform1i(cwAtmoU.tMeta, 1);
+
+    cwDofU = meshLoc(cwDofProg, ['tColor', 'tDepth', 'uPx', 'uDof', 'uNear', 'uDither']);
+    gl.useProgram(cwDofProg);
+    gl.uniform1i(cwDofU.tColor, 0);
+    gl.uniform1i(cwDofU.tDepth, 1);
+
+    cwBrightU = meshLoc(cwBrightProg, ['tColor', 'uPx', 'uThr']);
+    gl.useProgram(cwBrightProg);
+    gl.uniform1i(cwBrightU.tColor, 0);
+
+    cwBlurU = meshLoc(cwBlurProg, ['tColor', 'uDir']);
+    gl.useProgram(cwBlurProg);
+    gl.uniform1i(cwBlurU.tColor, 0);
+
+    cwCompU = meshLoc(cwCompProg, ['tColor', 'tBloomA', 'tBloomB', 'uGrade', 'uBloom', 'uLift', 'uDither', 'uSunCorner']);
+    gl.useProgram(cwCompProg);
+    gl.uniform1i(cwCompU.tColor, 0);
+    gl.uniform1i(cwCompU.tBloomA, 1);
+    gl.uniform1i(cwCompU.tBloomB, 2);
+
+    cwUpU = meshLoc(cwUpProg, ['tColor', 'uTex', 'uOut', 'uSub', 'uGrain', 'uSeed']);
+    gl.useProgram(cwUpProg);
+    gl.uniform1i(cwUpU.tColor, 0);
+
+    cwAtmoFbo = gl.createFramebuffer();
+    cwLitFbo = gl.createFramebuffer();
+    cwDofFbo = gl.createFramebuffer();
+    cwBloomAFbo = gl.createFramebuffer();
+    cwBloomA2Fbo = gl.createFramebuffer();
+    cwBloomBFbo = gl.createFramebuffer();
+    cwBloomB2Fbo = gl.createFramebuffer();
+    cwFinalFbo = gl.createFramebuffer();
+    cwFboW = cwFboH = 0; cwFboHdr = false;
+    cwReady = true;
+  }
+
+  function mkFboTex(w, h, hdr, linear) {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    const f = linear ? gl.LINEAR : gl.NEAREST;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    if (hdr) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    return t;
+  }
+
+  function ensureCwFbos() {
+    if (!cwOn || !cwReady) return;
+    if (cwAtmoTex && cwFboW === sceneW && cwFboH === sceneH && cwFboHdr === cwHdr) return;
+    for (const t of [cwAtmoTex, cwLitColorTex, cwLitDepthTex, cwDofTex, cwBloomATex, cwBloomA2Tex, cwBloomBTex, cwBloomB2Tex, cwFinalTex]) {
+      if (t) gl.deleteTexture(t);
+    }
+    const iw = sceneW, ih = sceneH;
+    const bw = Math.max(4, iw >> 1), bh = Math.max(4, ih >> 1);
+    const cw = Math.max(2, iw >> 2), ch = Math.max(2, ih >> 2);
+    const bindOne = (fbo, tex) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+      return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    };
+    const alloc = (hdr) => {
+      cwAtmoTex = mkFboTex(iw, ih, hdr, false);
+      cwLitColorTex = mkFboTex(iw, ih, hdr, true);
+      cwLitDepthTex = mkFboTex(iw, ih, false, false);
+      cwDofTex = mkFboTex(iw, ih, hdr, true);
+      cwBloomATex = mkFboTex(bw, bh, hdr, true);
+      cwBloomA2Tex = mkFboTex(bw, bh, hdr, true);
+      cwBloomBTex = mkFboTex(cw, ch, hdr, true);
+      cwBloomB2Tex = mkFboTex(cw, ch, hdr, true);
+      cwFinalTex = mkFboTex(iw, ih, false, true);
+      let ok = bindOne(cwAtmoFbo, cwAtmoTex);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, cwLitFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, cwLitColorTex, 0);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, cwLitDepthTex, 0);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+      ok = ok && (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE);
+      ok = ok && bindOne(cwDofFbo, cwDofTex);
+      ok = ok && bindOne(cwBloomAFbo, cwBloomATex);
+      ok = ok && bindOne(cwBloomA2Fbo, cwBloomA2Tex);
+      ok = ok && bindOne(cwBloomBFbo, cwBloomBTex);
+      ok = ok && bindOne(cwBloomB2Fbo, cwBloomB2Tex);
+      ok = ok && bindOne(cwFinalFbo, cwFinalTex);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      return ok;
+    };
+    if (cwHdr && !alloc(true)) {
+      for (const t of [cwAtmoTex, cwLitColorTex, cwLitDepthTex, cwDofTex, cwBloomATex, cwBloomA2Tex, cwBloomBTex, cwBloomB2Tex, cwFinalTex]) {
+        if (t) gl.deleteTexture(t);
+      }
+      cwHdr = false;
+      alloc(false);
+    } else if (!cwHdr) {
+      alloc(false);
+    }
+    cwFboW = iw; cwFboH = ih; cwFboHdr = cwHdr;
+    cwBW = bw; cwBH = bh; cwCW = cw; cwCH = ch;
+  }
+
+  function renderCwWeather() {
+    if (!cwOn || !cwReady || !cwWeatherOn || !qualityHigh || cwReducedMotion) return;
+    const tgt = cwWeatherTarget;
+    if (!cwWeatherCur) {
+      cwWeatherCur = {
+        n: tgt.n.slice(), velA: tgt.velA.slice(), velB: tgt.velB.slice(),
+        swayA: tgt.swayA.slice(), swayB: tgt.swayB.slice(), sizeA: tgt.sizeA.slice(), sizeB: tgt.sizeB.slice(),
+        colA: tgt.colA.slice(), colB: tgt.colB.slice(), alA: tgt.alA.slice(), alB: tgt.alB.slice(),
+        yA: tgt.yA.slice(), yB: tgt.yB.slice(), amb: tgt.amb.slice(),
+      };
+    } else {
+      const k = 0.08;
+      for (const key in cwWeatherCur) {
+        const a = cwWeatherCur[key], b = tgt[key];
+        for (let i = 0; i < a.length; i++) a[i] += (b[i] - a[i]) * k;
+      }
+    }
+    cwWeatherFade = Math.min(1, cwWeatherFade + 0.04);
+    const w = cwWeatherCur, U = cwWeatherU;
+    // 只寫入 COLOR_ATTACHMENT0（sceneColorTex），不寫入 COLOR_ATTACHMENT1（sceneMetaTex），符合 WebGL2 MRT 規範
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE]);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(false);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.disable(gl.CULL_FACE);
+    gl.useProgram(cwWeatherProg);
+    gl.bindVertexArray(cwWeatherVao);
+    gl.uniform1f(U.uTime, elapsed);
+    gl.uniform1f(U.uFade, cwWeatherFade);
+    gl.uniform3f(U.uCenter, camX, terrainHeight(camX, camZ), camZ);
+    gl.uniform3fv(U.uCamPos, renderCamPos);
+    gl.uniform3fv(U.uCamRight, camRight);
+    gl.uniform3fv(U.uCamUp, camUp);
+    gl.uniform3fv(U.uCamBack, camBack);
+    gl.uniform2f(U.uFullSize, cssW, cssH);
+    gl.uniform2f(U.uPrincipal, prinX, prinY);
+    gl.uniform1f(U.uFocalPx, focalPx);
+    gl.uniform1i(U.uPointCount, pointLightCount);
+    if (pointLightCount > 0) {
+      gl.uniform4fv(U.uPointPos, pointPosArr);
+      gl.uniform3fv(U.uPointCol, pointColArr);
+    }
+    gl.uniform3fv(U.uAmb, w.amb);
+    gl.uniform2fv(U.uN, w.n);
+    gl.uniform3fv(U.uVelA, w.velA); gl.uniform3fv(U.uVelB, w.velB);
+    gl.uniform2fv(U.uSwayA, w.swayA); gl.uniform2fv(U.uSwayB, w.swayB);
+    gl.uniform2fv(U.uSizeA, w.sizeA); gl.uniform2fv(U.uSizeB, w.sizeB);
+    gl.uniform4fv(U.uColA, w.colA); gl.uniform4fv(U.uColB, w.colB);
+    gl.uniform3fv(U.uAlA, w.alA); gl.uniform3fv(U.uAlB, w.alB);
+    gl.uniform2fv(U.uYA, w.yA); gl.uniform2fv(U.uYB, w.yB);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, CW_WEATHER_N);
+    draws++;
+    inst += CW_WEATHER_N;
+    gl.bindVertexArray(null);
+    gl.depthMask(true);
+    gl.disable(gl.DEPTH_TEST);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+  }
+
   function init() {
     const totalUnits = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) | 0;
     MAXU = Math.max(2, Math.min(14, totalUnits - 2)); // reserve 1 unit for uSceneMeta
     MAXT = Math.max(1024, gl.getParameter(gl.MAX_TEXTURE_SIZE) | 0);
 
-    terrainProg = compileProgram(QUAD_VS, TERRAIN_FS);
-    blitProg = compileProgram(QUAD_VS, BLIT_FS);
-    postProg = compileProgram(QUAD_VS, POST_FS);
-    shadowProg = compileProgram(SHADOW3D_VS, SHADOW3D_FS(MAXU));
-    spriteProg = compileProgram(SPRITE_VS, SPRITE_FS(MAXU));
+    [terrainProg, blitProg, postProg, shadowProg, spriteProg] = compileProgramsBatch([
+      [QUAD_VS, TERRAIN_FS],
+      [QUAD_VS, BLIT_FS],
+      [QUAD_VS, POST_FS],
+      [SHADOW3D_VS, SHADOW3D_FS(MAXU)],
+      [SPRITE_VS, SPRITE_FS(MAXU)],
+    ]);
 
     emptyVao = gl.createVertexArray();
 
@@ -2440,6 +3458,8 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     gl.uniform1i(gl.getUniformLocation(terrainProg, 'uCloudTex'), 3);
     gl.uniform1i(gl.getUniformLocation(terrainProg, 'uGroundTex'), 4);
     gl.uniform1i(gl.getUniformLocation(terrainProg, 'uVillageTex'), 5);
+    gl.uniform1i(gl.getUniformLocation(terrainProg, 'uCwTexA'), 7);
+    gl.uniform1i(gl.getUniformLocation(terrainProg, 'uCwTexH'), 8);
 
     gl.useProgram(blitProg);
     gl.uniform1i(gl.getUniformLocation(blitProg, 'uSceneColor'), 0);
@@ -2454,7 +3474,9 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     sceneFbo = gl.createFramebuffer();
     shadowFbo = gl.createFramebuffer();
     compFbo = gl.createFramebuffer();
-    sceneW = sceneH = shadowW = shadowH = compW = compH = 0;
+    sceneW = sceneH = shadowW = shadowH = compW = compH = 0; sceneIsHdr = false;
+
+    try { initCinderwatch(); } catch (err) { cwReady = false; console.warn('[hd2d-webgl2] Cinderwatch pipeline disabled:', err); }
 
     if (meshOn) {
       try { initMeshes(); } catch (err) { meshReady = false; console.warn('[hd2d-webgl2] 3D meshes disabled:', err); }
@@ -2468,83 +3490,75 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
 
   const isCoarseDevice = !!(globalThis.matchMedia?.('(pointer:coarse)')?.matches);
   function ensureSceneFbo() {
-    const targetH = sceneTargetHeight();
-    const sw = Math.max(160, Math.round(targetH * (W / Math.max(1, H))));
-    const sh = Math.max(120, targetH);
-    if (sceneColorTex && sceneW === sw && sceneH === sh) return;
+    const cwActive = cwOn && cwReady;
+    let sw, sh;
+    if (cwActive) {
+      ({ sw, sh } = cwInternalSize());
+    } else {
+      const targetH = sceneTargetHeight();
+      sw = Math.max(160, Math.round(targetH * (W / Math.max(1, H))));
+      sh = Math.max(120, targetH);
+    }
+    const wantHdr = cwActive && cwHdr;
+    if (sceneColorTex && sceneW === sw && sceneH === sh && sceneIsHdr === wantHdr) return;
     if (sceneColorTex) gl.deleteTexture(sceneColorTex);
     if (sceneMetaTex) gl.deleteTexture(sceneMetaTex);
 
-    sceneColorTex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, sceneColorTex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    const attachScene = (hdr) => {
+      sceneColorTex = mkFboTex(sw, sh, hdr, false);
+      sceneMetaTex = mkFboTex(sw, sh, false, false);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sceneColorTex, 0);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, sceneMetaTex, 0);
+      if (meshReady && sceneDepthRb) {
+        gl.bindRenderbuffer(gl.RENDERBUFFER, sceneDepthRb);
+        gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, sw, sh);
+        gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, sceneDepthRb);
+      }
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+      const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      return ok;
+    };
 
-    sceneMetaTex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, sceneMetaTex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFbo);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sceneColorTex, 0);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, sceneMetaTex, 0);
-    if (meshReady && sceneDepthRb) {
-      // 3D 網格與光線追蹤地形共用的深度緩衝(地形用 gl_FragDepth 寫入線性 viewZ)
-      gl.bindRenderbuffer(gl.RENDERBUFFER, sceneDepthRb);
-      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, sw, sh);
-      gl.bindRenderbuffer(gl.RENDERBUFFER, null);
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, sceneDepthRb);
+    if (wantHdr && !attachScene(true)) {
+      if (sceneColorTex) gl.deleteTexture(sceneColorTex);
+      if (sceneMetaTex) gl.deleteTexture(sceneMetaTex);
+      cwHdr = false;
+      attachScene(false);
+      sceneIsHdr = false;
+    } else {
+      if (!wantHdr) attachScene(false);
+      sceneIsHdr = wantHdr && cwHdr;
     }
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     sceneW = sw;
     sceneH = sh;
   }
 
   function ensureShadowFbo() {
-    if (shadowFboTex && shadowW === W && shadowH === H) return;
+    const cwActive = cwOn && cwReady;
+    const tw = cwActive ? sceneW : W;
+    const th = cwActive ? sceneH : H;
+    if (shadowFboTex && shadowW === tw && shadowH === th) return;
     if (shadowFboTex) gl.deleteTexture(shadowFboTex);
-    shadowFboTex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, shadowFboTex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    shadowFboTex = mkFboTex(tw, th, false, false);
     gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, shadowFboTex, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    shadowW = W;
-    shadowH = H;
-    shadowFboEntry = { tex: shadowFboTex, w: W, h: H, used: 0 };
+    shadowW = tw;
+    shadowH = th;
+    shadowFboEntry = { tex: shadowFboTex, w: tw, h: th, used: 0 };
   }
 
   function ensureCompFbo() {
+    if (cwOn && cwReady) return;
     if (compColorTex && compW === W && compH === H) return;
     if (compColorTex) gl.deleteTexture(compColorTex);
     if (compDepthTex) gl.deleteTexture(compDepthTex);
 
-    compColorTex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, compColorTex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-
-    compDepthTex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, compDepthTex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    compColorTex = mkFboTex(W, H, false, true);
+    compDepthTex = mkFboTex(W, H, false, false);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, compFbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, compColorTex, 0);
@@ -2716,9 +3730,10 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     }
     batches.push([start, L.n, units]);
 
+    const cwActive = cwOn && cwReady;
     gl.useProgram(shadowProg);
     gl.bindVertexArray(shadowVao);
-    gl.uniform3fv(gl.getUniformLocation(shadowProg, 'uCamPos'), camPos);
+    gl.uniform3fv(gl.getUniformLocation(shadowProg, 'uCamPos'), cwActive ? renderCamPos : camPos);
     gl.uniform3fv(gl.getUniformLocation(shadowProg, 'uCamRight'), camRight);
     gl.uniform3fv(gl.getUniformLocation(shadowProg, 'uCamUp'), camUp);
     gl.uniform3fv(gl.getUniformLocation(shadowProg, 'uCamBack'), camBack);
@@ -2726,7 +3741,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     gl.uniform2f(gl.getUniformLocation(shadowProg, 'uPrincipal'), prinX, prinY);
     gl.uniform1f(gl.getUniformLocation(shadowProg, 'uFocalPx'), focalPx);
     gl.uniform1f(gl.getUniformLocation(shadowProg, 'uDpr'), dpr);
-    gl.uniform2f(gl.getUniformLocation(shadowProg, 'uDevSize'), W, H);
+    gl.uniform2f(gl.getUniformLocation(shadowProg, 'uDevSize'), shadowW, shadowH);
 
     gl.activeTexture(gl.TEXTURE0 + MAXU);
     gl.bindTexture(gl.TEXTURE_2D, sceneMetaTex);
@@ -2770,10 +3785,18 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     }
     batches.push([start, L.n, units]);
 
+    const cwActive = cwOn && cwReady;
     gl.useProgram(spriteProg);
     gl.bindVertexArray(spriteVao);
     gl.uniform2f(gl.getUniformLocation(spriteProg, 'uView'), W, H);
+    gl.uniform2f(gl.getUniformLocation(spriteProg, 'uFragView'), cwActive ? sceneW : W, cwActive ? sceneH : H);
+    gl.uniform2f(
+      gl.getUniformLocation(spriteProg, 'uSubNdc'),
+      cwActive ? (cwSub[0] * 2) / Math.max(1, sceneW) : 0,
+      cwActive ? (cwSub[1] * 2) / Math.max(1, sceneH) : 0
+    );
     gl.uniform1f(gl.getUniformLocation(spriteProg, 'uDither'), ditherOn ? 1 : 0);
+    gl.uniform1f(gl.getUniformLocation(spriteProg, 'uCW'), cwActive ? 1 : 0);
 
     // Mist tint follows camera look azimuth relative to sun
     const lookX = -camBack[0], lookZ = -camBack[2], ll = Math.hypot(lookX, lookZ) || 1;
@@ -2825,6 +3848,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
       ensureSceneFbo();
       ensureShadowFbo();
       ensureCompFbo();
+      ensureCwFbos();
     }
   }
 
@@ -2839,6 +3863,8 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
 
   function present() {
     if (lost || gl.isContextLost()) return;
+    const cwActive = cwOn && cwReady;
+    const tPerf0 = cwActive && !URL_NO_SCALE ? performance.now() : 0;
 
     // Pass 0: 3D 網格的太陽陰影圖(只有建築/物件改變時才重畫)
     const meshes = meshActive();
@@ -2850,7 +3876,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     gl.disable(gl.BLEND);
     gl.useProgram(terrainProg);
     gl.bindVertexArray(emptyVao);
-    gl.uniform3fv(gl.getUniformLocation(terrainProg, 'uCamPos'), camPos);
+    gl.uniform3fv(gl.getUniformLocation(terrainProg, 'uCamPos'), cwActive ? renderCamPos : camPos);
     gl.uniform3fv(gl.getUniformLocation(terrainProg, 'uCamRight'), camRight);
     gl.uniform3fv(gl.getUniformLocation(terrainProg, 'uCamUp'), camUp);
     gl.uniform3fv(gl.getUniformLocation(terrainProg, 'uCamBack'), camBack);
@@ -2858,6 +3884,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     gl.uniform2f(gl.getUniformLocation(terrainProg, 'uPrincipal'), prinX, prinY);
     gl.uniform1f(gl.getUniformLocation(terrainProg, 'uFocalPx'), focalPx);
     gl.uniform1f(gl.getUniformLocation(terrainProg, 'uTime'), elapsed);
+    gl.uniform1f(gl.getUniformLocation(terrainProg, 'uCW'), cwActive ? 1.0 : 0.0);
     gl.uniform3fv(gl.getUniformLocation(terrainProg, 'uSunDir'), SUN_DIR);
     gl.uniform4fv(gl.getUniformLocation(terrainProg, 'uGroundBox'), groundBox);
     gl.uniform4fv(gl.getUniformLocation(terrainProg, 'uVillageBox'), villageBox);
@@ -2877,66 +3904,235 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, villageTex || white.tex);
     bindSmapUniforms(terrainProg, null);
     gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, meshes ? smapTex : null);
+    if (cwTexA && cwTexH) {
+      gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D_ARRAY, cwTexA);
+      gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D_ARRAY, cwTexH);
+    }
     if (meshReady) { gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.depthMask(true); }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.disable(gl.DEPTH_TEST);
     draws++;
     gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+    gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
 
     // Pass 1b: 真 3D 建築與地圖物件(同一張低解析場景 FBO,跟地形深度互相遮擋,寫入 meta 給立牌深度測試與描邊)
     if (meshes) renderMeshPass();
+
+    // Pass 1c (Cinderwatch): GPU 實例化 3D 天氣粒子（2,600 面片單次 Draw Call，深度測試＋12 盞動態點光照明）
+    if (cwActive) renderCwWeather();
 
     // Pass 2: Render 3D World-Space Sprite Silhouettes into Shadow FBO (if any)
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     if (wantShadow && shadow3DList.n > 0) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
-      gl.viewport(0, 0, W, H);
+      gl.viewport(0, 0, shadowW, shadowH);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       drawShadow3DBatch();
     } else if (wantShadow) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
-      gl.viewport(0, 0, W, H);
+      gl.viewport(0, 0, shadowW, shadowH);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
     }
 
-    // Pass 3: Blit 3D Scene into Unified Composite MRT (Color + 16-bit ViewZ) with 1px Cliff Crease Outlines
-    gl.bindFramebuffer(gl.FRAMEBUFFER, compFbo);
-    gl.viewport(0, 0, W, H);
-    gl.disable(gl.BLEND);
-    gl.useProgram(blitProg);
-    gl.bindVertexArray(emptyVao);
-    gl.uniform2f(gl.getUniformLocation(blitProg, 'uSceneTexel'), 1 / sceneW, 1 / sceneH);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sceneColorTex);
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, sceneMetaTex);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    draws++;
+    if (cwActive) {
+      // ======================================================================
+      // CINDERWATCH 6 段線性 HDR 後製管線（atmo → lit+sprites → dof → bloom → comp → up）
+      // ======================================================================
+      const pxX = 1 / sceneW, pxY = 1 / sceneH;
+      const sunScreenX = SUN_DIR[0] * camRight[0] + SUN_DIR[2] * camRight[2];
 
-    // Pass 4: Composite 3D Ground Shadows + Depth-Tested Upright 2D Pixel Billboards & VFX into compFbo
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    drawSpriteBatch(mainList);
+      // CW Pass 2: 10-tap 黃金角 SSAO＋12 盞動態點光源照明高度霧 → cwAtmoFbo
+      gl.bindFramebuffer(gl.FRAMEBUFFER, cwAtmoFbo);
+      gl.viewport(0, 0, sceneW, sceneH);
+      gl.disable(gl.BLEND);
+      gl.useProgram(cwAtmoProg);
+      gl.bindVertexArray(emptyVao);
+      gl.uniform3fv(cwAtmoU.uCamPos, renderCamPos);
+      gl.uniform3fv(cwAtmoU.uCamRight, camRight);
+      gl.uniform3fv(cwAtmoU.uCamUp, camUp);
+      gl.uniform3fv(cwAtmoU.uCamBack, camBack);
+      gl.uniform2f(cwAtmoU.uFullSize, cssW, cssH);
+      gl.uniform2f(cwAtmoU.uPrincipal, prinX, prinY);
+      gl.uniform1f(cwAtmoU.uFocalPx, focalPx);
+      gl.uniform2f(cwAtmoU.uPx, pxX, pxY);
+      gl.uniform1i(cwAtmoU.uPointCount, pointLightCount);
+      if (pointLightCount > 0) {
+        gl.uniform4fv(cwAtmoU.uPointPos, pointPosArr);
+        gl.uniform3fv(cwAtmoU.uPointCol, pointColArr);
+      }
+      const mistAmb = cwBiome === 'snow' ? [0.16, 0.22, 0.34]
+        : cwBiome === 'forest' || cwBiome === 'taiga' ? [0.10, 0.19, 0.16]
+        : cwBiome === 'desert' ? [0.24, 0.19, 0.22]
+        : [0.16, 0.15, 0.26];
+      gl.uniform3fv(cwAtmoU.uMistAmb, mistAmb);
+      const mistDen = (cwRainOn ? 0.56 : 0.36) * cwMistGain * (qualityHigh ? 1 : 0.45);
+      gl.uniform4f(cwAtmoU.uMist, 0.0, 1.25, mistDen, 0.40);
+      const aoStr = (cwLite || !qualityHigh) ? 0.0 : (1.15 * cwAoGain);
+      const aoRad = Math.max(5.0, Math.min(20.0, 0.92 / Math.max(0.02, cwPxWorld)));
+      gl.uniform3f(cwAtmoU.uAO, aoStr, aoRad, 1.85);
+      gl.uniform2fv(cwAtmoU.uDither, cwDitherOfs);
+      gl.uniform2f(cwAtmoU.uWind, elapsed * 0.05, elapsed * 0.021);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sceneColorTex);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, sceneMetaTex);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      draws++;
 
-    // Pass 5: Octopath Traveler HD-2D Post-Process (Unified 3D+2D Depth Tilt-Shift Bokeh + Golden Bloom + Sunveil + Vignette)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, W, H);
-    gl.disable(gl.BLEND);
-    gl.useProgram(postProg);
-    gl.bindVertexArray(emptyVao);
-    gl.uniform2f(gl.getUniformLocation(postProg, 'uInvRes'), 1 / W, 1 / H);
-    gl.uniform1f(gl.getUniformLocation(postProg, 'uFocusZ'), camDist);
-    gl.uniform1f(gl.getUniformLocation(postProg, 'uDpr'), dpr);
-    gl.uniform1f(gl.getUniformLocation(postProg, 'uPitch'), camPitch);
-    gl.uniform1f(gl.getUniformLocation(postProg, 'uPostFx'), dofStrength > 0.001 && qualityHigh ? 1.0 : 0.0);
-    gl.uniform1f(gl.getUniformLocation(postProg, 'uDof'), dofStrength);
-    const sunScreenX = SUN_DIR[0] * camRight[0] + SUN_DIR[2] * camRight[2];
-    gl.uniform2f(gl.getUniformLocation(postProg, 'uSunCorner'), 0.5 + sunScreenX * 0.48, 0.92);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, compColorTex);
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, compDepthTex);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    draws++;
+      // CW Pass 3: 柔和建築勾線 Blit ＋ 3D 地面陰影 ＋ 2D 像素角色／技能特效（統一像素網格線性 HDR）→ cwLitFbo
+      gl.bindFramebuffer(gl.FRAMEBUFFER, cwLitFbo);
+      gl.viewport(0, 0, sceneW, sceneH);
+      gl.disable(gl.BLEND);
+      gl.useProgram(blitProg);
+      gl.bindVertexArray(emptyVao);
+      gl.uniform2f(gl.getUniformLocation(blitProg, 'uSceneTexel'), pxX, pxY);
+      gl.uniform1f(gl.getUniformLocation(blitProg, 'uInkScale'), 0.26);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, cwAtmoTex);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, sceneMetaTex);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      draws++;
+
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      drawSpriteBatch(mainList);
+
+      // CW Pass 4: 40-tap 黃金角螺旋散景景深（附 8-tap 前景快篩）→ cwDofFbo
+      gl.bindFramebuffer(gl.FRAMEBUFFER, cwDofFbo);
+      gl.viewport(0, 0, sceneW, sceneH);
+      gl.disable(gl.BLEND);
+      gl.useProgram(cwDofProg);
+      gl.bindVertexArray(emptyVao);
+      const deadZone = 0.18 + 0.18 * Math.max(0, Math.min(1, (camPitch - 0.22) / 0.42));
+      const dofMaxRad = (dofStrength < 0.01 || cwLite || !qualityHigh)
+        ? 0.0
+        : Math.max(1.6, Math.min(sceneH, sceneW * 1.6) * 0.0115) * dofStrength;
+      gl.uniform2f(cwDofU.uPx, pxX, pxY);
+      gl.uniform4f(cwDofU.uDof, camDist, deadZone, 0.72, dofMaxRad);
+      gl.uniform4f(cwDofU.uNear, deadZone * 0.85, 0.65, 0.65, 0.25);
+      gl.uniform2fv(cwDofU.uDither, cwDitherOfs);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, cwLitColorTex);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, cwLitDepthTex);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      draws++;
+
+      // CW Pass 5: 雙層多尺度 HDR 輝光（1/2 半解析＋1/4 四分之一解析＋1.6× 寬模糊）
+      gl.bindFramebuffer(gl.FRAMEBUFFER, cwBloomAFbo);
+      gl.viewport(0, 0, cwBW, cwBH);
+      gl.useProgram(cwBrightProg);
+      gl.uniform2f(cwBrightU.uPx, pxX, pxY);
+      gl.uniform2f(cwBrightU.uThr, 0.92, 1.55);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, cwDofTex);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      draws++;
+
+      const runBlur = (srcTex, dstFbo, w, h, dx, dy) => {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo);
+        gl.viewport(0, 0, w, h);
+        gl.useProgram(cwBlurProg);
+        gl.uniform2f(cwBlurU.uDir, dx, dy);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, srcTex);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        draws++;
+      };
+      runBlur(cwBloomATex, cwBloomA2Fbo, cwBW, cwBH, 1 / cwBW, 0);
+      runBlur(cwBloomA2Tex, cwBloomAFbo, cwBW, cwBH, 0, 1 / cwBH);
+      runBlur(cwBloomATex, cwBloomB2Fbo, cwCW, cwCH, 1 / cwCW, 0);
+      runBlur(cwBloomB2Tex, cwBloomBFbo, cwCW, cwCH, 0, 1 / cwCH);
+      runBlur(cwBloomBTex, cwBloomB2Fbo, cwCW, cwCH, 1.6 / cwCW, 0);
+      runBlur(cwBloomB2Tex, cwBloomBFbo, cwCW, cwCH, 0, 1.6 / cwCH);
+
+      // CW Pass 6: 輝光合併＋曝光＋暗角＋ACES Filmic 色調映射＋飽和＋冷暗部提亮＋Gamma＋選用 Bayer8 量化 → cwFinalFbo
+      gl.bindFramebuffer(gl.FRAMEBUFFER, cwFinalFbo);
+      gl.viewport(0, 0, sceneW, sceneH);
+      gl.useProgram(cwCompProg);
+      gl.uniform4f(cwCompU.uGrade, cwExposure, cwSat, cwVignette, 1.0);
+      const bScale = qualityHigh ? cwBloomGain : 0.35 * cwBloomGain;
+      const quantLv = (cwQuant || ditherOn) ? 28.0 : 0.0;
+      gl.uniform3f(cwCompU.uBloom, 0.28 * bScale, 0.42 * bScale, quantLv);
+      gl.uniform3f(cwCompU.uLift, 0.010, 0.014, 0.028);
+      gl.uniform2fv(cwCompU.uDither, cwDitherOfs);
+      gl.uniform2f(cwCompU.uSunCorner, 0.5 + sunScreenX * 0.48, 0.92);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, cwDofTex);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, cwBloomATex);
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, cwBloomBTex);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      draws++;
+
+      // CW Pass 7: 像素中心銳利放大＋子像素相機補償＋柔和底片微粒 → 螢幕畫布（W×H）
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, W, H);
+      gl.useProgram(cwUpProg);
+      gl.uniform2f(cwUpU.uTex, sceneW, sceneH);
+      gl.uniform2f(cwUpU.uOut, W, H);
+      gl.uniform2fv(cwUpU.uSub, cwSub);
+      gl.uniform1f(cwUpU.uGrain, qualityHigh ? cwGrain : 0.0);
+      gl.uniform1f(cwUpU.uSeed, ((elapsed * 60) % 1000) * 7.13);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, cwFinalTex);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      draws++;
+
+      // 自適應品質監控（依實際 WebGL 提交流程耗時調整，不受 30/60 FPS 幀率上限誤觸）
+      if (tPerf0 > 0) {
+        const dtMs = performance.now() - tPerf0;
+        if (dtMs > 0 && dtMs < 150) {
+          cwPerfSum += dtMs; cwPerfCnt++;
+          if (!cwPerfStart) cwPerfStart = tPerf0;
+          if (cwPerfCnt >= 45 && (tPerf0 - cwPerfStart) >= 2000) {
+            cwAvgRenderMs = cwPerfSum / cwPerfCnt;
+            cwPerfSum = 0; cwPerfCnt = 0; cwPerfStart = tPerf0;
+            if (cwAvgRenderMs > 18.0) {
+              if (cwQuality > 0.56) cwQuality = Math.max(0.55, +(cwQuality - 0.08).toFixed(2));
+              else cwLite = true;
+            } else if (cwAvgRenderMs < 8.5) {
+              if (cwLite) cwLite = false;
+              else if (cwQuality < 0.99) cwQuality = Math.min(1.0, +(cwQuality + 0.05).toFixed(2));
+            }
+          }
+        }
+      }
+    } else {
+      // ======================================================================
+      // 原版 HD-2D 管線（?cw=0 或設定關閉時，即時無損對照）
+      // ======================================================================
+      // Pass 3: Blit 3D Scene into Unified Composite MRT (Color + 16-bit ViewZ) with 1px Cliff Crease Outlines
+      gl.bindFramebuffer(gl.FRAMEBUFFER, compFbo);
+      gl.viewport(0, 0, W, H);
+      gl.disable(gl.BLEND);
+      gl.useProgram(blitProg);
+      gl.bindVertexArray(emptyVao);
+      gl.uniform2f(gl.getUniformLocation(blitProg, 'uSceneTexel'), 1 / sceneW, 1 / sceneH);
+      gl.uniform1f(gl.getUniformLocation(blitProg, 'uInkScale'), 1.0);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sceneColorTex);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, sceneMetaTex);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      draws++;
+
+      // Pass 4: Composite 3D Ground Shadows + Depth-Tested Upright 2D Pixel Billboards & VFX into compFbo
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      drawSpriteBatch(mainList);
+
+      // Pass 5: Octopath Traveler HD-2D Post-Process (Unified 3D+2D Depth Tilt-Shift Bokeh + Golden Bloom + Sunveil + Vignette)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, W, H);
+      gl.disable(gl.BLEND);
+      gl.useProgram(postProg);
+      gl.bindVertexArray(emptyVao);
+      gl.uniform2f(gl.getUniformLocation(postProg, 'uInvRes'), 1 / W, 1 / H);
+      gl.uniform1f(gl.getUniformLocation(postProg, 'uFocusZ'), camDist);
+      gl.uniform1f(gl.getUniformLocation(postProg, 'uDpr'), dpr);
+      gl.uniform1f(gl.getUniformLocation(postProg, 'uPitch'), camPitch);
+      gl.uniform1f(gl.getUniformLocation(postProg, 'uPostFx'), dofStrength > 0.001 && qualityHigh ? 1.0 : 0.0);
+      gl.uniform1f(gl.getUniformLocation(postProg, 'uDof'), dofStrength);
+      const sunScreenX = SUN_DIR[0] * camRight[0] + SUN_DIR[2] * camRight[2];
+      gl.uniform2f(gl.getUniformLocation(postProg, 'uSunCorner'), 0.5 + sunScreenX * 0.48, 0.92);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, compColorTex);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, compDepthTex);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      draws++;
+    }
 
     for (let k = 0; k <= MAXU; k++) {
       gl.activeTexture(gl.TEXTURE0 + k);
@@ -3135,15 +4331,92 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   canvas.addEventListener('webglcontextrestored', () => {
     texMap = new WeakMap(); reg.clear(); bytes = 0;
     groundTex = villageTex = sceneColorTex = sceneMetaTex = shadowFboTex = compColorTex = compDepthTex = terrainTex = detailTex = maxMipTex = cloudTex = null;
-    meshReady = false; sceneDepthRb = smapTex = smapFbo = null;
+    cwTexA = cwTexH = cwAtmoTex = cwLitColorTex = cwLitDepthTex = cwDofTex = cwBloomATex = cwBloomA2Tex = cwBloomBTex = cwBloomB2Tex = cwFinalTex = null;
+    cwAtmoFbo = cwLitFbo = cwDofFbo = cwBloomAFbo = cwBloomA2Fbo = cwBloomBFbo = cwBloomB2Fbo = cwFinalFbo = null;
+    cwWeatherVao = cwWeatherBuf = null;
+    meshReady = false; cwReady = false; sceneDepthRb = smapTex = smapFbo = null;
+    cwFboW = cwFboH = sceneW = sceneH = shadowW = shadowH = compW = compH = 0;
     try { init(); lost = false; onRestored(); } catch (err) { console.error(err); }
   });
 
   try { init(); } catch (err) { console.error('[hd2d-webgl2]', err); return null; }
 
+  function setCinderwatch(on, { fromSettings = false } = {}) {
+    if (fromSettings && URL_CW_PINNED) return cwOn && cwReady;
+    cwOn = !!on;
+    return cwOn && cwReady;
+  }
+  function setCwOptions(opts = {}) {
+    if (!opts || typeof opts !== 'object') return cwStats();
+    if (typeof opts.on === 'boolean') cwOn = opts.on;
+    if (typeof opts.quant === 'boolean') cwQuant = opts.quant;
+    if (typeof opts.weather === 'boolean') cwWeatherOn = opts.weather;
+    if (typeof opts.snap === 'boolean') cwSnapOn = opts.snap;
+    if (typeof opts.lite === 'boolean') cwLite = opts.lite;
+    if (Number.isFinite(opts.quality)) cwQuality = Math.max(0.55, Math.min(1.0, opts.quality));
+    if (Number.isFinite(opts.exposure)) cwExposure = Math.max(0.2, Math.min(2.5, opts.exposure));
+    if (Number.isFinite(opts.sat)) cwSat = Math.max(0.4, Math.min(1.8, opts.sat));
+    if (Number.isFinite(opts.vignette)) cwVignette = Math.max(0, Math.min(0.85, opts.vignette));
+    if (Number.isFinite(opts.ao)) cwAoGain = Math.max(0, Math.min(2.5, opts.ao));
+    if (Number.isFinite(opts.mist)) cwMistGain = Math.max(0, Math.min(2.5, opts.mist));
+    if (Number.isFinite(opts.bloom)) cwBloomGain = Math.max(0, Math.min(2.5, opts.bloom));
+    if (Number.isFinite(opts.bump)) cwBumpScale = Math.max(0, Math.min(0.25, opts.bump));
+    if (Number.isFinite(opts.grain)) cwGrain = Math.max(0, Math.min(0.12, opts.grain));
+    return cwStats();
+  }
+  function setWeatherState(biome, rainOn, reducedMotion = false) {
+    const b = biome || 'village';
+    const r = !!rainOn;
+    cwReducedMotion = !!reducedMotion;
+    if (b !== cwBiome || r !== cwRainOn) {
+      cwBiome = b;
+      cwRainOn = r;
+      cwWeatherTarget = cwWeatherPreset(b, r);
+      cwWeatherFade = Math.min(cwWeatherFade, 0.35);
+    }
+  }
+  function cwStats() {
+    return {
+      on: cwOn && cwReady,
+      ready: cwReady,
+      hdr: cwHdr,
+      quant: cwQuant || ditherOn,
+      weather: cwWeatherOn,
+      snap: cwSnapOn,
+      quality: cwQuality,
+      lite: cwLite,
+      exposure: cwExposure,
+      sat: cwSat,
+      vignette: cwVignette,
+      ao: cwAoGain,
+      mist: cwMistGain,
+      bloom: cwBloomGain,
+      bump: cwBumpScale,
+      grain: cwGrain,
+      texLayers: CW_TEX_LAYERS,
+      texSize: CW_TEX_N,
+      weatherCount: CW_WEATHER_N,
+      sceneRes: [sceneW, sceneH],
+      outRes: [W, H],
+      sub: [+cwSub[0].toFixed(3), +cwSub[1].toFixed(3)],
+      ditherOfs: [cwDitherOfs[0], cwDitherOfs[1]],
+      biome: cwBiome,
+      rainOn: cwRainOn,
+      avgRenderMs: +cwAvgRenderMs.toFixed(2),
+    };
+  }
+
   return {
     isHD2D: true,
     gl, canvas, ctx, begin, composite, present, release, invalidate: release,
+    // Cinderwatch 渲染管線 API
+    setCinderwatch,
+    isCinderwatchOn: () => cwOn && cwReady,
+    isCwWeatherOn: () => cwOn && cwReady && cwWeatherOn && qualityHigh && !cwReducedMotion,
+    isCwPinned: () => URL_CW_PINNED,
+    setCwOptions,
+    setWeatherState,
+    cwStats,
     // 真 3D 建築與地圖物件
     get has3D() { return meshLive(); },
     setMeshScene,
@@ -3199,10 +4472,11 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     degenStat: () => degenStat,
     setShadowClip: on => { shadowClipOn = !!on; },
     stats: () => ({
-      mode: 'hd2d-webgl2', lost, draws, instances: inst, shadows3D: shadow3DList.n,
+      mode: cwOn && cwReady ? 'hd2d-cinderwatch' : 'hd2d-webgl2', lost, draws, instances: inst, shadows3D: shadow3DList.n,
       textures: reg.size, mb: +(bytes / 1048576).toFixed(1), uploads,
       sceneRes: [sceneW, sceneH], yawDeg: Math.round((camYaw * 180) / Math.PI), mesh3D: meshLive(),
       pitchDeg: Math.round((camPitch * 180) / Math.PI),
+      cw: cwOn && cwReady, hdr: cwHdr,
       renderer: gl.getParameter(gl.RENDERER),
     }),
     resetStats() { for (const k in uns) delete uns[k]; uploads = 0; },

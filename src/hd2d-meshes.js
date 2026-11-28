@@ -1060,10 +1060,12 @@ export function bakeStatic(items) {
     total += p.count;
   }
   const pos = new Float32Array(total * 3), nrm = new Int8Array(total * 4), col = new Uint8Array(total * 4);
+  const spans = [];
   let o = 0;
   const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
   for (const [p, it] of parts) {
     const co = Math.cos(it.yaw || 0), si = Math.sin(it.yaw || 0), k = it.scale || 1;
+    spans.push({ kind: it.kind, first: o, count: p.count, baseY: it.y, maxY: Math.max(0.5, (p.max[1] || 2) * k) });
     for (let i = 0; i < p.count; i++) {
       const x = p.pos[i * 3] * k, y = p.pos[i * 3 + 1] * k, z = p.pos[i * 3 + 2] * k;
       const X = x * co - z * si + it.x, Y = y + it.y, Z = x * si + z * co + it.z;
@@ -1076,7 +1078,7 @@ export function bakeStatic(items) {
     col.set(p.col, o * 4);
     o += p.count;
   }
-  return { pos, nrm, col, count: total, min: mn, max: mx, n: parts.length };
+  return { pos, nrm, col, count: total, min: mn, max: mx, n: parts.length, spans };
 }
 
 // 合併多個本地模型成一個 VBO 區段表(建築原型):回傳 {pos,nrm,col,count, ranges:{key:{first,count,...}}}

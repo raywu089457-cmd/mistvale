@@ -2659,6 +2659,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
   globalThis.__mistvaleHitstop=()=>({seq:hitStopSeq,count:hitStopCount,skipped:hitStopSkipped,frozen:performance.now()<hitStopUntil,left:+Math.max(0,hitStopUntil-performance.now()).toFixed(1)});
   globalThis.__mistvaleHD2D=()=>hd2d?hd2d.stats():{mode:glr?'gl2d':'2d'};
   globalThis.__mistvaleMesh3D=v=>hd2d?(v===undefined?hd2d.meshStats():hd2d.setMesh3D(v)):null;   // 除錯/效能對照:開關真 3D 建築與物件(關掉 = 回到立牌)
+  globalThis.__mistvaleCW=v=>{if(!hd2d)return null;if(v===undefined)return hd2d.cwStats();if(typeof v==='boolean'){hd2d.setCinderwatch(v);render();return hd2d.cwStats();}if(v&&typeof v==='object'){const st=hd2d.setCwOptions(v);render();return st;}return hd2d.cwStats();};
   const fxScreenPoint=(x,z)=>hd2d?hd2d.setEntity3D(x,z,0,1.25):screenPoint(x,z);
   function render(){
     userScale=scale;
@@ -2894,8 +2895,14 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     hd2d?.setOverlay2D();
     const camCenterXZ=hd2d?hd2d.targetXZ():{x:(cam.x/PX+cam.y/PY)/2,z:(cam.y/PY-cam.x/PX)/2};
     const cb=biomeAt(camCenterXZ.x,camCenterXZ.z);
-    // 歧路旅人式 3D 空間漂浮金色光塵／雪晶（具真實 3D 遠近透視、山體遮擋與散景光斑）
-    if(hd2d&&quality&&!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
+    const wetBe=['village','meadow','forest','birch','taiga','mountain'].includes(cb);
+    const shower=Math.sin((state.time||0)*0.037+1.7)>.55;
+    const rmR=!!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const rainOn=!!(quality&&wetBe&&shower&&!rmR);
+    if(hd2d)hd2d.setWeatherState(cb,rainOn,rmR);
+    const cwWx=!!hd2d?.isCwWeatherOn?.();
+    // 歧路旅人式 3D 空間漂浮金色光塵／雪晶（Cinderwatch 模式改由 GPU 2,600 面片 3D 天氣負責，避免重複繪製）
+    if(!cwWx&&hd2d&&quality&&!rmR){
       const span=54,half=span/2,snowy=cb==='snow'||cb==='taiga';
       const bx0=Math.floor((camCenterXZ.x-half)/span)*span,bz0=Math.floor((camCenterXZ.z-half)/span)*span;
       for(let i=0;i<38;i++){
@@ -2916,17 +2923,13 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
       }
       g.globalAlpha=1;
       hd2d.setOverlay2D();
-    }else if(quality){
+    }else if(!cwWx&&quality){
       for(let i=0;i<12;i++){const x=((elapsed*(2+i%3)+i*79)%width),y=(i*47+Math.sin(elapsed*.5+i)*7)%(height);g.globalAlpha=.4;pixel(g,x,y,1,1,'#f2e9be');}g.globalAlpha=1;
-      if(cb==='snow'&&!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches){for(let i=0;i<34;i++){const x=(i*59+Math.sin(elapsed*.4+i)*12+width)%width,y=(i*41+elapsed*(6+i%4))%height;pixel(g,x,y,i%4===0?2:1,1,'#eff5e7');}}
+      if(cb==='snow'&&!rmR){for(let i=0;i<34;i++){const x=(i*59+Math.sin(elapsed*.4+i)*12+width)%width,y=(i*41+elapsed*(6+i%4))%height;pixel(g,x,y,i%4===0?2:1,1,'#eff5e7');}}
     }
     // T135:雨天——溫帶生態圈偶爾下雨（用 state.time 決定，同一個時間一定是同樣天氣）
     {
-      const wetBe=['village','meadow','forest','birch','taiga','mountain'].includes(cb);
-      const shower=Math.sin((state.time||0)*0.037+1.7)>.55;
-      const rmR=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      const rainOn=!!(quality&&wetBe&&shower&&!rmR);
-      if(rainOn){
+      if(rainOn&&!cwWx){
         const n=Math.round(120+60*Math.min(1,Math.max(0,(scale-1)*1.4)));
         for(let i=0;i<n;i++){
           const sp=430+(i%5)*46;
@@ -3050,6 +3053,8 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     getDof:()=>hd2d?hd2d.getDof():null,
     hd2dRenderer:()=>hd2d,   // 驗收／量測用
     setDither:on=>{if(hd2d)hd2d.setDither(on);},
+    setCinderwatch:(on,opts)=>{if(hd2d)hd2d.setCinderwatch(on,opts);},
+    setCwOptions:opts=>hd2d?hd2d.setCwOptions(opts):null,
     resetAngle:()=>{markInput();hd2d?.resetAngle();},
     angleState:()=>hd2d?hd2d.angleState():null,
     isHD2D:()=>!!hd2d,
