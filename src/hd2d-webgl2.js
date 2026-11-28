@@ -937,22 +937,23 @@ vec3 shadeWater(vec3 hp, vec3 rd, float hitT, float bayer) {
 
   int wi0 = int(floor(dBand)), wi1 = min(wi0 + 1, 4);
   vec3 col = inSun
-    ? ((fract(dBand) > bayer) ? wLit[wi1] : wLit[wi0])
-    : ((fract(dBand) > bayer) ? wShad[wi1] : wShad[wi0]);
+    ? softMix(wLit[wi0], wLit[wi1], fract(dBand), bayer)
+    : softMix(wShad[wi0], wShad[wi1], fract(dBand), bayer);
 
   vec2 wp = floor(hp.xz * 3.0) / 3.0;
   float w1 = sin(wp.x * 1.35 + wp.y * 0.82 + uTime * 2.1);
   float w2 = sin(wp.x * -0.95 + wp.y * 1.55 - uTime * 1.65);
   vec3 wNorm = normalize(vec3((w1 + w2 * 0.7) * 0.05, 1.0, (w2 - w1 * 0.5) * 0.05));
 
-  // Low-angle sky reflection
+  // Low-angle sky reflection（抖動關掉時改成連續漸變，避免遠海出現一條水平色塊接縫）
   float fresnel = pow(1.0 - clamp(abs(rd.y), 0.0, 1.0), 3.4);
   if (fresnel > 0.12) {
     vec3 reflDir = reflect(rd, wNorm);
     reflDir.y = abs(reflDir.y) + 0.02;
     vec3 reflCol = evalSky(normalize(reflDir), bayer);
     if (!inSun) reflCol *= vec3(0.68, 0.62, 0.80);
-    float reflStep = floor(clamp(fresnel * 0.80, 0.0, 1.0) * 3.0 + bayer) / 3.0;
+    float reflRaw = clamp(fresnel * 0.80, 0.0, 1.0);
+    float reflStep = uDither > 0.5 ? floor(reflRaw * 3.0 + bayer) / 3.0 : reflRaw * smoothstep(0.12, 0.24, fresnel);
     col = mix(col, reflCol, reflStep);
   }
 
