@@ -1,4 +1,4 @@
-// camera-sweep.mjs — 破圖回歸檢查:最大放大 × 最低俯角 × 一圈偏航(多個焦點)× 手機尺寸,
+// camera-sweep.mjs — 破圖回歸檢查:最大放大 × 最低俯角 × 一圈平移偏移(多個焦點;2026-11-28 起鏡頭不能旋轉,方位角固定,原本的「一圈偏航」改成目標點繞焦點平移)× 手機尺寸,
 //   (1) 控制台不能有 GL / shader 錯誤;
 //   (2) 世界畫面(排除 HUD 區)不能出現「貫穿整個高度的細直線/細橫線」(某一欄/列跟左右鄰欄差很多、而且大部分列都如此)。
 // 用法: TARGET=http://127.0.0.1:5089/?preview=1 node tools/checks/camera-sweep.mjs   (SHOTS=dir 會存每張圖;LIST=1 只印數值)
@@ -10,7 +10,8 @@ const b = await L.launch();
 const fails = [];
 const shots = process.env.SHOTS; if (shots) fs.mkdirSync(shots, { recursive: true });
 const FOCUS = (process.env.FOCUS || 'bounty,hunterhut,smithy').split(',');
-const YAWS = (process.env.YAWS || '0,45,90,135,180,225,270,315').split(',').map(Number);
+const YAWS = (process.env.YAWS || '0,45,90,135,180,225,270,315')   // 現在是「平移方向角」(度),不是鏡頭偏航
+ .split(',').map(Number);
 const PITCHES = (process.env.PITCHES || '0.23,0.4').split(',').map(Number);
 const ctx = await L.newCtx(b, { w: 370, h: 800, mobile: true });
 const page = await ctx.newPage();
@@ -34,11 +35,11 @@ const analyse = async buf => page.evaluate(async b64 => {
 for (const f of FOCUS) {
   for (const pitch of PITCHES) {
     for (const yawDeg of YAWS) {
-      await page.evaluate(([f, pitch, yawDeg]) => { const W = __mistvaleView; const h = W.hd2dRenderer(); if (f.startsWith('p:')) { const [x, z] = f.slice(2).split('/').map(Number); W.focus('hall'); h.setTarget(x, z, 0, true); } else W.focus(f); W.zoomTo(5.4); const st = h.angleState(); h.orbitBy(yawDeg * Math.PI / 180 - h.yaw(), pitch - h.pitch(), true); }, [f, pitch, yawDeg]);
+      await page.evaluate(([f, pitch, yawDeg]) => { const W = __mistvaleView; const h = W.hd2dRenderer(); if (f.startsWith('p:')) { const [x, z] = f.slice(2).split('/').map(Number); W.focus('hall'); h.setTarget(x, z, 0, true); } else W.focus(f); W.zoomTo(5.4); const t0 = h.targetXZ(), a = yawDeg * Math.PI / 180; h.setTarget(t0.x + Math.cos(a) * 5, t0.z + Math.sin(a) * 5, 0, true); h.setPitch(pitch, true); }, [f, pitch, yawDeg]);
       await page.waitForTimeout(450);
       const buf = await page.screenshot();
       const r = await analyse(buf);
-      const tag = `${f} pitch=${pitch} yaw=${yawDeg}`;
+      const tag = `${f} pitch=${pitch} pan=${yawDeg}`;
       if (process.env.LIST) console.log(tag, JSON.stringify(r));
       if (shots) fs.writeFileSync(`${shots}/${f.replace(/[:/]/g, "_")}-p${pitch}-y${yawDeg}.png`, buf);
       if (r.col > 0.55) fails.push(`${tag}: 整高細直線 x=${r.colX} 比例=${r.col}`);
@@ -52,7 +53,7 @@ let near = 0;
 for (const [hx, hz] of hs.slice(0, 2)) for (const yaw of [20, 100, 137, 200, 300]) for (let d = 9; d <= 19; d += 0.5) {
   const r = await page.evaluate(async ([hx, hz, yaw, d]) => {
     const W = __mistvaleView, h = W.hd2dRenderer(); W.zoomTo(5.4); const a = yaw * Math.PI / 180;
-    h.setTarget(hx + Math.cos(a) * d, hz + Math.sin(a) * d, 0, true); h.orbitBy(a - h.yaw(), 0.23 - h.pitch(), true);
+    h.setTarget(hx + Math.cos(a) * d, hz + Math.sin(a) * d, 0, true); h.setPitch(0.23, true);
     const s0 = h.degenStat(), n0 = [s0.shadows, s0.sprites, s0.shadowsClipped]; await new Promise(r => setTimeout(r, 120)); const s1 = h.degenStat();
     return { shadows: s1.shadows - n0[0], sprites: s1.sprites - n0[1], clipped: s1.shadowsClipped - n0[2], last: s1.lastShadow || s1.last };
   }, [hx, hz, yaw, d]);
@@ -64,4 +65,4 @@ const real = errs.filter(e => /GL|shader|WebGL|INVALID|NaN|error/i.test(e) && !/
 if (real.length) fails.push('控制台錯誤: ' + [...new Set(real)].slice(0, 3).join(' | '));
 await b.close(); srv.stop();
 if (fails.length) { for (const m of fails) console.log('FIX ' + m); process.exit(1); }
-console.log('PASS camera-sweep: 焦點 ' + FOCUS.join('/') + ' × 俯角 ' + PITCHES.join('/') + ' × 偏航 ' + YAWS.length + ' 個,無整高細線、無 GL 錯誤');
+console.log('PASS camera-sweep: 焦點 ' + FOCUS.join('/') + ' × 俯角 ' + PITCHES.join('/') + ' × 平移方向 ' + YAWS.length + ' 個,無整高細線、無 GL 錯誤');

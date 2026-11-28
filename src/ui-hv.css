@@ -3629,17 +3629,28 @@ html body #game-ui #hd2d-cam>button{width:var(--cam-h)!important;min-width:var(-
 html body #game-ui #hd2d-cam>button:hover{background:rgba(255,255,255,.1)!important}
 html body #game-ui #hd2d-cam>button.on{color:var(--hv-gold)!important}
 html body #game-ui #hd2d-cam>button:focus-visible{outline-offset:-2px!important}
-html body #game-ui #hd2d-cam:not(.open)>.cam-x{display:none!important}
-html body #game-ui #hd2d-cam>.cam-more{font-size:0!important;line-height:0!important}
-html body #game-ui #hd2d-cam>.cam-more::before{content:"•••";font:700 9px/1 var(--font-num);letter-spacing:1px;color:var(--hv-text)}
-html body #game-ui #hd2d-cam.open>.cam-more::before{content:"×";font-size:18px;color:var(--hv-gold)}
+html body #game-ui #hd2d-cam>.cam-more{width:auto!important;min-width:calc(var(--cam-h) + 14px)!important;padding:0 8px!important;font:700 12px/1 var(--font-num)!important;letter-spacing:0}
+html body #game-ui #hd2d-cam.open>.cam-more{color:var(--hv-gold)!important}
 @media(pointer:coarse){
   :root{--cam-h:44px}
-  html body #game-ui #hd2d-cam>[data-action=camTilt]{display:none!important}
-  html body #game-ui #hd2d-cam:not(.open)>.cam-more::before{content:"3D ▾";font-size:12px;letter-spacing:0}
 }
+/* 2026-11-28 鏡頭面板:俯仰、景深兩根拉桿(原生 range,像素風方塊把手;每列 ≥44px 好點)。收起時只剩「3D ▾」 */
+html body #game-ui #hd2d-cam>.cam-panel{display:none;position:absolute;left:-1px;bottom:calc(100% + 6px);width:min(272px,calc(100vw - 2 * var(--hv-gut)));box-sizing:border-box;padding:4px 8px 6px;
+  background:rgba(20,17,15,.92);border:1px solid rgba(110,94,76,.85);border-radius:3px;box-shadow:0 0 0 1px #000,0 4px 0 rgba(0,0,0,.35);flex-direction:column;gap:0;z-index:9}
+html body #game-ui #hd2d-cam.open>.cam-panel{display:flex}
+html body #game-ui #hd2d-cam .cam-row{display:grid;grid-template-columns:34px minmax(0,1fr) 44px;align-items:center;gap:6px;min-height:44px;color:var(--hv-text);font:700 12px/1 var(--font-num);text-shadow:var(--hv-outline);position:relative}
+html body #game-ui #hd2d-cam .cam-val{text-align:right;color:var(--hv-gold);font:700 12px/1 var(--font-num);font-variant-numeric:tabular-nums}
+html body #game-ui #hd2d-cam .cam-range{-webkit-appearance:none;appearance:none;width:100%;height:44px;margin:0;padding:0;background:transparent;cursor:pointer;touch-action:pan-y}
+html body #game-ui #hd2d-cam .cam-range::-webkit-slider-runnable-track{height:6px;background:#2a231c;border:1px solid #6e5e4c;border-radius:0;box-shadow:inset 0 1px 0 rgba(0,0,0,.6)}
+html body #game-ui #hd2d-cam .cam-range::-moz-range-track{height:4px;background:#2a231c;border:1px solid #6e5e4c;border-radius:0}
+html body #game-ui #hd2d-cam .cam-range::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:12px;height:22px;margin-top:-9px;background:var(--hv-gold);border:2px solid #14110f;border-radius:0;box-shadow:0 0 0 1px var(--hv-gold)}
+html body #game-ui #hd2d-cam .cam-range::-moz-range-thumb{width:8px;height:18px;background:var(--hv-gold);border:2px solid #14110f;border-radius:0;box-shadow:0 0 0 1px var(--hv-gold)}
+html body #game-ui #hd2d-cam .cam-range:focus-visible{outline:2px solid var(--hv-gold);outline-offset:-4px}
+html body #game-ui #hd2d-cam .cam-reset{height:44px;min-height:44px;margin-top:2px;background:rgba(255,255,255,.06);border:1px solid rgba(110,94,76,.85);border-radius:2px;color:var(--hv-text);font:700 12px/1 var(--font-num);cursor:pointer;position:relative}
+html body #game-ui #hd2d-cam .cam-reset:hover{border-color:var(--hv-gold);background:rgba(255,255,255,.12)}
 @media(hover:hover) and (pointer:fine){
   html body #game-ui #hd2d-cam>button[data-tip]:hover::after,html body #game-ui #hd2d-cam>button[data-tip]:focus-visible::after{left:0!important}
+  html body #game-ui #hd2d-cam .cam-row[data-tip]:hover::after{top:50%!important;bottom:auto!important;left:calc(100% + 14px)!important;right:auto!important;transform:translateY(-50%)!important;white-space:nowrap}
 }
 
 /* 4 頁籤列:只留圖示 */

@@ -78,41 +78,70 @@ try {
       if (r.cam.r.w > (touch ? 60 : 100)) fix(`${L1}/鏡頭列收起時太寬 ${r.cam.r.w}`);
       const mr = r.cam.btns.find(x => x.a === 'camMenu');
       if (!mr || mr.r.h < (touch ? 43.5 : 30)) fix(`${L1}/「⋯」熱區太小 ${JSON.stringify(mr?.r)}`);
-      // 展開 → 全部點得到 → 各動作有作用
+      // 展開 → 兩根拉桿(俯仰、景深)+ 重置鈕都在、點得到;沒有 ⟲ ⟳ 北 ✦ 與俯／仰步進鈕
       await page.evaluate(() => document.querySelector('#hd2d-cam [data-action=camMenu]').click());
-      await page.waitForTimeout(150);
-      const open = await L.ev(page, P => { const cam = document.querySelector('#hd2d-cam'); return { open: cam.classList.contains('open'), exp: cam.querySelector('[data-action=camMenu]').getAttribute('aria-expanded'), vis: [...cam.querySelectorAll(':scope>button')].map(x => ({ a: x.dataset.action, vis: P.vis(x), hit: P.vis(x) && P.hit(x), h: P.R(x).h })), r: P.R(cam), vw: innerWidth }; });
-      // 2026-11-28:觸控窄幕只留「俯／仰」兩顆步進鈕(預設循環鈕 camTilt 在觸控收進去);桌機兩種都有
-      const want = touch ? ['camTiltDown', 'camTiltUp', 'camOrbitL', 'camOrbitR', 'camReset', 'camFx'] : ['camTilt', 'camTiltDown', 'camTiltUp', 'camOrbitL', 'camOrbitR', 'camReset', 'camFx'];
-      const missing = want.filter(a => !open.vis.find(x => x.a === a && x.vis && x.hit));
-      if (!open.open || open.exp !== 'true' || missing.length) fix(`${L1}/展開後缺 ${missing.join(',')}(open=${open.open}, expanded=${open.exp})`); else ok(`${L1}/展開後 ${want.length} 個動作都在且點得到`);
-      if (open.r.r > open.vw) fix(`${L1}/展開後超出畫面右緣`);
-      // 俯／仰:先重置視角,按「俯」仰角度數要變大(往下看)、按「仰」要變小,兩次來回回到原點附近
-      const pit = () => page.evaluate(async () => { await new Promise(r => setTimeout(r, 700)); return __mistvaleView.hd2dRenderer().angleState().pitchDeg; });
-      await page.evaluate(() => document.querySelector('#hd2d-cam [data-action=camReset]').click());
-      const p0 = await pit();
-      await page.evaluate(() => document.querySelector('#hd2d-cam [data-action=camTiltDown]').click()); const p1 = await pit();
-      await page.evaluate(() => document.querySelector('#hd2d-cam [data-action=camTiltUp]').click()); await page.evaluate(() => document.querySelector('#hd2d-cam [data-action=camTiltUp]').click()); const p2 = await pit();
-      if (!(p1 > p0 && p2 < p1)) fix(`${L1}/俯／仰沒作用(重置 ${p0}° → 俯 ${p1}° → 仰×2 ${p2}°)`); else ok(`${L1}/俯／仰有作用 ${p0}°→${p1}°→${p2}°`);
-      // 連按到底:不超出 13°~68° 的夾制
-      for (let i = 0; i < 12; i++) await page.evaluate(() => document.querySelector('#hd2d-cam [data-action=camTiltUp]').click());
-      const pLo = await pit();
-      for (let i = 0; i < 20; i++) await page.evaluate(() => document.querySelector('#hd2d-cam [data-action=camTiltDown]').click());
-      const pHi = await pit();
-      if (pLo < 12 || pHi > 69) fix(`${L1}/俯仰超出夾制 ${pLo}°~${pHi}°`);
-      const ang0 = await page.evaluate(() => JSON.stringify(window.__mistvaleGame && document.querySelector('#hd2d-cam').dataset.angle || ''));
-      for (const a of ['camOrbitL', 'camOrbitR', ...(touch ? [] : ['camTilt']), 'camReset']) await page.evaluate(a => document.querySelector(`#hd2d-cam [data-action=${a}]`).click(), a);
-      const fxBefore = await page.evaluate(() => document.querySelector('#hd2d-cam [data-action=camFx]').getAttribute('aria-pressed'));
-      await page.evaluate(() => document.querySelector('#hd2d-cam [data-action=camFx]').click());
-      const fxAfter = await page.evaluate(() => document.querySelector('#hd2d-cam [data-action=camFx]').getAttribute('aria-pressed'));
-      if (fxBefore === fxAfter) fix(`${L1}/✦ 沒切換(${fxBefore}→${fxAfter})`);
-      await page.evaluate(() => document.querySelector('#hd2d-cam [data-action=camFx]').click());
-      // 再按「⋯」收起
+      await page.waitForTimeout(200);
+      const open = await L.ev(page, P => {
+        const cam = document.querySelector('#hd2d-cam'), row = id => { const e = document.querySelector(id); return e ? { vis: P.vis(e), hit: P.vis(e) && P.hit(e), r: P.R(e), type: e.type, min: +e.min, max: +e.max, aria: e.getAttribute('aria-label'), tip: e.closest('label')?.dataset.tip, label: e.closest('label')?.querySelector('.cam-lab')?.textContent, out: e.closest('label')?.querySelector('output')?.textContent, val: +e.value } : null; };
+        const rs = document.querySelector('#cam-panel [data-action=camReset]');
+        return { open: cam.classList.contains('open'), exp: cam.querySelector('[data-action=camMenu]').getAttribute('aria-expanded'), pitch: row('#cam-pitch'), dof: row('#cam-dof'), reset: rs ? { vis: P.vis(rs), hit: P.hit(rs), h: P.R(rs).h, aria: rs.getAttribute('aria-label'), tip: rs.dataset.tip } : null, panel: P.R(document.querySelector('#cam-panel')), vw: innerWidth, vh: innerHeight,
+          gone: ['camOrbitL', 'camOrbitR', 'camFx', 'camTilt', 'camTiltDown', 'camTiltUp'].filter(a => document.querySelector('[data-action=' + a + ']')) };
+      });
+      if (!open.open || open.exp !== 'true') fix(`${L1}/展開後面板沒開(open=${open.open}, expanded=${open.exp})`);
+      if (open.gone.length) fix(`${L1}/旋轉／步進／✦ 鈕應已移除,還在:${open.gone.join(',')}`); else ok(`${L1}/旋轉(⟲ ⟳ 北)、✦、俯／仰步進鈕都已移除`);
+      for (const [nm, sl, lab, mn, mx] of [['俯仰', open.pitch, '俯仰', 13, 68], ['景深', open.dof, '景深', 0, 125]]) {
+        if (!sl) { fix(`${L1}/缺「${nm}」拉桿`); continue; }
+        const bad = [];
+        if (sl.type !== 'range') bad.push('不是原生 range');
+        if (!sl.vis || !sl.hit) bad.push('看不到或點不到');
+        if (sl.r.h < 43.5) bad.push(`觸控高度 ${sl.r.h} <44`);
+        if (!sl.aria || !sl.tip) bad.push('缺 aria-label / data-tip');
+        if (sl.label !== lab) bad.push(`標籤「${sl.label}」`);
+        if (sl.min !== mn || sl.max !== mx) bad.push(`範圍 ${sl.min}~${sl.max}`);
+        if (!sl.out) bad.push('沒有數值顯示');
+        if (bad.length) fix(`${L1}/「${nm}」拉桿:${bad.join('、')}`); else ok(`${L1}/「${nm}」拉桿 ${sl.min}~${sl.max} 高 ${sl.r.h} 值 ${sl.out}`);
+      }
+      if (!open.reset || !open.reset.vis || !open.reset.hit || open.reset.h < 43.5 || !open.reset.aria || !open.reset.tip) fix(`${L1}/「重置」鈕:${JSON.stringify(open.reset)}`);
+      if (open.panel.r > open.vw + 0.5 || open.panel.l < -0.5 || open.panel.t < 0) fix(`${L1}/面板超出畫面 ${JSON.stringify(open.panel)}`); else ok(`${L1}/面板在畫面內 ${Math.round(open.panel.w)}×${Math.round(open.panel.h)}`);
+      // 拖俯仰拉桿 → 鏡頭俯仰跟著動,夾在 13°~68°;值存進設定(放開的 change)
+      const setSl = (id, v, ev) => page.evaluate(([id, v, ev]) => { const e = document.querySelector(id); e.value = String(v); e.dispatchEvent(new Event('input', { bubbles: true })); if (ev) e.dispatchEvent(new Event('change', { bubbles: true })); }, [id, v, ev]);
+      const pit = () => page.evaluate(async () => { await new Promise(r => setTimeout(r, 500)); return __mistvaleView.hd2dRenderer().angleState().pitchDeg; });
+      await setSl('#cam-pitch', 60, true); const pA = await pit();
+      await setSl('#cam-pitch', 20, true); const pB = await pit();
+      await setSl('#cam-pitch', 13, true); const pLo = await pit();
+      await setSl('#cam-pitch', 68, true); const pHi = await pit();
+      if (!(Math.abs(pA - 60) <= 1 && Math.abs(pB - 20) <= 1 && pLo >= 12.5 && pHi <= 68.5 && pLo < pA && pHi > pA)) fix(`${L1}/俯仰拉桿沒作用:60→${pA}、20→${pB}、13→${pLo}、68→${pHi}`); else ok(`${L1}/俯仰拉桿有作用 60→${pA}° 20→${pB}° 13→${pLo}° 68→${pHi}°`);
+      const st1 = await page.evaluate(() => ({ p: __mistvaleGame.state.settings.camPitch, d: __mistvaleGame.state.settings.dof }));
+      if (st1.p !== 68) fix(`${L1}/俯仰沒存進設定:${st1.p}`);
+      // 景深拉桿:0 = 關(光暈與散景都停),再拉回去
+      await setSl('#cam-dof', 0, true);
+      const d0 = await page.evaluate(() => ({ dof: __mistvaleView.hd2dRenderer().getDof(), s: __mistvaleGame.state.settings.dof, out: document.querySelector('#cam-dof').closest('label').querySelector('output').textContent }));
+      await setSl('#cam-dof', 125, true);
+      const d1 = await page.evaluate(() => ({ dof: __mistvaleView.hd2dRenderer().getDof(), s: __mistvaleGame.state.settings.dof }));
+      if (d0.dof !== 0 || d0.s !== 0 || d0.out !== '0%' || Math.abs(d1.dof - 1.25) > 0.01 || d1.s !== 125) fix(`${L1}/景深拉桿:0→${JSON.stringify(d0)}、125→${JSON.stringify(d1)}`); else ok(`${L1}/景深拉桿 0=關(${d0.out}) 125→強度 ${d1.dof}`);
+      // 重置:俯仰回預設、景深回 100%
+      await page.evaluate(() => document.querySelector('#cam-panel [data-action=camReset]').click());
+      const pr = await pit();
+      const rs = await page.evaluate(() => ({ s: __mistvaleGame.state.settings, dof: __mistvaleView.hd2dRenderer().getDof() }));
+      if (Math.abs(pr - 32) > 1 || rs.dof !== 1 || rs.s.dof !== 100 || rs.s.camPitch !== 32.1) fix(`${L1}/重置沒回預設:${pr}° dof=${rs.dof} ${JSON.stringify([rs.s.camPitch, rs.s.dof])}`); else ok(`${L1}/重置回 ${pr}°、景深 100%`);
+      // 鍵盤 F 改俯仰 → 拉桿跟著動(桌機;觸控沒實體鍵盤)
+      if (!touch) {
+        const before = await page.evaluate(() => +document.querySelector('#cam-pitch').value);
+        await page.keyboard.down('f'); await page.waitForTimeout(500); await page.keyboard.up('f'); await page.waitForTimeout(700);
+        const after = await page.evaluate(() => ({ v: +document.querySelector('#cam-pitch').value, p: __mistvaleView.hd2dRenderer().angleState().pitchDeg }));
+        if (!(after.v > before && Math.abs(after.v - after.p) <= 1)) fix(`${L1}/按 F 後拉桿沒跟著動:${before}→${after.v}(鏡頭 ${after.p}°)`); else ok(`${L1}/按 F 俯仰 ${before}→${after.v}°,拉桿跟著`);
+        await page.evaluate(() => document.querySelector('#cam-panel [data-action=camReset]').click());
+      }
+      // 旋轉已拿掉:方位角固定 45°,Q/E/[/] 與 orbitBy 都不再有作用
+      for (const k of ['q', 'e', '[', ']', 'q']) { await page.keyboard.down(k); await page.waitForTimeout(120); await page.keyboard.up(k); }
+      const yw = await page.evaluate(() => ({ yaw: __mistvaleView.hd2dRenderer().angleState().yawDeg, orbit: typeof __mistvaleView.orbitBy, orbit2: typeof __mistvaleView.hd2dRenderer().orbitBy }));
+      if (yw.yaw !== 45 || yw.orbit !== 'undefined' || yw.orbit2 !== 'undefined') fix(`${L1}/旋轉沒拿乾淨:yaw=${yw.yaw} orbitBy=${yw.orbit}/${yw.orbit2}`); else ok(`${L1}/旋轉已拿掉(yaw 固定 ${yw.yaw}°)`);
+      // 再按「3D ▾」收起
       await page.evaluate(() => document.querySelector('#hd2d-cam [data-action=camMenu]').click());
-      const closed = await page.evaluate(() => !document.querySelector('#hd2d-cam').classList.contains('open'));
-      if (!closed) fix(`${L1}/再按「⋯」沒收起`);
-      // 鍵盤快捷鍵還在(Q/E 旋轉、R 仰角、C 重置、V 景深):按了不能丟錯
-      if (!touch) { for (const k of ['q', 'e', 'r', 'c', 'v', 'v']) await page.keyboard.press(k); }
+      const closed = await page.evaluate(() => !document.querySelector('#hd2d-cam').classList.contains('open') && getComputedStyle(document.querySelector('#cam-panel')).display === 'none');
+      if (!closed) fix(`${L1}/再按「3D ▾」沒收起`);
+      // 其他快捷鍵還在(R/F 俯仰、C 重置),按了不能丟錯
+      if (!touch) { for (const k of ['r', 'f', 'c']) await page.keyboard.press(k); }
     }
     // 4
     const tabNames = ['建設', '地下城', '獵人', '倉庫', '交易'];
