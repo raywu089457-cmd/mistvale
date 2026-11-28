@@ -331,8 +331,8 @@ const CAM_PITCH_DEFAULT=32.1;let camPitchSeen=null;
 // 2026-11-23 Cinderwatch 強度拉桿(0–100)。存 localStorage 而不是存檔(跟音效同一個做法:换裝置要重設，不影響舊存檔格式)。
 const CW_STRENGTH_KEY='mistvale-cw-strength';
 function cwStrengthPct(){try{const raw=localStorage.getItem(CW_STRENGTH_KEY);if(raw!==null){const v=Number(raw);if(Number.isFinite(v))return Math.round(Math.max(0,Math.min(100,v)));}}catch{}
-  const hd=world?.hd2dRenderer?.();const live=hd?.getCwStrength?.();if(Number.isFinite(live))return Math.round(live*100);
-  return (game?.state?.settings?.cwMode===false)?0:70;}   // 舊存檔只有開/關:關過的全部當 0，開著的給 70%(看得出來又不夸張)
+  
+  return (game?.state?.settings?.cwMode===false)?0:30;}   // 舊存檔只有開/關:關過的全部當 0，開著的給 70%(看得出來又不夸張)
 document.addEventListener('input',e=>{const el=e.target?.closest?.('[data-cw-slider]');if(!el)return;const v=Number(el.value);
   world?.hd2dRenderer?.()?.setCwStrength?.(v/100,{userIntent:true});
   el.setAttribute('aria-valuetext',v+'%');const out=el.parentElement?.querySelector('output');if(out)out.textContent=v+'%';});

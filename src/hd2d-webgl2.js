@@ -2297,8 +2297,10 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   let cwLite = false;
   // 2026-11-23 使用者:把「Cinderwatch 渲染」做成 0–100 的強度拉桿(0 = 原版 HD-2D)，不再是開/關。
   //   所有旋鈕都由強度在下面兩組之間內插，沒有另外的預設值。
+  // 2026-11-28 使用者:100% 要等於 setCwOptions 允許的最高值(曝光 2.5、飽和 1.8、暗角 .85、AO／霧／輝光 2.5、凹凸 .25、顆粒 .12)。
+  //   0% = 原版 HD-2D。中間就是這兩個極值之間的内插。
   const CW_AT_ZERO = { exposure: 0.80, sat: 1.00, vignette: 0.10, ao: 0.20, mist: 0.30, bloom: 0.25, bump: 0.02, grain: 0.004 };
-  const CW_AT_FULL = { exposure: 1.00, sat: 1.22, vignette: 0.38, ao: 1.60, mist: 0.85, bloom: 1.70, bump: 0.145, grain: 0.022 };
+  const CW_AT_FULL = { exposure: 2.50, sat: 1.80, vignette: 0.85, ao: 2.50, mist: 2.50, bloom: 2.50, bump: 0.25, grain: 0.12 };
   let cwStrength = 1;
   let cwExposure = CW_AT_FULL.exposure;
   let cwSat = CW_AT_FULL.sat;
