@@ -16,7 +16,8 @@
 ## 地圖與尋路（單一來源）
 | 檔案 | 角色 |
 |---|---|
-| `src/village-grid.js` | 村莊 4×4 棋盤：建築位置、街道、村界、出入口（改版面只改這裡） |
+| `src/village-grid.js` | 村莊十字大街版面（2026-11-28）：南北/東西大街（`ROAD`，保留地）、4 象限 × 2×2 建地（`plotRect`）、村界、出入口（改版面只改這裡） |
+| `src/world-props.js` | 地圖物件單一來源：野外物件、地區立牌、村裡路燈/井/木桶/木箱的擺放與碰撞外框（膠囊）；畫面與模擬共用 |
 | `src/landscape-layout.js` | 道路、柵欄、池塘、碰撞（`buildingSolid`、`onPaved`、`doorStand`） |
 | `src/village-nav.js` | 村內 8 方向 A*，0.5 格解析度 |
 | `src/overworld.js` | 世界 94×89(2026-11-18 擴張,七區面積各 ×2,`worldRevision` 5)、七個狩獵區、生態域、區域立牌位置 `regionSignSpot`(2026-11-26 環村道路已拿掉;`PERIMETER` 只剩區域幾何、`VILLAGE_LOOP` 只是繞村導航線) |
