@@ -2295,14 +2295,19 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   let cwSnapOn = true;
   let cwQuality = 1.0;
   let cwLite = false;
-  let cwExposure = 1.00;
-  let cwSat = 1.22;
-  let cwVignette = 0.38;
-  let cwAoGain = 1.6;
-  let cwMistGain = 0.85;
-  let cwBloomGain = 1.7;
-  let cwBumpScale = 0.145;
-  let cwGrain = 0.022;
+  // 2026-11-23 使用者:把「Cinderwatch 渲染」做成 0–100 的強度拉桿(0 = 原版 HD-2D)，不再是開/關。
+  //   所有旋鈕都由強度在下面兩組之間內插，沒有另外的預設值。
+  const CW_AT_ZERO = { exposure: 0.80, sat: 1.00, vignette: 0.10, ao: 0.20, mist: 0.30, bloom: 0.25, bump: 0.02, grain: 0.004 };
+  const CW_AT_FULL = { exposure: 1.00, sat: 1.22, vignette: 0.38, ao: 1.60, mist: 0.85, bloom: 1.70, bump: 0.145, grain: 0.022 };
+  let cwStrength = 1;
+  let cwExposure = CW_AT_FULL.exposure;
+  let cwSat = CW_AT_FULL.sat;
+  let cwVignette = CW_AT_FULL.vignette;
+  let cwAoGain = CW_AT_FULL.ao;
+  let cwMistGain = CW_AT_FULL.mist;
+  let cwBloomGain = CW_AT_FULL.bloom;
+  let cwBumpScale = CW_AT_FULL.bump;
+  let cwGrain = CW_AT_FULL.grain;
   let cwBiome = 'village';
   let cwRainOn = false;
   let cwReducedMotion = false;
@@ -4341,6 +4346,23 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
 
   try { init(); } catch (err) { console.error('[hd2d-webgl2]', err); return null; }
 
+  function setCwStrength(s, { fromSettings = false, userIntent = false } = {}) {
+    // 網址 ?cw=0／?cw=1 只決定開場預設；玩家拉過拉桿就以玩家為準(不然拉了沒反應，看起來像壞掉)
+    if (fromSettings && !userIntent && URL_CW_PINNED) return cwStrength;
+    const k = Math.max(0, Math.min(1, Number.isFinite(Number(s)) ? Number(s) : 1));
+    const mix = (a, b) => a + (b - a) * k;
+    cwStrength = k;
+    cwExposure = mix(CW_AT_ZERO.exposure, CW_AT_FULL.exposure);
+    cwSat = mix(CW_AT_ZERO.sat, CW_AT_FULL.sat);
+    cwVignette = mix(CW_AT_ZERO.vignette, CW_AT_FULL.vignette);
+    cwAoGain = mix(CW_AT_ZERO.ao, CW_AT_FULL.ao);
+    cwMistGain = mix(CW_AT_ZERO.mist, CW_AT_FULL.mist);
+    cwBloomGain = mix(CW_AT_ZERO.bloom, CW_AT_FULL.bloom);
+    cwBumpScale = mix(CW_AT_ZERO.bump, CW_AT_FULL.bump);
+    cwGrain = mix(CW_AT_ZERO.grain, CW_AT_FULL.grain);
+    cwOn = k > 0.02;   // 0 = 走原版 HD-2D 管線
+    return cwStrength;
+  }
   function setCinderwatch(on, { fromSettings = false, userIntent = false } = {}) {
     // 2026-11-23:網址帶 ?cw=0／?cw=1 時，設定頁的開關以前會被這行靜默忽略(切了沒反應，看起來就像「開跟關差不多」)。
     // 現在的規則:網址只決定「開場預設」；玩家親手按了設定頁的開關(userIntent)就以玩家為準。
@@ -4387,6 +4409,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
       snap: cwSnapOn,
       quality: cwQuality,
       lite: cwLite,
+      strength: cwStrength,
       exposure: cwExposure,
       sat: cwSat,
       vignette: cwVignette,
@@ -4414,6 +4437,8 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     gl, canvas, ctx, begin, composite, present, release, invalidate: release,
     // Cinderwatch 渲染管線 API
     setCinderwatch,
+    setCwStrength,
+    getCwStrength: () => cwStrength,
     isCinderwatchOn: () => cwOn && cwReady,
     isCwWeatherOn: () => cwOn && cwReady && cwWeatherOn && qualityHigh && !cwReducedMotion,
     isCwPinned: () => URL_CW_PINNED,

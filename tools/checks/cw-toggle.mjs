@@ -1,6 +1,7 @@
-// cw-toggle.mjs — Cinderwatch 渲染開關的行為:網址 ?cw=0／?cw=1 只決定開場預設；玩家在設定頁親手切換一定要生效，
-//   而且開/關的畫面必須真的不一樣(同一頁同一世界切換，逐像素比對)。這支就是「有跟沒有 cw 看起來差不多」的回歸檢查。
-//   2026-11-23:以前 setCinderwatch 看到 fromSettings && URL_CW_PINNED 就直接 return → 網址帶 ?cw=1 時設定頁切「關」完全沒反應。
+// cw-toggle.mjs — Cinderwatch 渲染強度(0–100 拉桿)的行為:
+//   網址 ?cw=0／?cw=1 只決定開場預設；玩家在設定頁拉過拉桿一定要生效，而且要記得。
+//   開到滿與拉到 0 的畫面必須真的不一樣(同一頁同一世界切換，逐像素比對)。
+//   2026-11-23:以前是開/關兩顆鈕，網址帶 ?cw=1 時設定頁切「關」被 setCinderwatch 靜默忽略 → 「有跟沒有看起來差不多」。
 import * as L from './fix-a-lib.mjs';
 const srv = await L.startServer(); const browser = await L.launch();
 const fails = [], oks = []; const fix = m => fails.push(m), ok = m => oks.push(m);
@@ -18,58 +19,78 @@ async function open(qs) {
   await page.waitForTimeout(700);
   return page;
 }
-// 跟設定頁同一條路:setOpt → setSetting → applySettings({cwUser:true})
-const userToggle = (page, on) => page.evaluate(on => {
-  const b = document.createElement('button');
-  b.dataset.action = 'setOpt'; b.dataset.key = 'cwMode'; b.dataset.value = on ? '1' : '0';
-  b.style.display = 'none'; document.body.append(b); b.click(); b.remove();
-  return globalThis.__mistvaleCW?.();
-}, on);
+// 玩家真正的路徑:設定 → 畫面與效能(展開) → 拉 #cw-strength → input(即時套用) + change(存)
+async function dragTo(page, v) {
+  await L.act(page, 'settings'); await page.waitForTimeout(350);
+  await page.evaluate(() => { const b = document.querySelector('#modal-content [data-action=toggleQuality]'); if (b && b.getAttribute('aria-expanded') !== 'true') b.click(); });
+  await page.waitForTimeout(350);
+  const okSlider = await page.evaluate(v => {
+    const el = document.querySelector('#modal-content #cw-strength');
+    if (!el) return false;
+    el.value = String(v);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  }, v);
+  await page.waitForTimeout(500);
+  const st = await page.evaluate(() => globalThis.__mistvaleCW?.());
+  await page.evaluate(() => document.querySelector('#modal-content [data-action=close],#modal-foot [data-action=close]')?.click());
+  await page.waitForTimeout(250);
+  return { okSlider, st };
+}
 
-// ── A. 網址 ?cw=1:開場是開；玩家切「關」要真的關 ──
+// ── A. 網址 ?cw=1:開場是開；玩家拉到 0 要真的關 ──
 {
   const page = await open('&cw=1');
   const b = await page.evaluate(() => globalThis.__mistvaleCW?.());
   b.on === true && b.pinned === true ? ok('?cw=1 開場 cw 是開、pinned=true') : fix(`?cw=1 開場不對:${JSON.stringify(b)}`);
-  const a = await userToggle(page, false);
-  a.on === false ? ok('?cw=1 下玩家在設定頁切「關」→ 真的關掉(以前會被 URL 壓住)') : fix(`?cw=1 下切關無效，on 仍為 ${a.on}`);
-  const again = await userToggle(page, true);
-  again.on === true ? ok('同一個網址再切回「開」也生效') : fix('切回開無效');
+  const a = await dragTo(page, 0);
+  a.okSlider && a.st.on === false ? ok('?cw=1 下拉到 0 → 真的關掉(以前會被 URL 壓住)') : fix(`?cw=1 下拉到 0 沒關:on=${a.st?.on}`);
+  const again = await dragTo(page, 100);
+  again.st.on === true ? ok('同一個網址再拉到 100 也生效') : fix('再拉到 100 無效');
   await page.close();
 }
-// ── B. 網址 ?cw=0:開場是關；玩家切「開」要真的開 ──
+// ── B. 網址 ?cw=0:開場是關；玩家拉到 100 要真的開 ──
 {
   const page = await open('&cw=0');
   const b = await page.evaluate(() => globalThis.__mistvaleCW?.());
   b.on === false ? ok('?cw=0 開場 cw 是關') : fix(`?cw=0 開場不對:${JSON.stringify(b)}`);
-  const a = await userToggle(page, true);
-  a.on === true ? ok('?cw=0 下玩家切「開」→ 真的開起來') : fix('?cw=0 下切開無效');
+  const a = await dragTo(page, 100);
+  a.st.on === true ? ok('?cw=0 下拉到 100 → 真的開起來') : fix('?cw=0 下拉到 100 無效');
   await page.close();
 }
-// ── C. 沒有網址 pin:玩家切換生效，而且開場不會被存檔以外的東西覆蓋 ──
+// ── C. 沒有網址 pin:拉桿生效、放開才存、重載後記得 ──
 {
   const page = await open('');
   const b = await page.evaluate(() => globalThis.__mistvaleCW?.());
   b.pinned === false ? ok('沒有網址 pin(pinned=false)') : fix(`不該 pinned:${JSON.stringify(b)}`);
-  const off = await userToggle(page, false);
-  off.on === false ? ok('一般網址切「關」生效') : fix('一般網址切關無效');
-  const on = await userToggle(page, true);
-  on.on === true ? ok('一般網址切「開」生效') : fix('一般網址切開無效');
+  const off = await dragTo(page, 0);
+  off.st.on === false ? ok('一般網址拉到 0 生效') : fix('拉到 0 無效');
+  const stored0 = await page.evaluate(() => localStorage.getItem('mistvale-cw-strength'));
+  stored0 === '0' ? ok('放開(change)才寫進 localStorage') : fix(`沒存:${stored0}`);
+  const mid = await dragTo(page, 60);
+  Math.abs((mid.st.strength ?? -1) - 0.6) < 0.01 ? ok('拉到 60 → strength=0.6') : fix(`60 的 strength=${mid.st?.strength}`);
+  await page.reload({ waitUntil: 'commit' });
+  await page.waitForFunction(() => globalThis.__mistvaleGame, null, { timeout: 90000 });
+  await page.waitForTimeout(1500);
+  const after = await page.evaluate(() => globalThis.__mistvaleCW?.());
+  Math.abs((after.strength ?? -1) - 0.6) < 0.01 ? ok('重新載入後強度仍是 60') : fix(`重載後 strength=${after.strength}`);
   await page.close();
 }
-// ── D. 開與關的畫面真的不同(不是「看起來差不多」) ──
+// ── D. 拉到 0 與拉到 100 的畫面真的不同(不是「看起來差不多」) ──
 {
   const page = await open('');
-  await page.evaluate(() => globalThis.__mistvaleCW?.({ on: true, weather: false }));
+  await page.evaluate(() => globalThis.__mistvaleCW?.({ on: true }) && globalThis.__mistvaleView === undefined);
+  await dragTo(page, 100);
+  await page.evaluate(() => globalThis.__mistvaleCW?.({ weather: false }));
   await page.waitForTimeout(900);
-  const on = await page.screenshot();
-  await page.evaluate(() => globalThis.__mistvaleCW?.({ on: false }));
+  const full = await page.screenshot();
+  await dragTo(page, 0);
   await page.waitForTimeout(900);
-  const off = await page.screenshot();
-  const sameBytes = on.length === off.length && on.equals(off);
-  if (sameBytes) fix('cw 開與關的截圖位元組完全相同');
+  const zero = await page.screenshot();
+  const sameBytes = full.length === zero.length && full.equals(zero);
+  if (sameBytes) fix('強度 100 與 0 的截圖位元組完全相同');
   else {
-    // 粗算:兩張圖大小差別代表雜訊/細節量不同；再用頁內 canvas 取樣比對
     const diff = await page.evaluate(async ([a, b]) => {
       const load = src => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = 'data:image/png;base64,' + src; });
       const [ia, ib] = await Promise.all([load(a), load(b)]);
@@ -79,14 +100,14 @@ const userToggle = (page, on) => page.evaluate(on => {
       const A = px(ia), B = px(ib); let n = 0, sum = 0, big = 0;
       for (let i = 0; i < A.length; i += 4) { const d = Math.max(Math.abs(A[i] - B[i]), Math.abs(A[i + 1] - B[i + 1]), Math.abs(A[i + 2] - B[i + 2])); sum += d; if (d > 8) big++; n++; }
       return { mean: sum / n, bigPct: big / n * 100 };
-    }, [on.toString('base64'), off.toString('base64')]);
-    diff.bigPct >= 40 ? ok(`cw 開/關畫面明顯不同(${diff.bigPct.toFixed(0)}% 像素差 >8、平均差 ${diff.mean.toFixed(1)}/255)`)
-      : fix(`cw 開/關畫面太像(${diff.bigPct.toFixed(0)}% 像素差 >8、平均差 ${diff.mean.toFixed(1)}/255) — 預設調色又變回太保守`);
+    }, [full.toString('base64'), zero.toString('base64')]);
+    diff.bigPct >= 40 ? ok(`強度 100 與 0 的畫面明顯不同(${diff.bigPct.toFixed(0)}% 像素差 >8、平均差 ${diff.mean.toFixed(1)}/255)`)
+      : fix(`強度 100 與 0 太像(${diff.bigPct.toFixed(0)}% 像素差 >8) — 內插區間又被調回太保守`);
   }
   await page.close();
 }
 await browser.close(); srv.stop();
 for (const m of oks) console.log('ok  ' + m);
 for (const m of fails) console.log(' -  ' + m);
-console.log(fails.length ? `\n${fails.length} FAILED` : '\nPASS cw-toggle: 網址 pin 只決定開場預設、玩家切換一定生效、開與關的畫面明顯不同');
+console.log(fails.length ? `\n${fails.length} FAILED` : '\nPASS cw-toggle: 網址 pin 只決定開場預設、拉桿一定生效且記得、100 與 0 的畫面明顯不同');
 process.exit(fails.length ? 1 : 0);
