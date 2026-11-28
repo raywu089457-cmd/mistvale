@@ -33,15 +33,23 @@ function checkModel(kind, m, { maxVerts, box }) {
   assert.ok(m.hull.length >= 24 && m.hull.length / 3 <= 480, `${kind}: outline sample points`);
   verts += m.count;
 }
-// 建築:落在 landscape-layout 的實心佔地(±2.3 × ±1.9)外加屋簷與門前小物;高度不超過鐘塔
+// 建築:落在 landscape-layout 的實心佔地(±2.3 × ±1.9)外加屋簷與門前小物;高度不超過鐘塔。2026-11-28:吊牌從 -x 面搬到朝鏡頭的 +x 面,x 上限 3.0 → 3.3
 for (const k of BUILDING_KINDS) {
   const m = buildModel(k);
-  checkModel(k, m, { maxVerts: 16000, box: [-3.3, 3.0, -2.4, 3.3, 10.2] });
+  checkModel(k, m, { maxVerts: 16000, box: [-3.3, 3.3, -2.4, 3.3, 10.2] });
   // 門朝 +z:門前站位(landscape-layout doorFoot = z + d/2 + .55)附近、人物身高範圍內不能有模型(獵人要站在那裡)
   const d = BUILDINGS.find(b => b.id === k)?.d;
   if (d) for (let i = 0; i < m.count; i++) {
     const x = m.pos[i * 3], y = m.pos[i * 3 + 1], z = m.pos[i * 3 + 2], zf = d / 2 + 0.55;
     if (y > 0.4 && y < 2.0 && Math.abs(x) < 0.3 && Math.abs(z - zf) < 0.2) assert.fail(`${k}: blocks the door-front stand point (${x.toFixed(2)},${y.toFixed(2)},${z.toFixed(2)})`);
+  }
+}
+// 鏡頭鎖在 +45°:背面兩面(-x、-z)必須是素面平牆,沒有窗、門、框、吊牌、垂幅(部件位元組 4~6 = 窗框/玻璃/門/吊牌;獨立旗桿不算)
+for (const k of ['inn', 'restaurant', 'tavern', 'hall', 'clinic', 'forge', 'academy', 'sanctuary', 'house', 'enhancement']) {
+  const m = buildModel(k);
+  for (let i = 0; i < m.count; i++) {
+    const part = m.col[i * 4 + 3] & 31, x = m.pos[i * 3], z = m.pos[i * 3 + 2];
+    if (part >= 4 && part <= 6) assert.ok(x > -2.0 && z > -1.58, `${k}: back-face detail (part ${part}) at (${x.toFixed(2)},${z.toFixed(2)})`);
   }
 }
 // 有煙囪的鐵匠鋪要給煙霧的錨點,而且在屋頂之上

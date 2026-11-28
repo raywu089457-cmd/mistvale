@@ -206,16 +206,20 @@ export const FOOT = { hx: 2.3, hz: 1.9 };
 const WALL = { x0: -2.05, x1: 2.05, z0: -1.62, z1: 1.62 };
 const PLINTH_H = 0.32;
 
+// 2026-11-28 鏡頭方位角鎖死在 +45°(相機在 +x+z 看向 -x-z),只看得到 +x 與 +z 兩面。
+// 這兩面(vis = true)才有窗、門、木構架、垂幅、吊牌等細節;另外兩面(-x、-z)是全素面的平牆,省頂點。
+// 所有牆面細節都經 faceMap 的 F 產生,在 faceBox / windowOn / arch / door / banner / hangSign / timberFrame 統一擋掉 vis = false 的面。
 function faceMap(wb, side) {
-  const cx = (wb.x0 + wb.x1) / 2, cz = (wb.z0 + wb.z1) / 2;
+  const cx = (wb.x0 + wb.x1) / 2, cz = (wb.z0 + wb.z1) / 2, vis = side === '+z' || side === '+x';
   switch (side) {
-    case '+z': return { hw: (wb.x1 - wb.x0) / 2, f: (u, v, o) => [cx + u, v, wb.z1 + o] };
-    case '-z': return { hw: (wb.x1 - wb.x0) / 2, f: (u, v, o) => [cx - u, v, wb.z0 - o] };
-    case '+x': return { hw: (wb.z1 - wb.z0) / 2, f: (u, v, o) => [wb.x1 + o, v, cz - u] };
-    default: return { hw: (wb.z1 - wb.z0) / 2, f: (u, v, o) => [wb.x0 - o, v, cz + u] };
+    case '+z': return { vis, hw: (wb.x1 - wb.x0) / 2, f: (u, v, o) => [cx + u, v, wb.z1 + o] };
+    case '-z': return { vis, hw: (wb.x1 - wb.x0) / 2, f: (u, v, o) => [cx - u, v, wb.z0 - o] };
+    case '+x': return { vis, hw: (wb.z1 - wb.z0) / 2, f: (u, v, o) => [wb.x1 + o, v, cz - u] };
+    default: return { vis, hw: (wb.z1 - wb.z0) / 2, f: (u, v, o) => [wb.x0 - o, v, cz + u] };
   }
 }
 function faceBox(m, F, u0, v0, u1, v1, o0, o1, col, opt = {}) {
+  if (!F.vis) return;
   const f = F.f;
   m.hexa([f(u0, v0, o0), f(u1, v0, o0), f(u1, v1, o0), f(u0, v1, o0), f(u0, v0, o1), f(u1, v0, o1), f(u1, v1, o1), f(u0, v1, o1)], col, { noBack: true, ...opt });
 }
@@ -226,6 +230,7 @@ function walls(m, wb, y0, y1, col, part = 2) {
   m.with(part, MAT_LIT, () => m.box(wb.x0, y0, wb.z0, wb.x1, y1, wb.z1, col, { noTop: true }));
 }
 function windowOn(m, F, u, v, w, h, o = {}) {
+  if (!F.vis) return;
   const fr = o.frame || PAL.timberD;
   m.with(4, MAT_LIT, () => {
     faceBox(m, F, u - w / 2 - 0.09, v - h / 2 - 0.09, u + w / 2 + 0.09, v + h / 2 + 0.09, 0, 0.06, fr);
@@ -252,6 +257,7 @@ function windowOn(m, F, u, v, w, h, o = {}) {
   }
 }
 function arch(m, F, u, v0, w, h, col, frame) {   // 拱形門窗(石砌)
+  if (!F.vis) return;
   const r = w / 2, n = 5;
   m.with(4, MAT_LIT, () => {
     faceBox(m, F, u - r - 0.14, v0, u - r, v0 + h - r, 0, 0.1, frame);
@@ -271,6 +277,7 @@ function arch(m, F, u, v0, w, h, col, frame) {   // 拱形門窗(石砌)
   });
 }
 function door(m, F, u, w, h, o = {}) {
+  if (!F.vis) return;
   m.with(4, MAT_LIT, () => {
     faceBox(m, F, u - w / 2 - 0.12, PLINTH_H, u + w / 2 + 0.12, PLINTH_H + h + 0.12, 0, 0.07, o.frame || PAL.timberD);
   });
@@ -286,6 +293,7 @@ function timberFrame(m, wb, sides, y0, y1, floors = [], braces = true) {
   m.with(2, MAT_LIT, () => {
     for (const s of sides) {
       const F = faceMap(wb, s), hw = F.hw;
+      if (!F.vis) continue;   // 背面不做木構架
       faceBox(m, F, -hw - 0.04, y0, -hw + 0.16, y1, 0, 0.07, PAL.timber);
       faceBox(m, F, hw - 0.16, y0, hw + 0.04, y1, 0, 0.07, PAL.timber);
       for (const y of [y0 + 0.02, ...floors, y1 - 0.14]) faceBox(m, F, -hw, y, hw, y + 0.14, 0, 0.07, PAL.timber);
@@ -362,6 +370,7 @@ function flag(m, x, z, y0, h, col = PAL.blue, dir = 1) {
   });
 }
 function banner(m, F, u, v, w, h, col = PAL.blue, emblem = PAL.gold) {   // 牆上垂幅
+  if (!F.vis) return;
   m.with(8, MAT_LIT, () => {
     faceBox(m, F, u - w / 2 - 0.06, v + h - 0.08, u + w / 2 + 0.06, v + h, 0, 0.12, PAL.timberD);
     faceBox(m, F, u - w / 2, v, u + w / 2, v + h - 0.08, 0.04, 0.08, col);
@@ -371,6 +380,7 @@ function banner(m, F, u, v, w, h, col = PAL.blue, emblem = PAL.gold) {   // 牆�
   });
 }
 function hangSign(m, F, u, v, w, h, board, icon) {   // 牆上伸出的吊牌
+  if (!F.vis) return;
   m.with(6, MAT_LIT, () => {
     const a = F.f(u, v + h + 0.25, 0), b = F.f(u, v + h + 0.25, 0.95);
     m.beam(a, b, 0.1, PAL.timberD);
@@ -427,7 +437,7 @@ const BUILDERS = {
     windowOn(m, Fx, -0.6, 1.35, 0.55, 0.6);
     windowOn(m, Fx, 0.6, 1.35, 0.55, 0.6);
     windowOn(m, Fx, 0, 3.2, 0.6, 0.62, { flowers: true });
-    hangSign(m, faceMap(wb, '-x'), 1.15, 2.05, 0.8, 0.5, PAL.plTav, p => { m.with(6, MAT_LIT, () => m.hexa([p(-0.25, 0.14, -0.06), p(0.25, 0.14, -0.06), p(0.25, 0.3, -0.06), p(-0.25, 0.3, -0.06), p(-0.25, 0.14, 0.06), p(0.25, 0.14, 0.06), p(0.25, 0.3, 0.06), p(-0.25, 0.3, 0.06)], PAL.blue)); });
+    hangSign(m, faceMap(wb, '+x'), 1.15, 2.05, 0.8, 0.5, PAL.plTav, p => { m.with(6, MAT_LIT, () => m.hexa([p(-0.25, 0.14, -0.06), p(0.25, 0.14, -0.06), p(0.25, 0.3, -0.06), p(-0.25, 0.3, -0.06), p(-0.25, 0.14, 0.06), p(0.25, 0.14, 0.06), p(0.25, 0.3, 0.06), p(-0.25, 0.3, 0.06)], PAL.blue)); });
     gableRoof(m, { x0: wb.x0, z0: wb.z0, x1: wb.x1, z1: wb.z1, yE: y1, yR: y1 + 2.0, axis: 'x', gable: PAL.plInn });
     const ch = chimney(m, 1.35, -0.85, y1 - 0.5, y1 + 2.45);
     lantern(m, 1.25, 1.95, wb.z1 + 0.18);
@@ -471,7 +481,7 @@ const BUILDERS = {
     });
     crate(m, 1.3, -0.6, PLINTH_H, 0.62, 0.2); crate(m, 1.35, -0.6, PLINTH_H + 0.62, 0.5, -0.3); crate(m, 2.55, 1.6, 0, 0.6, 0.4); crate(m, 2.5, 2.4, 0, 0.5, -0.2);
     gableRoof(m, { x0: -2.05, z0: -1.6, x1: 2.05, z1: 1.6, yE: y1 + 0.1, yR: y1 + 2.05, axis: 'x', over: 0.5 });
-    hangSign(m, faceMap({ x0: -2.05, x1: 2.05, z0: -1.6, z1: 1.6 }, '-x'), 1.0, 1.75, 0.7, 0.55, PAL.timberL, p => {
+    hangSign(m, faceMap({ x0: -2.05, x1: 2.05, z0: -1.6, z1: 1.6 }, '+x'), 1.0, 1.75, 0.7, 0.55, PAL.timberL, p => {
       m.with(6, MAT_LIT, () => { m.hexa([p(-0.22, 0.38, -0.06), p(0.22, 0.38, -0.06), p(0.22, 0.43, -0.06), p(-0.22, 0.43, -0.06), p(-0.22, 0.38, 0.06), p(0.22, 0.38, 0.06), p(0.22, 0.43, 0.06), p(-0.22, 0.43, 0.06)], PAL.gold); });
     });
     flag(m, 1.6, -0.2, y1 + 1.3, 1.6);
@@ -488,7 +498,7 @@ const BUILDERS = {
     windowOn(m, Fz, 0.9, 1.35, 0.62, 0.6);
     windowOn(m, Fz, 0, 2.85, 0.7, 0.55);
     windowOn(m, Fx, -0.55, 1.35, 0.55, 0.6); windowOn(m, Fx, 0.6, 1.35, 0.55, 0.6); windowOn(m, Fx, 0, 2.85, 0.55, 0.5);
-    hangSign(m, faceMap(wb, '-x'), 1.0, 1.95, 0.62, 0.62, PAL.timberL, p => {
+    hangSign(m, faceMap(wb, '+x'), 1.0, 1.95, 0.62, 0.62, PAL.timberL, p => {
       m.with(6, MAT_LIT, () => { m.hexa([p(-0.15, 0.12, -0.06), p(0.12, 0.12, -0.06), p(0.12, 0.45, -0.06), p(-0.15, 0.45, -0.06), p(-0.15, 0.12, 0.06), p(0.12, 0.12, 0.06), p(0.12, 0.45, 0.06), p(-0.15, 0.45, 0.06)], PAL.gold, { top: PAL.white }); });
     });
     gableRoof(m, { x0: wb.x0, z0: wb.z0, x1: wb.x1, z1: wb.z1, yE: y1, yR: y1 + 2.3, axis: 'z', gable: PAL.plTav });
@@ -564,8 +574,8 @@ const BUILDERS = {
     gableRoof(m, { x0: -0.5, z0: -0.5, x1: 0.5, z1: 0.55, yE: 0.9, yR: 1.5, axis: 'z', over: 0.2, t: 0.14, bands: false, gable: PAL.plWhite, cap: false });
     m.pop();
     const ch = chimney(m, 1.3, -0.8, y1 - 0.4, y1 + 2.55);
-    // 紅十字吊牌(從 -x 角伸出)
-    hangSign(m, faceMap(wb, '-x'), 1.15, 2.0, 0.78, 0.78, PAL.white, p => {
+    // 紅十字吊牌(從 +x 面伸出,朝向鏡頭)
+    hangSign(m, faceMap(wb, '+x'), 1.15, 2.0, 0.78, 0.78, PAL.white, p => {
       m.with(6, MAT_LIT, () => {
         const bar = (a0, b0, a1, b1) => m.hexa([p(a0, b0, -0.07), p(a1, b0, -0.07), p(a1, b1, -0.07), p(a0, b1, -0.07), p(a0, b0, 0.07), p(a1, b0, 0.07), p(a1, b1, 0.07), p(a0, b1, 0.07)], PAL.red);
         bar(-0.27, 0.3, 0.27, 0.48); bar(-0.09, 0.12, 0.09, 0.66);
@@ -600,7 +610,7 @@ const BUILDERS = {
     m.with(15, MAT_GLOW, () => { m.poly([Fz.f(0.72, PLINTH_H + 0.3, 0.13), Fz.f(1.58, PLINTH_H + 0.3, 0.13), Fz.f(1.58, PLINTH_H + 1.05, 0.13), Fz.f(1.15, PLINTH_H + 1.38, 0.13), Fz.f(0.72, PLINTH_H + 1.05, 0.13)], PAL.fire, Fz.f(1.1, 1, -1)); });
     m.with(15, MAT_GLOW, () => { m.poly([Fz.f(0.9, PLINTH_H + 0.3, 0.14), Fz.f(1.4, PLINTH_H + 0.3, 0.14), Fz.f(1.15, PLINTH_H + 0.95, 0.14)], PAL.fireL, Fz.f(1.1, 1, -1)); });
     windowOn(m, Fx, 0.2, 1.6, 0.55, 0.55);
-    hangSign(m, faceMap(wb, '-x'), 1.1, 1.95, 0.7, 0.5, PAL.timberL, p => { m.with(6, MAT_LIT, () => m.hexa([p(-0.22, 0.15, -0.06), p(0.22, 0.15, -0.06), p(0.16, 0.33, -0.06), p(-0.2, 0.33, -0.06), p(-0.22, 0.15, 0.06), p(0.22, 0.15, 0.06), p(0.16, 0.33, 0.06), p(-0.2, 0.33, 0.06)], PAL.iron)); });
+    hangSign(m, faceMap(wb, '+x'), 1.1, 1.95, 0.7, 0.5, PAL.timberL, p => { m.with(6, MAT_LIT, () => m.hexa([p(-0.22, 0.15, -0.06), p(0.22, 0.15, -0.06), p(0.16, 0.33, -0.06), p(-0.2, 0.33, -0.06), p(-0.22, 0.15, 0.06), p(0.22, 0.15, 0.06), p(0.16, 0.33, 0.06), p(-0.2, 0.33, 0.06)], PAL.iron)); });
     gableRoof(m, { x0: wb.x0, z0: wb.z0, x1: wb.x1, z1: wb.z1, yE: y1, yR: y1 + 2.15, axis: 'z', over: 0.26, gable: PAL.stone });   // 簷口收短:北邊圍籬外的白樺區立牌就在旁邊
     const ch = chimney(m, 1.45, -1.05, PLINTH_H, y1 + 3.3, 0.95);
     // 鐵砧(樹墩上)+ 武器架
@@ -643,7 +653,7 @@ const BUILDERS = {
       m.cyl(tx, top + 2.4, tz, 0.05, 0.4, 4, PAL.gold, { r2: 0.05 });
     });
     flag(m, tx, tz, top + 2.25, 1.25);
-    hangSign(m, faceMap(wb, '-x'), 0.95, 1.9, 0.72, 0.5, PAL.timberL, p => { m.with(6, MAT_LIT, () => m.hexa([p(-0.2, 0.12, -0.06), p(0.2, 0.12, -0.06), p(0.2, 0.36, -0.06), p(-0.2, 0.36, -0.06), p(-0.2, 0.12, 0.06), p(0.2, 0.12, 0.06), p(0.2, 0.36, 0.06), p(-0.2, 0.36, 0.06)], PAL.paper, { side: PAL.blue })); });
+    hangSign(m, faceMap(wb, '+x'), 1.45, 1.9, 0.72, 0.5, PAL.timberL, p => { m.with(6, MAT_LIT, () => m.hexa([p(-0.2, 0.12, -0.06), p(0.2, 0.12, -0.06), p(0.2, 0.36, -0.06), p(-0.2, 0.36, -0.06), p(-0.2, 0.12, 0.06), p(0.2, 0.12, 0.06), p(0.2, 0.36, 0.06), p(-0.2, 0.36, 0.06)], PAL.paper, { side: PAL.blue })); });
     lantern(m, 0.55, 1.95, wb.z1 + 0.18);
     return { light: [-0.25, 1.4, 2.4] };
   },
@@ -714,11 +724,9 @@ const BUILDERS = {
       for (let i = 0; i < 7; i++) {
         const y = PLINTH_H + i * 0.4, c = i % 2 ? PAL.timber : PAL.timberL;
         m.cylAxis([wb.x0 - 0.22, y + 0.2, wb.z1], [wb.x1 + 0.22, y + 0.2, wb.z1], 0.2, 6, c, { end: '#b08454' });
-        m.cylAxis([wb.x0 - 0.22, y + 0.2, wb.z0], [wb.x1 + 0.22, y + 0.2, wb.z0], 0.2, 6, c, { end: '#b08454' });
         m.cylAxis([wb.x1, y + 0.4, wb.z0 - 0.22], [wb.x1, y + 0.4, wb.z1 + 0.22], 0.2, 6, c === PAL.timber ? PAL.timberL : PAL.timber, { end: '#b08454' });
-        m.cylAxis([wb.x0, y + 0.4, wb.z0 - 0.22], [wb.x0, y + 0.4, wb.z1 + 0.22], 0.2, 6, c === PAL.timber ? PAL.timberL : PAL.timber, { end: '#b08454' });
       }
-      m.box(wb.x0 + 0.05, PLINTH_H, wb.z0 + 0.05, wb.x1 - 0.05, y1, wb.z1 - 0.05, PAL.timberD, { noTop: true });
+      m.box(wb.x0 + 0.05, PLINTH_H, wb.z0 + 0.05, wb.x1 - 0.05, y1, wb.z1 - 0.05, PAL.timber, { noTop: true });   // 背面兩面(-x、-z)不疊橫木,素面木牆
     });
     const Fz = faceMap({ ...wb, z1: wb.z1 + 0.18, x1: wb.x1 + 0.18 }, '+z'), Fx = faceMap({ ...wb, z1: wb.z1 + 0.18, x1: wb.x1 + 0.18 }, '+x');
     door(m, Fz, -0.55, 0.9, 1.6);
