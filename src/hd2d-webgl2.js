@@ -2295,14 +2295,14 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   let cwSnapOn = true;
   let cwQuality = 1.0;
   let cwLite = false;
-  let cwExposure = 0.80;
-  let cwSat = 1.06;
-  let cwVignette = 0.36;
-  let cwAoGain = 1.0;
-  let cwMistGain = 1.0;
-  let cwBloomGain = 1.0;
-  let cwBumpScale = 0.055;
-  let cwGrain = 0.015;
+  let cwExposure = 1.00;
+  let cwSat = 1.22;
+  let cwVignette = 0.38;
+  let cwAoGain = 1.6;
+  let cwMistGain = 0.85;
+  let cwBloomGain = 1.7;
+  let cwBumpScale = 0.145;
+  let cwGrain = 0.022;
   let cwBiome = 'village';
   let cwRainOn = false;
   let cwReducedMotion = false;
@@ -4341,8 +4341,10 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
 
   try { init(); } catch (err) { console.error('[hd2d-webgl2]', err); return null; }
 
-  function setCinderwatch(on, { fromSettings = false } = {}) {
-    if (fromSettings && URL_CW_PINNED) return cwOn && cwReady;
+  function setCinderwatch(on, { fromSettings = false, userIntent = false } = {}) {
+    // 2026-11-23:網址帶 ?cw=0／?cw=1 時，設定頁的開關以前會被這行靜默忽略(切了沒反應，看起來就像「開跟關差不多」)。
+    // 現在的規則:網址只決定「開場預設」；玩家親手按了設定頁的開關(userIntent)就以玩家為準。
+    if (fromSettings && !userIntent && URL_CW_PINNED) return cwOn && cwReady;
     cwOn = !!on;
     return cwOn && cwReady;
   }
@@ -4402,6 +4404,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
       ditherOfs: [cwDitherOfs[0], cwDitherOfs[1]],
       biome: cwBiome,
       rainOn: cwRainOn,
+      pinned: URL_CW_PINNED,
       avgRenderMs: +cwAvgRenderMs.toFixed(2),
     };
   }

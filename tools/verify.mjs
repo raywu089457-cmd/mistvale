@@ -106,6 +106,14 @@ for (const [file, label] of [['fix-c', 'FIX-C 面板 toast／資源條／切換�
   say(r.code === 0, `Z2B 建築詳情／建設／交易／倉庫／製作／委託／確認框／賣完導引 ${(r.text.match(/^ok /gm) || []).length} 項 ok${r.code ? ' — ' + (fl[0] || r.text.trim().split(/\r?\n/).pop() || '').trim().slice(0, 140) : ''} (${r.sec}s)`);
 }
 
+// 2k) Cinderwatch 渲染開關(2026-11-23):網址 ?cw=0／?cw=1 只決定開場預設，玩家在設定頁親手切換一定要生效
+//     (?cw=1 下切「關」以前被靜默忽略 → 「有跟沒有看起來差不多」的假象)，而且開與關的畫面要真的不同。自己開臨時伺服器
+{
+  const r = await run('node', ['tools/checks/cw-toggle.mjs'], 'cw-toggle.txt', { TARGET: '' });
+  const fl = r.text.split(/\r?\n/).filter(l => /^ - /.test(l));
+  say(r.code === 0, `Cinderwatch 開關 ${(r.text.match(/^ok /gm) || []).length} 項 ok${r.code ? ' — ' + (fl[0] || r.text.trim().split(/\r?\n/).pop() || '').trim().slice(0, 140) : ''} (${r.sec}s)`);
+}
+
 // 3) 按鈕巡檢(桌機＋手機同時)
 if (!QUICK) {
   let up = false; try { up = (await fetch(TARGET.replace(/\?.*/, ''), { signal: AbortSignal.timeout(5000) })).ok; } catch { }
