@@ -3,17 +3,39 @@ import {createGame} from './src/pixel-game.js';
 import {BUILDINGS,ART_LAYOUT_HISTORY} from './src/pixel-data.js';
 import {getRoads,onPaved,roadGraph,doorStand,doorFoot,PALISADE,villagePonds,inPond,buildingSolid,statueSolid} from './src/landscape-layout.js';
 import {walkable,inVillage,WORLD,regionContains} from './src/overworld.js';
-import {VILLAGE_BOUNDS,STREET_X,STREET_Z,GRID,FENCE,EXITS,EXIT_GAP,TILE,GAP,BUILDING_SLOTS,blockCenter,blockAt} from './src/village-grid.js';
+import {VILLAGE_BOUNDS,STREET_X,STREET_Z,GRID,FENCE,EXITS,EXIT_GAP,TILE,GAP,BUILDING_SLOTS,blockCenter,blockAt,ROAD,BLOCKS,plotRect,rectOnMainRoad,onMainRoad,PLOT_SOLID} from './src/village-grid.js';
+import {villageProps,createPropIndex} from './src/world-props.js';
 
 const game=createGame(),roads=getRoads(game.state.layout,game.state.buildings);
 const projected=id=>{const p=game.state.layout[id];return{x:(p.x-p.z)*9,y:(p.x+p.z)*4.5};};
-const plaza=(c=>({x:(c.x-c.z)*9,y:(c.x+c.z)*4.5}))(blockCenter(0,0)),hall=projected('hall');
-assert.ok(Math.abs(hall.x-plaza.x)<10,'hall stays near the plaza axis');
-assert.ok(hall.y<plaza.y-50,'hall stands behind the central plaza');
-for(const id of ['forge','academy']){const p=projected(id);assert.ok(p.x>plaza.x&&p.y<plaza.y,`${id} occupies the upper-right quarter`);}
-for(const id of ['trading','restaurant'])assert.ok(projected(id).x<plaza.x,`${id} remains on the market side`);
-const tavern=projected('tavern');assert.ok(tavern.x<plaza.x&&tavern.y>plaza.y,'tavern occupies the lower-left quarter');
-for(const id of ['house','bounty']){const p=projected(id);assert.ok(p.x>plaza.x&&p.y>plaza.y,`${id} occupies the lower-right quarter`);}
+// 2026-11-28 十字大街版面:南北、東西兩條大街從四個出村口穿過村中心,把村莊分成四個象限;每個象限 2×2 塊建地。
+// 城鎮大廳在路口西北角、門正對東西大街;交易所西南、廣場東南;鐵匠/學院在北邊;酒館/餐廳/旅館在南邊;小屋、委託所在東邊。
+{const X=ROAD.x,Z=ROAD.z;
+ assert.ok(EXITS.every(e=>Math.abs((e.side==='north'||e.side==='south'?e.x:e.z)-(e.side==='north'||e.side==='south'?X:Z))<1e-6),'both main streets line up with the gates');
+ const quad=id=>{const p=game.state.layout[id];return[Math.sign(p.x-X),Math.sign(p.z-Z)];};
+ assert.deepEqual(quad('hall'),[-1,-1],'hall stands at the north-west corner of the crossing');
+ assert.ok(Math.abs(game.state.layout.hall.x-X)<6&&Math.abs(game.state.layout.hall.z-Z)<5,'hall is right next to the crossing');
+ for(const id of ['forge','academy'])assert.equal(quad(id)[1],-1,`${id} is in the northern workshop rows`);
+ for(const id of ['trading','restaurant'])assert.equal(quad(id)[0],-1,`${id} remains on the market (west) side`);
+ for(const id of ['tavern','restaurant','inn'])assert.equal(quad(id)[1],1,`${id} is in the southern rows`);
+ for(const id of ['house','bounty'])assert.equal(quad(id)[0],1,`${id} is on the east side`);
+ const plaza=blockCenter(0,0);assert.deepEqual([Math.sign(plaza.x-X),Math.sign(plaza.z-Z)],[1,1],'the plaza (statue) is at the south-east corner of the crossing');
+ // 大街是保留地:預設版面沒有任何建築(連同建地邊框)壓到大街;每塊建地都不重疊。
+ for(const b of BUILDINGS)assert.ok(!rectOnMainRoad(buildingSolid(b,game.state.layout[b.id])),`${b.name} keeps off the cross road`);
+ for(const k of BLOCKS){const r=plotRect(k.i,k.j);assert.ok(!rectOnMainRoad(r),`plot ${k.i},${k.j} (rim included) keeps off the cross road`);
+  for(const q of BLOCKS)if(q!==k){const o=plotRect(q.i,q.j);assert.ok(r.maxX<=o.minX||o.maxX<=r.minX||r.maxZ<=o.minZ||o.maxZ<=r.minZ,`plots ${k.i},${k.j} and ${q.i},${q.j} do not overlap`);}}
+ // 大街與路緣:大街寬 2×ROAD.half,兩側建地離大街至少一格路肩
+ for(const b of BUILDINGS){const s=buildingSolid(b,game.state.layout[b.id]),dx=Math.min(Math.abs(s.minX-X),Math.abs(s.maxX-X)),dz=Math.min(Math.abs(s.minZ-Z),Math.abs(s.maxZ-Z));
+  assert.ok(dx>=ROAD.half+.9&&dz>=ROAD.half+.9,`${b.name} leaves a curb between its walls and the cross road (${dx.toFixed(2)}, ${dz.toFixed(2)})`);}
+ // 每棟建築的門都朝向道路:門口往前(+z)1 格以內就是大街或小巷
+ const roadAt=(x,z)=>roads.some(r=>(r.role==='main'||r.role==='lane')&&(()=>{const dx=r.b.x-r.a.x,dz=r.b.z-r.a.z,t=Math.max(0,Math.min(1,((x-r.a.x)*dx+(z-r.a.z)*dz)/(dx*dx+dz*dz||1)));return Math.abs(x-r.a.x-t*dx)<=r.width+1e-6&&Math.abs(z-r.a.z-t*dz)<=r.width+1e-6;})());
+ for(const b of BUILDINGS.filter(b=>b.id!=='dungeon')){const d=doorStand(b,game.state.layout[b.id]);let ok=false;for(let t=0;t<=1.001&&!ok;t+=.1)ok=roadAt(d.x,d.z+t);assert.ok(ok,`${b.name}'s door faces a road (${d.x.toFixed(2)},${d.z.toFixed(2)})`);}
+ // 道路保留地:放置與搬家都拒絕大街,並說明原因
+ {const g=createGame();const r1=g.moveBuilding('inn',X,Z+6);assert.equal(r1.ok,false,'a building cannot move onto the cross road');assert.match(r1.message,/大街/,'the refusal names the cross road');
+  const r2=g.moveBuilding('inn',X-6,Z);assert.equal(r2.ok,false,'the east-west street is reserved too');assert.match(r2.message,/大街/);
+  assert.deepEqual(g.state.layout.inn,game.state.layout.inn,'a refused move leaves the building where it was');
+  assert.equal(blockAt(X,Z+6),null,'no plot on the cross road');assert.equal(onMainRoad(X+.3,Z-7),true);assert.equal(onMainRoad(X+ROAD.half+.6,Z-7),false);}
+}
 for(const previous of ART_LAYOUT_HISTORY){
  const snapshot=game.serialize();snapshot.layout=structuredClone(previous);
  const migrated=createGame(snapshot);
@@ -21,7 +43,7 @@ for(const previous of ART_LAYOUT_HISTORY){
  assert.deepEqual(createGame(migrated.serialize()).state.layout,game.state.layout,'migration stays stable after saving');
 }
 // 自訂位置:在新預設佈局上把委託所挪到村內別處,讀檔後原樣保留;落在村外的位置會被拉回村界內,地下城入口固定不動。
-{const snapshot=game.serialize();snapshot.layout.bounty={x:GRID.cx+.7,z:GRID.cz+.6};
+{const snapshot=game.serialize(),mk=blockCenter(-2,0);snapshot.layout.bounty={x:mk.x+.7,z:mk.z+.6};
  assert.deepEqual(createGame(snapshot).state.layout,snapshot.layout,'custom village placement remains intact');
  snapshot.layout.bounty={x:2,z:20};snapshot.layout.dungeon={x:-9,z:2};const pulled=createGame(snapshot).state.layout;
  assert.ok(pulled.bounty.x<=VILLAGE_BOUNDS.maxX&&pulled.bounty.z<=VILLAGE_BOUNDS.maxZ,'a placement outside the village is pulled back inside');
@@ -30,32 +52,26 @@ for(let i=0;i<BUILDINGS.length;i++){
  const a=BUILDINGS[i];
  assert.ok(walkable(a.x,a.z),`${a.name} default placement is on land`);
  if(a.id!=='dungeon')assert.ok(a.x-a.w/2>=VILLAGE_BOUNDS.minX&&a.x+a.w/2<=VILLAGE_BOUNDS.maxX&&a.z-a.d/2>=VILLAGE_BOUNDS.minZ&&a.z+a.d/2<=VILLAGE_BOUNDS.maxZ,`${a.name} remains inside village placement bounds`);
- // 棋盤格:每棟建築四邊都有石板街(左右兩條南北向、前後兩條東西向),而且建築不壓到街。
- if(a.id!=='dungeon'){const W=STREET_X.filter(x=>x<a.x-a.w/2),E=STREET_X.filter(x=>x>a.x+a.w/2),N=STREET_Z.filter(z=>z<a.z-a.d/2),S=STREET_Z.filter(z=>z>a.z+a.d/2);
-  for(const [side,list] of [['west',W],['east',E],['north',N],['south',S]])assert.ok(list.length,`${a.name} has a street on its ${side} side`);
-  const ring=[[Math.max(...W),a.z],[Math.min(...E),a.z],[a.x,Math.max(...N)],[a.x,Math.min(...S)]];
-  for(const [x,z] of ring)assert.ok(roads.some(r=>r.kind==='stone'&&Math.hypot(...(()=>{const dx=r.b.x-r.a.x,dz=r.b.z-r.a.z,t=Math.max(0,Math.min(1,((x-r.a.x)*dx+(z-r.a.z)*dz)/(dx*dx+dz*dz||1)));return[x-r.a.x-t*dx,z-r.a.z-t*dz];})())<.2),`${a.name} is enclosed by stone streets (${x},${z})`);
-  assert.ok(Math.max(...W)+GRID.street<a.x-a.w/2&&Math.min(...E)-GRID.street>a.x+a.w/2&&Math.max(...N)+GRID.street<a.z-a.d/2&&Math.min(...S)-GRID.street>a.z+a.d/2,`${a.name} does not sit on a street`);}
+ // 每棟建築四邊都是可走的石板地(大街、小巷或沿柵欄的人行道),不壓到別棟建築。
+ if(a.id!=='dungeon'){const s=buildingSolid(a,a),others=BUILDINGS.filter(b=>b!==a).map(b=>buildingSolid(b,b));
+  for(const [x,z] of [[s.minX-.6,a.z],[s.maxX+.6,a.z],[a.x,s.minZ-.6],[a.x,s.maxZ+.6]]){assert.ok(onPaved(x,z,roads),`${a.name} has paved ground on every side (${x.toFixed(2)},${z.toFixed(2)})`);
+   assert.ok(!others.some(o=>x>o.minX&&x<o.maxX&&z>o.minZ&&z<o.maxZ),`${a.name}'s surroundings are not inside another building`);}}
  for(let j=i+1;j<BUILDINGS.length;j++){
   const b=BUILDINGS[j];
   assert.ok(Math.abs(a.x-b.x)>=(a.w+b.w)/2+1.05||Math.abs(a.z-b.z)>=(a.d+b.d)/2+1.05,`${a.name} and ${b.name} retain an entrance corridor`);
  }
 }
-// 緊湊棋盤:每棟建築在街區正中,對齊成 4 欄 × 4 列;相鄰建築、最外圍建築到村界都至少隔 5 排地磚(GAP),而且沒有多留(收攏)。
+// 十字大街版面:每棟建築在自己建地正中,對齊成 4 欄 × 4 列;同一象限的相鄰建築之間是巷子(≥ 1.4 格),
+// 隔著大街的兩棟之間 ≥ 大街寬 + 兩側路肩;最外圈建築到村界留柵欄 + 人行道(≥ 1.6),村界大小跟棋盤版一樣(舊存檔座標換算不變)。
 {const hs=BUILDINGS.filter(b=>b.id!=='dungeon');
- assert.equal(GAP,5*TILE,'five tile rows');
- for(const b of hs){const slot=BUILDING_SLOTS[b.id],c=blockCenter(slot.i,slot.j);assert.ok(Math.abs(b.x-c.x)<1e-9&&Math.abs(b.z-c.z)<1e-9,`${b.name} is centered on its checkerboard block`);}
- assert.equal(new Set(hs.map(b=>b.x.toFixed(3))).size,GRID.cols.length,'buildings align to the grid columns');assert.equal(new Set(hs.map(b=>b.z.toFixed(3))).size,GRID.rows.length,'buildings align to the grid rows');
- const gap=(a,b)=>Math.max(Math.abs(a.x-b.x)-(a.w+b.w)/2,Math.abs(a.z-b.z)-(a.d+b.d)/2);let tightest=1e9;
- for(const a of hs)for(const b of hs)if(a.id<b.id){const g=gap(a,b);assert.ok(g>=GAP-1e-9,`${a.name} and ${b.name} are ${(g/TILE).toFixed(2)} tile rows apart (need 5)`);
-  const sa=BUILDING_SLOTS[a.id],sb=BUILDING_SLOTS[b.id];if(Math.abs(sa.i-sb.i)+Math.abs(sa.j-sb.j)===1){tightest=Math.min(tightest,g);assert.ok(g<GAP+1.2,`neighbours ${a.name} / ${b.name} are gathered close (${(g/TILE).toFixed(1)} tile rows)`);}}
- // 最外圈的建築(最西欄、最東欄、最北列、最南列)離村界 5 排地磚(最大的地基剛好,小一點的最多多 0.8)。
- let outer=0;for(const a of hs){const s=BUILDING_SLOTS[a.id];
-  const sides=[[GRID.cols[0],a.x-a.w/2-VILLAGE_BOUNDS.minX,s.i],[GRID.cols.at(-1),VILLAGE_BOUNDS.maxX-(a.x+a.w/2),s.i],[GRID.rows[0],a.z-a.d/2-VILLAGE_BOUNDS.minZ,s.j],[GRID.rows.at(-1),VILLAGE_BOUNDS.maxZ-(a.z+a.d/2),s.j]];
-  for(const [edge,d,at] of sides)if(edge===at){outer++;assert.ok(d>=GAP-1e-9&&d<GAP+.8,`${a.name} keeps 5 tile rows from the village edge (${(d/TILE).toFixed(1)})`);}}
- assert.ok(outer>=12,`all outermost buildings were measured against the village edge (${outer})`);
- // 排版基準是最大的地基(城鎮大廳),所以最緊的那一對相鄰建築幾乎剛好 5 排地磚(差不到 0.2 排)。
- assert.ok(tightest>=GAP&&tightest-GAP<.1,`the tightest neighbouring pair is about 5 tile rows apart (${(tightest/TILE).toFixed(2)})`);
+ for(const b of hs){const slot=BUILDING_SLOTS[b.id],c=blockCenter(slot.i,slot.j);assert.ok(Math.abs(b.x-c.x)<1e-9&&Math.abs(b.z-c.z)<1e-9,`${b.name} is centered on its plot`);}
+ assert.equal(new Set(hs.map(b=>b.x.toFixed(3))).size,GRID.cols.length,'buildings align to the plot columns');assert.equal(new Set(hs.map(b=>b.z.toFixed(3))).size,GRID.rows.length,'buildings align to the plot rows');
+ const solid=b=>buildingSolid(b,b),gapOf=(a,b)=>{const p=solid(a),q=solid(b);return Math.max(q.minX-p.maxX,p.minX-q.maxX,q.minZ-p.maxZ,p.minZ-q.maxZ);};
+ for(const a of hs)for(const b of hs)if(a.id<b.id){const sa=BUILDING_SLOTS[a.id],sb=BUILDING_SLOTS[b.id];if(Math.abs(sa.i-sb.i)+Math.abs(sa.j-sb.j)!==1)continue;
+  const across=(sa.i<0)!==(sb.i<0)||(sa.j<0)!==(sb.j<0),g=gapOf(a,b);
+  assert.ok(across?g>=2*ROAD.half+1.8:g>=1.4,`${a.name} / ${b.name} are ${g.toFixed(2)} apart (${across?'across the cross road':'across a lane'})`);}
+ for(const a of hs){const s=solid(a),d=Math.min(s.minX-VILLAGE_BOUNDS.minX,VILLAGE_BOUNDS.maxX-s.maxX,s.minZ-VILLAGE_BOUNDS.minZ,VILLAGE_BOUNDS.maxZ-s.maxZ);assert.ok(d>=1.6,`${a.name} leaves the fence walkway open (${d.toFixed(2)})`);}
+ assert.ok(VILLAGE_BOUNDS.minX===-25&&VILLAGE_BOUNDS.minZ===-11.5&&Math.abs(VILLAGE_BOUNDS.maxX-5.1)<1e-9&&Math.abs(VILLAGE_BOUNDS.maxZ-15.4)<1e-9,'village bounds unchanged by the cross-road layout');
  const area=(VILLAGE_BOUNDS.maxX-VILLAGE_BOUNDS.minX)*(VILLAGE_BOUNDS.maxZ-VILLAGE_BOUNDS.minZ);assert.ok(area<900,`the village is compact (${area.toFixed(0)} square units)`);}
 // 村界木柵欄:沿村界一圈,四個方向的正中央各留一個出村口(缺口寬 2×EXIT_GAP);柵欄在村界上、不壓到建築、出村口的路穿得過去。
 {const inRect=(r,x,z)=>x>r.minX&&x<r.maxX&&z>r.minZ&&z<r.maxZ;
@@ -135,8 +151,8 @@ for(let i=0;i<1800;i++){
 }
 assert.ok(travel>500);assert.equal(pavedTravel,travel,`inside the village, hunters stay on paved ground (${pavedTravel}/${travel}) ${JSON.stringify(offPaved.slice(0,5))}`);
 assert.ok(segs>30&&diagonal>0&&straight>0,`hunters use both straight and diagonal 8-direction segments (${segs} segments, ${diagonal} diagonal, ${straight} straight)`);
-// 村內尋路的可走格就是鋪面扣掉建築地基(邊外加 0.32),鋪面上沒有看不見的障礙(街燈、花圃、門口小物都已拿掉)。
-{const nav=game.villageNav(),{W,H,isOpenCell,cellCenter}=nav,ringed=(x,z)=>footprints.some(f=>x>f.minX&&x<f.maxX&&z>f.minZ&&z<f.maxZ)||PALISADE.some(r=>x>r.minX&&x<r.maxX&&z>r.minZ&&z<r.maxZ)||inPond(ponds,x,z,.35);
+// 村內尋路的可走格就是鋪面扣掉建築地基(邊外加 0.32)與村裡的地圖物件(路燈、市集的井/木桶/木箱,外框 + 角色半徑 + 0.25),沒有看不見的障礙。
+{const nav=game.villageNav(),{W,H,isOpenCell,cellCenter}=nav,props=createPropIndex(villageProps(game.state.layout,game.state.buildings)),ringed=(x,z)=>!!props.hit(x,z,.25)||footprints.some(f=>x>f.minX&&x<f.maxX&&z>f.minZ&&z<f.maxZ)||PALISADE.some(r=>x>r.minX&&x<r.maxX&&z>r.minZ&&z<r.maxZ)||inPond(ponds,x,z,.35);
  let open=0,mismatch=0;
  for(let j=0;j<H;j++)for(let i=0;i<W;i++){const {x,z}=cellCenter(i,j);if(!inVillage(x,z))continue;
   let paved=true;for(let a=-.25;a<=.251&&paved;a+=.125)for(let b=-.25;b<=.251&&paved;b+=.125)if(!onPaved(x+a,z+b,roads))paved=false;
@@ -150,4 +166,4 @@ const moved=createGame();{const mk=blockCenter(-2,0);assert.equal(moved.moveBuil
  assert.equal(g.scaleBuilding('inn',1.2).ok,true);assert.equal(g.state.layout.inn.s,1.2);assert.equal(createGame(g.serialize()).state.layout.inn.s,1.2,'size survives save');
  assert.equal(g.scaleBuilding('inn',.1).ok,true);assert.equal(g.state.layout.inn.s,.6);}
 const saved=createGame(game.serialize());assert.equal(saved.state.gold,game.state.gold);assert.deepEqual(saved.state.layout,game.state.layout);
-console.log(`PASS: compact checkerboard (5 tile rows between buildings and to the edge), fence with 4 gate gaps (middle of each side), pond block used by the dungeon, roads end at gates, no road outside the fence, the whole village floor paved, all facility entrances connected, monster leash, moved-building paths; ${(pavedTravel/travel*100).toFixed(1)}% of in-village hunter samples on paved ground, ${segs} village route segments (${diagonal} diagonal / ${straight} straight) all in the 8 directions.`);
+console.log(`PASS: cross-road layout (N-S + E-W main streets through the 4 gates, plots off the road, doors facing roads, road placement refused), fence with 4 gate gaps (middle of each side), pond block used by the dungeon, roads end at gates, no road outside the fence, the whole village floor paved, all facility entrances connected, monster leash, moved-building paths; ${(pavedTravel/travel*100).toFixed(1)}% of in-village hunter samples on paved ground, ${segs} village route segments (${diagonal} diagonal / ${straight} straight) all in the 8 directions.`);

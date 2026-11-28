@@ -1,12 +1,15 @@
 import {getRoads,onPaved,doorStand,PALISADE,villagePonds,inPond,buildingSolid,statueSolid} from './landscape-layout.js';
 import {createVillageNav} from './village-nav.js';
 import {WORLD,REGIONS,RING_ORDER,walkable,inVillage,regionAt,regionContains,regionEdge,regionCenter,randomRegionPoint,wildAt,nearestLoop,loopPath,loopPointAt,VILLAGE_LOOP} from './overworld.js';
-import {VILLAGE_BOUNDS,EXITS,blockAt,BUILDING_NUDGE,BUILDING_SLOTS,blockCenter} from './village-grid.js';
+import {VILLAGE_BOUNDS,EXITS,blockAt,BUILDING_NUDGE,BUILDING_SLOTS,blockCenter,BLOCK_PLAN,rectOnMainRoad,onMainRoad,legacyBlockIndex} from './village-grid.js';
+import {wildProps,signProps,villageProps,createPropIndex,UNIT_R} from './world-props.js';
 import {sfx} from './sfx.js';
 import { SKILLS, BUILDINGS, CLASSES, RARITIES, PROMOTE, TRAITS, AFFINITY, MATERIALS, PRODUCTS, RECIPES, GEAR_SLOTS, EQUIP_SLOTS, GEAR_TIERS, GEAR_TIER_MAX, gearAt, DIFFICULTIES, CAMP, HUNT_ZONE, PILOT_ATTACK, PILOT_ORB, MERCHANT, TRADE_RESERVE, AI_ATTACK_LOCK, KITE, PROVOKE, MONSTER_RANGED, LEGACY_LAYOUT_V14, LEGACY_LAYOUT_V15, LEGACY_LAYOUT_V16, ART_LAYOUT_HISTORY, REGION_DENSITY, DEFAULT_REGION_DENSITY, MONSTER_POP, MONSTER_SPEED_MULT, MONSTER_ATTACK_RATE, EQUIPMENT, CLASS_STARTER, GEAR_DROP, gearItemView, gearGradeOf, dungeonGearGrade, recipeItemId, recipesForSlot, canWield, migrateGearId, craftWeaponFor, LEGACY_CRAFT_WEAPON, CRAFT_WEAPON_ITEMS, CLASS_WEAPON_TYPES, WEAPON_TYPES, academySkillMult, REALTIME } from './pixel-data.js';
 import { SPECS, SPEC_BY_ID, STATUS_DEFS, SPEC_SWITCH_LV, SCHOOL_COLORS, defaultSpecOf, specsOf, specOf, unlockedSkills, heroSkills, skillSlotMult as skillSlotMultBase, skillSlotCd, heroWeaponType } from './pixel-skills.js';
 
-const mapById = list => Object.assign(Object.create(null), Object.fromEntries(list.map(item => [item.id, item])));
+// 村莊版面版本:3 = 2026-10-19 緊湊棋盤,4 = 2026-11-28 十字大街(讀檔時 ≤3 的存檔照舊街區編號搬到新建地,見 migrateLayoutV3)
+export const LAYOUT_REVISION = 4;
+const mapById = list =>Object.assign(Object.create(null), Object.fromEntries(list.map(item => [item.id, item])));
 const CLASS = mapById(CLASSES), BUILDING = mapById(BUILDINGS), RARITY = mapById(RARITIES), RECIPE = mapById(RECIPES);
 // 六格裝備的空白狀態(weapon + 六件防具)。h.equipment 是由 h.gear 推回來的布林值:true = 這格穿著鐵匠鋪升級件(有數值)。
 const emptyEquipment = () => Object.fromEntries(EQUIP_SLOTS.map(slot => [slot, false]));
@@ -362,6 +365,13 @@ export function createGame(saved = null, opts = {}) {
   // 2026-11-24 學院等級加成(C3):所有技能傷害倍率都經過這一個入口(地圖、地下城、競技場、預估共用);流浪英雄不算。
   const skillSlotMult = (h, sk) => skillSlotMultBase(h, sk) * ((state.wanderers || []).includes(h) ? 1 : academySkillMult(state.buildings?.academy));
   let rects = [], roads = [], ponds = [], nav = { nodes: [], edges: [], thru: null }, vnav = null;
+  // 地圖物件的碰撞(src/world-props.js 是唯一來源):野外物件與地區立牌固定不變(建一次),村裡的物件跟著建築位置重建(rebuildNavigation)。
+  const wildIndex = createPropIndex([...wildProps(), ...signProps()]);
+  let townIndex = createPropIndex([]);
+  const propHit = (x, z, pad = 0) => wildIndex.hit(x, z, pad) || townIndex.hit(x, z, pad);
+  const propAlong = (a, b) => wildIndex.hitAlong(a, b) || townIndex.hitAlong(a, b);
+  // 隨機目標點(魔物生點、閒晃點、獵人搜尋點)要離物件外框至少 0.35:不然會選在樹幹旁邊、繞著樹一直走不到。
+  const openSpot = (x, z) => !propHit(x, z, 0.35);
   const id = prefix => `${prefix}${++state.nextId}`;
   const random = () => { state.seed = (Math.imul(state.seed, 1664525) + 1013904223) >>> 0; return state.seed / 4294967296; };
   const log = (text, tone = 'info') => { state.log.unshift({ id: id('log'), text, tone }); state.log.length = Math.min(32, state.log.length); };
@@ -498,7 +508,9 @@ export function createGame(saved = null, opts = {}) {
     if (!p) return false;
     const dx = p.x - enemy.x, dz = p.z - enemy.z, len = Math.hypot(dx, dz);
     const l = lastStepOf.get(enemy);
-    if (l && len < 0.12) {
+    // 防抖(這一步跟上一步方向相反就不走)不用在貼著地圖物件的時候:繞物件時切線方向本來就會轉,
+    // 被擋下來又不更新上一步,魔物會一直貼在樹/岩石旁不動(2026-11-28 加碰撞外框後量到的卡住)。繞行的左右由 propSlide 記住,不會抖。
+    if (l && len < 0.12 && !propHit(enemy.x, enemy.z, 0.08)) {
       const ll = Math.hypot(l.x, l.z);
       if (ll > 1e-6 && (dx * l.x + dz * l.z) / (len * ll) < -0.5) return false;
     }
@@ -514,12 +526,40 @@ export function createGame(saved = null, opts = {}) {
     if (!(d > 1e-6)) return null;
     const k = Math.min(maxStep, d) / d;
     const fx = dx * k, fz = dz * k;
-    if (fx || fz) { const p = { x: from.x + fx, z: from.z + fz }; if (ok(p)) return p; }
+    if (fx || fz) {
+      const p = { x: from.x + fx, z: from.z + fz };
+      // 2026-11-28 地圖物件:整步會撞到(或穿過)物件外框 → 沿外框的切線繞過去(propSlide),不是卡住或只沿世界軸抖
+      const hb = propAlong(from, p);
+      if (!hb && ok(p)) return p;
+      if (hb) { const q = propSlide(from, hb, fx, fz, Math.hypot(fx, fz), ok); if (q) return q; }
+    }
     if (fx) { const p = { x: from.x + fx, z: from.z + 0 }; if (ok(p)) return p; }
     if (fz) { const p = { x: from.x + 0, z: from.z + fz }; if (ok(p)) return p; }
     return null;
   }
-  const blocked = p => !walkable(p.x,p.z)||!walkable(p.x-.2,p.z)||!walkable(p.x+.2,p.z)||!walkable(p.x,p.z-.2)||!walkable(p.x,p.z+.2)||rects.some(r => p.x > r.minX && p.x < r.maxX && p.z > r.minZ && p.z < r.maxZ)||(ponds.length>0&&inVillage(p.x,p.z)&&inPond(ponds,p.x,p.z,.2));
+  // ── 繞過地圖物件:沿外框切線走一步。先走「比較順著想走的方向」那一側;繞的時候記住那一側(2 秒內同一個物件不換邊),
+  //   不會在物件正前方左右抖。兩側都不行(夾在物件與牆/海岸之間)就把想走的方向轉 ±45°、±90°、±135° 找一個能走、不撞物件的方向。
+  //   slideMem 是暫態(WeakMap,不進存檔)。回傳新位置或 null。
+  const slideMem = new WeakMap();
+  function propSlide(u, hb, fx, fz, step, ok) {
+    const len = Math.hypot(fx, fz); if (!(len > 1e-9) || !(step > 1e-9)) return null;
+    const ux = fx / len, uz = fz / len, mem = slideMem.get(u);
+    // 記住的那一側只在「還算順」時沿用(切線跟想走的方向夾角 < 約 105°):正面撞上時不左右換邊;
+    // 目標換了、記住的那一側變成往回走,就改走順的那一側(不然會「往回滑一步、直走一步」原地磨蹭)。
+    const dot = wildIndex.sideDot(hb, u, ux, uz);
+    const side = mem && mem.hb === hb && state.time - mem.t < 2 && mem.side * dot > -0.25 ? mem.side : (dot >= -1e-9 ? 1 : -1);
+    for (const sd of [side, -side]) {
+      const q = wildIndex.slide(hb, u, ux, uz, step, sd);
+      if (ok(q) && !propAlong(u, q)) { slideMem.set(u, { hb, side: sd, t: state.time }); return q; }
+    }
+    for (const a of [45, -45, 90, -90, 135, -135]) {
+      const r = a * side * Math.PI / 180, c = Math.cos(r), sn = Math.sin(r), q = { x: u.x + (ux * c - uz * sn) * step, z: u.z + (ux * sn + uz * c) * step };
+      if (ok(q) && !propAlong(u, q)) { slideMem.set(u, { hb, side, t: state.time }); return q; }
+    }
+    return null;
+  }
+  // 2026-11-28:地圖物件(樹幹、岩石、遺跡、村裡的井與路燈…)也擋人(propHit:外框 + 角色半徑 UNIT_R)。
+  const blocked = p => !walkable(p.x,p.z)||!walkable(p.x-.2,p.z)||!walkable(p.x+.2,p.z)||!walkable(p.x,p.z-.2)||!walkable(p.x,p.z+.2)||rects.some(r => p.x > r.minX && p.x < r.maxX && p.z > r.minZ && p.z < r.maxZ)||(ponds.length>0&&inVillage(p.x,p.z)&&inPond(ponds,p.x,p.z,.2))||!!propHit(p.x,p.z);
 
   // 線段是否穿過長方形(slab 測試)。
   // 2026-11-16 離線模擬加速:原本每呼叫都配置 [['x',...],['z',...]] 陣列再解構迭代,這裡把兩個軸
@@ -567,7 +607,9 @@ export function createGame(saved = null, opts = {}) {
     const hit = (list, x, z) => list.some(r => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ);
     // 格子裡 5×5 個取樣點都要在鋪面內(只看四個角會漏掉夾在兩段石板之間、寬約半格的草縫),格子之間的直線才不會踩到草地。
     const pavedCell = (x, z) => { for (let a = -0.25; a <= 0.251; a += 0.125) for (let b = -0.25; b <= 0.251; b += 0.125) if (!onPaved(x + a, z + b, roads)) return false; return true; };
-    vnav = createVillageNav((x, z) => inVillage(x, z) && pavedCell(x, z) && !hit(rects, x, z) && !inPond(ponds, x, z, 0.35));
+    townIndex = createPropIndex(villageProps(state.layout, state.buildings));   // 村裡的路燈/井/木桶/木箱(市集街區有建築搬進來就收起來)
+    // 村內可走格也避開村裡的物件:格子中心離外框 ≥ 角色半徑 + 0.25(半格),格子之間的直線就不會擦到物件。
+    vnav = createVillageNav((x, z) => inVillage(x, z) && pavedCell(x, z) && !hit(rects, x, z) && !inPond(ponds, x, z, 0.35) && !townIndex.hit(x, z, 0.25));
     const nodes = GATES.map(g => ({ ...g.out })), extra = [];
     for (const x of [VILLAGE_RECT.minX - 0.9, VILLAGE_RECT.maxX + 0.9]) for (const z of [VILLAGE_RECT.minZ - 0.9, VILLAGE_RECT.maxZ + 0.9]) extra.push({ x, z });
     for (const r of rects) if (!inVillage((r.minX + r.maxX) / 2, (r.minZ + r.maxZ) / 2)) for (const x of [r.minX - 0.06, r.maxX + 0.06]) for (const z of [r.minZ - 0.06, r.maxZ + 0.06]) extra.push({ x, z });
@@ -582,6 +624,27 @@ export function createGame(saved = null, opts = {}) {
       if (leg) { const poly = [GATES[0].out, GATES[0].gate, ...leg, GATES[1].out]; thru = { poly, length: vnav.pathLength(poly[0], poly.slice(1)) }; }
     }
     nav = { nodes, edges, thru };
+  }
+
+  // 每一幀最後:還疊在地圖物件外框裡的單位(讀舊存檔、生點、傳送、被推開時剛好擦到)沿法線推出去。
+  // 推出去的點不能走(海岸、建築、別區)就繞著外框換 12 個方向找;都不行就留在原地(下一幀再試)。不擲骰。
+  function unstickFromProps() {
+    for (const list of [state.hunters, state.wanderers || [], state.enemies]) for (const u of list) {
+      if (!(u.hp > 0) || u.task === 'dungeon' || u.task === 'arena') continue;
+      if (!propHit(u.x, u.z)) continue;
+      const q = outOfProp(u, q => (list !== state.enemies || !u.regionId || regionContains(u.regionId, q.x, q.z)));
+      if (q) { u.x = q.x; u.z = q.z; }
+    }
+  }
+  // p 疊在物件外框裡 → 外框外最近、能走、村內外不變的點(找不到回 null)。extra:呼叫端額外條件。
+  function outOfProp(p, extra = null) {
+    const hb = propHit(p.x, p.z); if (!hb) return { x: p.x, z: p.z };
+    const fine = q => !blocked(q) && (inVillage(p.x, p.z) === inVillage(q.x, q.z)) && (!extra || extra(q));
+    const q = wildIndex.pushOut(hb, p.x, p.z);
+    if (fine(q)) return q;
+    const cx = (hb.ax + hb.bx) / 2, cz = (hb.az + hb.bz) / 2, R = hb.r + UNIT_R + Math.hypot(hb.bx - hb.ax, hb.bz - hb.az) / 2 + 0.05;
+    for (let k = 0; k < 12; k++) { const a = k * Math.PI / 6, c = { x: cx + Math.cos(a) * R, z: cz + Math.sin(a) * R }; if (fine(c)) return c; }
+    return null;
   }
 
   function safePoint(point) {
@@ -615,6 +678,8 @@ export function createGame(saved = null, opts = {}) {
   // 村內兩點:鋪面上 8 方向自由走(A*);村外兩點:能直線就直線;一內一外(或繞村/穿村):
   // 在「村外節點 + 兩個出村口 + 起終點」的小圖上跑 Dijkstra,村內那一段用 A*,穿村那條邊用預先算好的兩口路徑。
   function pathBetween(from, to) {
+    // 起點疊在物件外框裡(剛生出來、讀檔、被推進去):從外框外最近的點起算,不然整條路線會是空的(角色就卡住)。
+    if (propHit(from.x, from.z)) { const q = outOfProp(from); if (q) from = q; }
     if (blocked(from) || blocked(to)) return [];
     const fromIn = inVillage(from.x, from.z), toIn = inVillage(to.x, to.z);
     if (fromIn && toIn) return vnav.path(from, to) || [];
@@ -1010,7 +1075,7 @@ export function createGame(saved = null, opts = {}) {
     }
     u.status = '搜尋中';
     if (!u.route.length && (!u.searchTo || distance(u, u.searchTo) < 1.2 || state.time > (u.searchUntil ?? 0))) {
-      u.searchTo = randomRegionPoint(rid, random);
+      u.searchTo = randomRegionPoint(rid, random, undefined, openSpot);
       u.searchUntil = state.time + 30 + random() * 20;
       if (!route(u, [u.searchTo])) { u.searchTo = null; u.routeRetryAt = state.time + 4; }
     }
@@ -1441,12 +1506,18 @@ export function createGame(saved = null, opts = {}) {
     if (state.time < (h.lockUntil ?? 0)) return;   // 出手後的短僵直:站著收招,不移動(不影響攻擊節奏)
     let available = moveSpeed(h) * dt * (h.status === '返村中' ? 1.2 : 1);
     // 沿路線點走直線(可斜走;路線本身是尋路檢查過的直線段)。
+    // 2026-11-28:村外的直線路線不看地圖物件(尋路圖只有建築與村界),走到物件前就沿外框繞過去(propSlide),這一幀的步長用完就停。
     while (available > 1e-8 && h.route.length) {
       const target = h.route[0], remaining = distance(h, target);
+      const s = Math.min(available, remaining), end = remaining <= available ? target : { x: h.x + (target.x - h.x) / remaining * s, z: h.z + (target.z - h.z) / remaining * s };
+      const hb = remaining > 1e-9 ? propAlong(h, end) : null;
+      if (hb) { const q = propSlide(h, hb, target.x - h.x, target.z - h.z, s, walkOk); if (q) { h.x = q.x; h.z = q.z; } available = 0; break; }
       if (remaining <= available) { h.x = target.x; h.z = target.z; h.route.shift(); available -= remaining; }
-      else { h.x += (target.x - h.x) / remaining * available; h.z += (target.z - h.z) / remaining * available; available = 0; }
+      else { h.x = end.x; h.z = end.z; available = 0; }
     }
   }
+  // 繞物件時的落腳點:在陸地上、不在建築/柵欄裡、不撞物件(村外繞樹不會繞進村、村裡繞路燈不會繞進牆)
+  const walkOk = q => walkable(q.x, q.z) && !rects.some(r => q.x > r.minX && q.x < r.maxX && q.z > r.minZ && q.z < r.maxZ) && !propHit(q.x, q.z);
 
   // ── 遠程風箏(KITE,pixel-data.js 有門檻說明):魔物近身就往遠離牠們的方向拉開距離,拉開後再出手。 ──
   // 只給 AI 控制的遠程職業(射程 ≥ 3)用;近戰職業直接返回 false(不寫任何欄位),手動操控在呼叫前就跳過了。
@@ -2227,7 +2298,7 @@ export function createGame(saved = null, opts = {}) {
       // 整個地形都分得到魔物。找到夠空的點就提早收工。
       let best = null, bestD = -1;
       for (let i = 0; i < 6; i++) {
-        const c = randomRegionPoint(region.id, random);
+        const c = randomRegionPoint(region.id, random, undefined, openSpot);
         let d = 1e9;
         for (const e of alive) d = Math.min(d, Math.hypot(e.x - c.x, e.z - c.z));
         if (d > bestD) { bestD = d; best = c; }
@@ -2853,7 +2924,9 @@ export function createGame(saved = null, opts = {}) {
       const sx = h.x, sz = h.z;
       const sp = (CLASS[h.classId]?.speed || 2.2) * 1.15 * (h.mount ? MOUNT_SPEED_MULT : 1), nx = pilot.dx / len * sp * dt, nz = pilot.dz / len * sp * dt;
       const ok = (x, z) => walkable(x, z) && !blocked({ x, z });
-      if (ok(h.x + nx, h.z + nz)) { h.x += nx; h.z += nz; }
+      const hb = propAlong(h, { x: h.x + nx, z: h.z + nz }), slid = hb ? propSlide(h, hb, nx, nz, Math.hypot(nx, nz), q => ok(q.x, q.z)) : null;
+      if (hb) { if (slid) { h.x = slid.x; h.z = slid.z; } }   // 2026-11-28:撞到地圖物件 → 沿外框繞過去
+      else if (ok(h.x + nx, h.z + nz)) { h.x += nx; h.z += nz; }
       else if (ok(h.x + nx, h.z)) h.x += nx;   // 撞牆:沿著牆滑(只走 x 或只走 z)
       else if (ok(h.x, h.z + nz)) h.z += nz;
       // 只把「實際走的方向」記成面向(撞牆完全走不動就不轉向)
@@ -3149,11 +3222,13 @@ export function createGame(saved = null, opts = {}) {
       if(!target || !regionContains(enemy.regionId||state.region,target.x,target.z)){enemy.engaged=false;
         // 閒晃:沒有獵人時在自己的狩獵區裡慢慢走到隨機一點、停一下再換點(不會只站在原地)。
         const rid=enemy.regionId;
-        if(rid&&(enemy.wanderX==null||state.time>enemy.wanderUntil)){const w=randomRegionPoint(rid,random,WANDER_PAD);enemy.wanderX=w.x;enemy.wanderZ=w.z;enemy.wanderUntil=state.time+5+random()*6;}
+        if(rid&&(enemy.wanderX==null||state.time>enemy.wanderUntil)){const w=randomRegionPoint(rid,random,WANDER_PAD,openSpot);enemy.wanderX=w.x;enemy.wanderZ=w.z;enemy.wanderUntil=state.time+5+random()*6;}
         const home={x:enemy.wanderX??enemy.homeX??enemy.x,z:enemy.wanderZ??enemy.homeZ??enemy.z},dd=distance(enemy,home);
         if(dd>.3 && spdMult > 0){const step=Math.min(ENEMIES[enemy.type].speed*MONSTER_SPEED_MULT*spdMult*dt*.45,dd);
           const moved=moveEnemy(enemy,home.x,home.z,step,q=>!blocked(q)&&lineClear(enemy,q)&&(!rid||regionContains(rid,q.x,q.z)));
-          if(!moved)enemy.wanderUntil=state.time+1.5;}   // 走不動:停 1.5 秒再換目標(以前是下一格立刻重抽,貼邊時會左右抖)
+          if(!moved)enemy.wanderUntil=propHit(enemy.x,enemy.z,.08)?Math.min(enemy.wanderUntil,state.time+1.5):state.time+1.5;}   // 走不動:停 1.5 秒再換目標(以前是下一格立刻重抽,貼邊時會左右抖)
+          // 2026-11-28:貼著地圖物件走不動(夾在物件與區界/海岸之間)→ 最多等 1.5 秒就換閒晃點(不再每一格重設成「現在 + 1.5」而永遠不換)。
+          // 不貼物件時照舊(那種「一直重設」的原地停住是以前就有的行為,另見回報;改它會動到平衡,這次不碰)。
         continue;
       }
       const reach = enemy.type === 'boss' ? 2.8 : 1.7, d = distance(enemy, target);
@@ -3286,7 +3361,8 @@ export function createGame(saved = null, opts = {}) {
         w.status = '追擊中';
         // 直線追擊(可斜走);這一步要不撞、直線可達
         const delta = Math.min(w.speed * dt, Math.max(d - w.range * 0.8, Math.min(d - 0.5, w.speed * dt))), p = { x: w.x + (target.x - w.x) / d * delta, z: w.z + (target.z - w.z) / d * delta, regionId: target.regionId || w.regionId };
-        if (!blocked(p) && lineClear(w, p)) Object.assign(w, p);
+        if (!blocked(p) && lineClear(w, p) && !propAlong(w, p)) Object.assign(w, p);
+        else { const hb = propAlong(w, p), q = hb && propSlide(w, hb, p.x - w.x, p.z - w.z, delta, c => !blocked(c) && lineClear(w, c)); if (q) Object.assign(w, { x: q.x, z: q.z, regionId: p.regionId }); }   // 2026-11-28:繞過地圖物件
       }
     }
     if (state.expedition.active) {
@@ -3301,6 +3377,7 @@ export function createGame(saved = null, opts = {}) {
     // 2026-11-24(B10):委託進度每 QUEST_REFRESH 秒刷新一次 → 擊倒領主、升級、推進地下城…不必再做別的動作或重新載入,追蹤列與「可領取」就會更新
     //   (10/30 起每幀刷新那一行被註解吃掉、後來整段移除)。refreshQuest 只讀一個計數,不擲骰、不動遊戲數值
     questClock += dt; if (questClock >= QUEST_REFRESH) { questClock = 0; refreshQuest(); }
+    unstickFromProps();
     for (const e of state.effects) e.age += dt;
     state.effects = state.effects.filter(e => e.age < (e.type === 'victory' ? 3 : 2.7) + (e.delay || 0));
   }
@@ -3308,7 +3385,7 @@ export function createGame(saved = null, opts = {}) {
   function fresh() {
     recentDowns.length = 0;
     for (const key of Object.keys(state)) delete state[key];
-    Object.assign(state, { version: 4, layoutRevision: 3, worldRevision: 5, region: 'meadow', visitedRegions:['village','meadow'], gold: 1500, wood: 160, ore: 120, herb: 60, cloth: 60, flour: 80, leather: 50, gems: 20, time: 0, paused: false, speed: 1, difficulty: 0, kills: 0, totalKills: 0, bossKills: 0, codex: {}, recruited: 0, wandererDue: 0, wandererNextAt: null, hunters: [], enemies: [], buildings: Object.fromEntries(BUILDINGS.map(b => [b.id, UNBUILT.has(b.id) ? 0 : 1])), layout: Object.fromEntries(BUILDINGS.map(b => [b.id, { x: b.x, z: b.z }])), stocks: { food: 30, drink: 30, bed: 30, bandage: 30 }, craftTargets: Object.fromEntries(PRODUCT_KEYS.map(k => [k, 0])), gearStock: emptyGearStock(), gearStorage: [], gearSeq: 1, tradeRequests: { wood: 30, ore: 40, herb: 30, cloth: 30, flour: 40, leather: 30 }, tradeStanding: Object.fromEntries(MATERIAL_KEYS.map(k => [k, false])), autoJunk: 'sell', counts: { crafted: 0, foodCrafted: 0, traded: 0, gearCrafted: 0, weaponsCrafted: 0, gearSold: 0, gearUpgrades: 0, gearIncome: 0, services: 0, basicServices: 0, serviceIncome: 0, dungeonWins: 0, rebirths: 0, deaths: 0, trained: 0, hunterGold: 0, hunterPay: 0, wanderGold: 0, wanderPay: 0 }, effects: [], log: [], quest: { index: 0, claimed: false }, questRevision: QUEST_REVISION, questFinalPaid: false, expedition: { active: false, bossHp: 0, bossMaxHp: 1150, cooldown: 0, elapsed: 0 }, dungeon: { active: false, floor: 1, bestFloor: 0, wave: 0, enemyHp: 0, enemyMaxHp: 0, time: 0, hunterIds: [], reward: {}, cooldown: 0, phase: '待命', attackTimer: 1, foes: [], events: [], auto: false, startFloor: 0, rest: 0 }, healCooldown: 0, capacity: Math.max(8, CLASSES.length + 2), spawnTimer: 0, seed: 918273, nextId: 0, rally: null, dispatchTeams: defaultDispatchTeams(), regionDensity: normalizeRegionDensity(null), settings: { ...DEFAULT_SETTINGS } });
+    Object.assign(state, { version: 4, layoutRevision: LAYOUT_REVISION, worldRevision: 5, region: 'meadow', visitedRegions:['village','meadow'], gold: 1500, wood: 160, ore: 120, herb: 60, cloth: 60, flour: 80, leather: 50, gems: 20, time: 0, paused: false, speed: 1, difficulty: 0, kills: 0, totalKills: 0, bossKills: 0, codex: {}, recruited: 0, wandererDue: 0, wandererNextAt: null, hunters: [], enemies: [], buildings: Object.fromEntries(BUILDINGS.map(b => [b.id, UNBUILT.has(b.id) ? 0 : 1])), layout: Object.fromEntries(BUILDINGS.map(b => [b.id, { x: b.x, z: b.z }])), stocks: { food: 30, drink: 30, bed: 30, bandage: 30 }, craftTargets: Object.fromEntries(PRODUCT_KEYS.map(k => [k, 0])), gearStock: emptyGearStock(), gearStorage: [], gearSeq: 1, tradeRequests: { wood: 30, ore: 40, herb: 30, cloth: 30, flour: 40, leather: 30 }, tradeStanding: Object.fromEntries(MATERIAL_KEYS.map(k => [k, false])), autoJunk: 'sell', counts: { crafted: 0, foodCrafted: 0, traded: 0, gearCrafted: 0, weaponsCrafted: 0, gearSold: 0, gearUpgrades: 0, gearIncome: 0, services: 0, basicServices: 0, serviceIncome: 0, dungeonWins: 0, rebirths: 0, deaths: 0, trained: 0, hunterGold: 0, hunterPay: 0, wanderGold: 0, wanderPay: 0 }, effects: [], log: [], quest: { index: 0, claimed: false }, questRevision: QUEST_REVISION, questFinalPaid: false, expedition: { active: false, bossHp: 0, bossMaxHp: 1150, cooldown: 0, elapsed: 0 }, dungeon: { active: false, floor: 1, bestFloor: 0, wave: 0, enemyHp: 0, enemyMaxHp: 0, time: 0, hunterIds: [], reward: {}, cooldown: 0, phase: '待命', attackTimer: 1, foes: [], events: [], auto: false, startFloor: 0, rest: 0 }, healCooldown: 0, capacity: Math.max(8, CLASSES.length + 2), spawnTimer: 0, seed: 918273, nextId: 0, rally: null, dispatchTeams: defaultDispatchTeams(), regionDensity: normalizeRegionDensity(null), settings: { ...DEFAULT_SETTINGS } });
     rebuildNavigation();
     state.arena = { active: false, wins: 0, losses: 0, enemyHp: 0, enemyMaxHp: 0, time: 0, hunterIds: [], cooldown: 0, phase: '待命', attackTimer: 1, opponent: '暮林訓練隊', reward: 0 };
     // 2026-10-28:開局每個職業各一隻(職業數變動時自動跟著長)
@@ -3325,10 +3402,57 @@ export function createGame(saved = null, opts = {}) {
     log(`${['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'][state.hunters.length] ?? state.hunters.length}位獵人抵達暮影村。準備餐點、收購戰利品，讓小鎮繁盛起來。`, 'success'); refreshQuest();   // Z2D:人數從資料讀(開局每個職業一位),不寫死「五位」
   }
 
+  // ── 村莊版面存檔遷移(2026-11-28,layoutRevision 3 → 4)──────────────────────────────────────────
+  // 舊棋盤座標 → 舊街區編號 (i,j)(legacyBlockIndex,四捨五入到最近的舊街區)→ 新版面同編號的建地中心。
+  //   - 照 BUILDINGS 的順序搬;同一個舊街區先到先得,廣場(0,0)、地下城那一格不能放;
+  //   - 沒搬成的(街區重複、落在廣場/地下城、存檔沒有座標)→ 自己的預設建地,被佔了就照 BLOCK_PLAN 順序找第一個空建地;
+  //   - 建築大小 s 照搬;地下城入口固定在預設位置。純函式、不擲骰。
+  const PLOT_KEYS = Object.keys(BLOCK_PLAN), PLAZA_KEY = '0,0', DUNGEON_KEY = (() => { const s = BUILDING_SLOTS.park; return s ? `${s.i},${s.j}` : '1,1'; })();
+  function freePlot(used, prefer) {
+    if (prefer && !used.has(prefer) && prefer !== PLAZA_KEY && prefer !== DUNGEON_KEY) return prefer;
+    return PLOT_KEYS.find(k => !used.has(k) && k !== PLAZA_KEY && k !== DUNGEON_KEY) || null;
+  }
+  const plotPoint = key => { const [i, j] = key.split(',').map(Number); return blockCenter(i, j); };
+  function migrateLayoutV3(old) {
+    const out = {}, used = new Set(), withS = (p, q) => (Number.isFinite(p?.s) && p.s !== 1 ? { ...q, s: p.s } : q);
+    const movable = BUILDINGS.filter(b => b.id !== 'dungeon');
+    for (const b of movable) {
+      const p = old?.[b.id]; if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.z)) continue;
+      const { i, j } = legacyBlockIndex(p.x, p.z), key = `${i},${j}`;
+      if (used.has(key) || key === PLAZA_KEY || key === DUNGEON_KEY || !BLOCK_PLAN[key]) continue;
+      used.add(key); const c = blockCenter(i, j); out[b.id] = withS(p, { x: c.x, z: c.z });
+    }
+    for (const b of movable) if (!out[b.id]) {
+      const s = BUILDING_SLOTS[b.id], key = freePlot(used, s ? `${s.i},${s.j}` : null); if (!key) continue;
+      used.add(key); const c = plotPoint(key); out[b.id] = withS(old?.[b.id], { x: c.x, z: c.z });
+    }
+    out.dungeon = { x: BUILDING.dungeon.x, z: BUILDING.dungeon.z };
+    return out;
+  }
+  // 版面整理(每次讀檔):建築實心壓到十字大街(保留地)、或跟先排好的建築實心重疊 → 移到空的建地(先試自己的預設建地)。
+  // 正常存檔(建築都在建地正中)完全不動。
+  function settleLayout(layout) {
+    const placed = [], used = new Set();
+    for (const b of BUILDINGS) if (b.id !== 'dungeon') { const blk = blockAt(layout[b.id].x, layout[b.id].z); if (blk && Math.abs(blk.x - layout[b.id].x) < 1e-6 && Math.abs(blk.z - layout[b.id].z) < 1e-6) used.add(`${blk.i},${blk.j}`); }
+    const overlap = (a, c) => a.minX < c.maxX && a.maxX > c.minX && a.minZ < c.maxZ && a.maxZ > c.minZ;
+    const dungeonSolid = buildingSolid(BUILDING.dungeon, layout.dungeon);
+    for (const b of BUILDINGS) {
+      if (b.id === 'dungeon') continue;
+      let r = buildingSolid(b, layout[b.id]);
+      if (rectOnMainRoad(r) || overlap(r, dungeonSolid) || placed.some(q => overlap(q, r))) {
+        const s = BUILDING_SLOTS[b.id], key = freePlot(used, s ? `${s.i},${s.j}` : null);
+        if (key) { used.add(key); const c = plotPoint(key); layout[b.id] = { ...layout[b.id], x: c.x, z: c.z }; r = buildingSolid(b, layout[b.id]); }
+      }
+      placed.push(r);
+    }
+    return layout;
+  }
+
   function validPlacement(buildingId, x, z, layout = state.layout, checkActors = false) {
     const b = BUILDING[buildingId];
     if (!b || !Number.isFinite(x) || !Number.isFinite(z)) return '無效的建築位置。';
     if (buildingId === 'dungeon' && (x !== b.x || z !== b.z)) return '地下城入口的位置固定。';
+    if (buildingId !== 'dungeon' && rectOnMainRoad(buildingSolid(b, { x, z }))) return '十字大街是道路保留地，不能蓋建築。請選旁邊的建地。';
     if (buildingId !== 'dungeon' && (x - b.w / 2 < VILLAGE_BOUNDS.minX + 1 || x + b.w / 2 > VILLAGE_BOUNDS.maxX - 1.4 || z - b.d / 2 < VILLAGE_BOUNDS.minZ + 1 || z + b.d / 2 > VILLAGE_BOUNDS.maxZ - 1)) return '請把建築完整放在村莊邊界內。';
     for (const other of BUILDINGS) if (other.id !== buildingId && (state.buildings[other.id] > 0 || other.id === 'dungeon')) {
       const p = layout[other.id];
@@ -3377,8 +3501,12 @@ export function createGame(saved = null, opts = {}) {
     state.capacity = Math.max(8, CLASSES.length + 2) + (state.buildings.house - 1) * 2;
     const matchesLayout=old=>BUILDINGS.every(b=>{const p=source.layout?.[b.id],previous=old[b.id];return !p||(p.x===previous.x&&p.z===previous.z);});
     const migrateDefault=oldMap||(source.layoutRevision!==2&&matchesLayout(LEGACY_LAYOUT_V14))||matchesLayout(LEGACY_LAYOUT_V15)||matchesLayout(LEGACY_LAYOUT_V16)||ART_LAYOUT_HISTORY.some(matchesLayout);
-    const inputLayout=migrateDefault?Object.fromEntries(BUILDINGS.map(b=>[b.id,{x:b.x,z:b.z}])):source.layout;
+    // 2026-11-28 十字大街版面(layoutRevision 4,一次性遷移):舊棋盤(layoutRevision ≤ 3)的每棟建築照「舊街區編號 (i,j)」搬到新版面同編號的建地,
+    //   玩家搬過/互換過的排列、建築大小(s)都保留;等級與狀態本來就不在 layout 裡,完全不動。見 migrateLayoutV3。
+    let inputLayout=migrateDefault?Object.fromEntries(BUILDINGS.map(b=>[b.id,{x:b.x,z:b.z}])):source.layout;
+    if (!migrateDefault && !(source.layoutRevision >= LAYOUT_REVISION)) inputLayout = migrateLayoutV3(source.layout);
     const layout = Object.fromEntries(BUILDINGS.map(b => { const sc = number(inputLayout?.[b.id]?.s, 1, .6, 1.6); const pinned = b.id === 'dungeon'; /* 地下城入口固定在野外;其餘建築一律在村界內 */ return [b.id, { x: pinned ? b.x : number(inputLayout?.[b.id]?.x, b.x, VILLAGE_BOUNDS.minX, VILLAGE_BOUNDS.maxX), z: pinned ? b.z : number(inputLayout?.[b.id]?.z, b.z, VILLAGE_BOUNDS.minZ, VILLAGE_BOUNDS.maxZ), ...(sc !== 1 ? { s: sc } : {}) }]; }));
+    settleLayout(layout);   // 不論存檔版本:壓到十字大街或跟別棟疊在一起的建築放回空的建地(大街是保留地)
     state.layout = layout;
     rebuildNavigation();
     for (const key of PRODUCT_KEYS) state.stocks[key] = integer(source.stocks?.[key], 30, 0, 1e5);
@@ -3648,10 +3776,13 @@ export function createGame(saved = null, opts = {}) {
       const b = BUILDING[buildingId]; if (!b) return result(false, '找不到這棟建築。');
       if (buildingId === 'dungeon') return result(false, '地下城入口的位置固定。');
       if (!Number.isFinite(x) || !Number.isFinite(z)) return result(false, '請選擇有效的位置。');
-      // 棋盤格:建築一律落在最近的街區正中(四周都是石板街)。目標街區有別的建築就兩棟互換;中央廣場不能蓋。
+      // 建地:建築一律落在點到的那一塊建地正中。目標建地有別的建築就兩棟互換;廣場(雕像)與地下城入口那一格不能蓋。
+      // 2026-11-28 十字大街是道路保留地:點在大街上直接拒絕(不吸附到旁邊的建地,免得玩家以為蓋在路上了)。
+      if (onMainRoad(x, z)) return result(false, '這裡是十字大街（道路保留地），不能放建築。請點大街旁邊的建地。');
       const block = blockAt(x, z);
-      if (!block) return result(false, '請把建築放在村莊的街區裡。');
+      if (!block) return result(false, '請把建築放在村莊的建地裡。');
       if (block.use === 'plaza') return result(false, '中央廣場要保持開闊，不能蓋建築。');
+      if (block.use === 'park' && blockAt(state.layout.dungeon.x, state.layout.dungeon.z) === block) return result(false, '這一格是地下城入口，不能放其他建築。');
       if (state.hunters.some(h => h.destination === buildingId && h.serviceStarted)) return result(false, '獵人正在使用這棟設施，請服務結束後再移動。');
       const slot = { x: block.x + (BUILDING_NUDGE[buildingId]?.x || 0), z: block.z + (BUILDING_NUDGE[buildingId]?.z || 0) }, here = state.layout[buildingId];
       const other = BUILDINGS.find(o => o.id !== buildingId && o.id !== 'dungeon' && blockAt(state.layout[o.id].x, state.layout[o.id].z) === block);

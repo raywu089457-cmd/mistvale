@@ -159,14 +159,15 @@ export function regionContains(id,x,z){return wildAt(x,z)&&RING_ORDER[ringIndex(
 // 區內隨機一點(離村界至少 pad 格、在世界以內)。隨機數由呼叫者給(遊戲用自己的亂數,方便重現)。
 // pad 預設 3.4:生怪、獵人搜尋點不要貼著村界(玩家一走出門就撞到剛生出來的怪)。
 // 2026-11-26 拿掉環村道路:魔物閒晃用較小的 pad(pixel-game 的 WANDER_PAD),會自己晃到圍籬邊與出村口。
-export function randomRegionPoint(id,rnd=Math.random,pad=3.4){
+// ok(x,z)(選填):呼叫者另外的條件(2026-11-28:避開地圖物件的碰撞外框),不合格就重抽。
+export function randomRegionPoint(id,rnd=Math.random,pad=3.4,ok=null){
  const PAD=pad;
  const CLEAR=1.3; // 取樣點四周留一點實地,不要卡在只有一格寬的海岸邊角(走不出去)
  for(let i=0;i<400;i++){
   const x=WORLD.minX+1+rnd()*(WORLD.maxX-WORLD.minX-2),z=WORLD.minZ+1+rnd()*(WORLD.maxZ-WORLD.minZ-2);
   const nearVillage=x>VILLAGE_BOUNDS.minX-PAD&&x<VILLAGE_BOUNDS.maxX+PAD&&z>VILLAGE_BOUNDS.minZ-PAD&&z<VILLAGE_BOUNDS.maxZ+PAD;
   const clear=walkable(x-CLEAR,z)&&walkable(x+CLEAR,z)&&walkable(x,z-CLEAR)&&walkable(x,z+CLEAR);
-  if(!nearVillage&&clear&&regionContains(id,x,z))return {x,z};}
+  if(!nearVillage&&clear&&regionContains(id,x,z)&&(!ok||ok(x,z)))return {x,z};}
  return regionCenter(id);}
 export const BIOME_PALETTE={village:'#719b55',meadow:'#8caf5d',forest:'#356b3d',taiga:'#527c68',snow:'#d9e8df',mountain:'#a09e91',desert:'#e0bb73',birch:'#9fbd67',river:'#3395bd',ice:'#94cbd3',bridge:'#a77b50',ocean:'#3d7488'};
 

@@ -1,5 +1,5 @@
 import {getRoads,roadStyle,onRoad,PALISADE,villagePonds as pondsOf,doorFoot} from './landscape-layout.js';
-import {regionSignSpot} from './overworld.js';
+import {wildProps,signProps,villageProps} from './world-props.js';
 import { BUILDINGS, CLASSES, RARITIES, MONSTER_RANGED, SKILLS } from './pixel-data.js';
 import {dollActionTick,dollDirName,advanceNoSkip,hurtChain,trackAttackStamp,dollAttackVariant,dollVictoryAction,dollLifeAction,getSlot as dollSlot} from './paperdoll-hero.js';   // DV2 的出招對時/逐格播放 helper(動作時間點照舊);英雄美術本體已換成 HeroLoom
 import {createDollHero} from './heroloom-hero.js';   // 預設:HeroLoom 紙娃娃英雄(docs/HEROLOOM.md);?doll=0 回烘好的 sheet
@@ -8,7 +8,7 @@ import {LOOM_MONSTERS,monsterSheetUrl,loomMonsterMeta} from './heroloom-monsters
 import {rideDepth,mountMotion,dirIndex as dollDirIndex,computeMonsterParts,monsterFrameTick,drawParts as drawDollParts} from './paperdoll.js';   // 騎乘(§20)、單層怪物紙娃娃(§21)   // 紙娃娃英雄(旗標 ?doll=hero,docs/PAPERDOLL.md §12.1)
 import {WORLD,REGIONS,biomeAt,BIOME_PALETTE,inVillage,inWorld} from './overworld.js';
 import {conceptGroundAt} from './concept-ground.js';
-import {TILE,GRID,STREET_X,STREET_Z,VILLAGE_BOUNDS,blockAt,blockCenter,EXITS,EXIT_GAP} from './village-grid.js';
+import {TILE,GRID,STREET_X,STREET_Z,VILLAGE_BOUNDS,blockAt,blockCenter,EXITS,EXIT_GAP,ROAD,PLOT_RIM,PLOT_SOLID,plotRect,BLOCKS,onMainRoad} from './village-grid.js';
 import {trackImage,markPhase} from './asset-loading.js';
 import {pickHeroLine} from './hero-chatter.js';
 import {isRealNight} from './real-clock.js';   // 2026-11-26 拿掉遊戲內日夜:英雄的夜晚台詞看真實時間
@@ -1044,35 +1044,11 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     {const plaza=blockCenter(0,0);decorations.push({type:'monument',x:plaza.x,z:plaza.z,size:1});}
     // 每個狩獵區的木頭立牌(怪物數量等級);點擊由 hits 的 region:<id> 交給 UI 開切換畫面。
     // 2026-11-26 使用者:「怪物區域立牌移動到該區域圍欄旁邊」—— 位置 = overworld 的 regionSignSpot(圍籬外 1.8 格、這區貼著村莊那一段的中間、避開出村口)。
-    for(const r of REGIONS) if(r.id!=='village'){const q=regionSignSpot(r.id)||{x:r.x,z:r.z};decorations.push({type:'signpost',regionSign:true,regionId:r.id,x:q.x,z:q.z,size:1});}
-    // HD-2D 野外 2D 像素自然景觀(樹林、岩峰、雪杉、仙人掌、古遺跡與花草):站在真 3D 起伏地形上朝向鏡頭,避開村界(含圍欄外一圈魔物可遊蕩到門口的空地)、地區立牌與狩獵區中央戰場(2026-11-27 環村道路已拿掉)。
-    if(hd2d){
-      const pr=rnd(77123),placedProps=[];
-      const BIOME_PROPS={
-        meadow:[['flowers',1],['flowers',1],['bush',.95],['oak',.92]],
-        birch:[['birch',1],['birch',.92],['autumnOak',.95],['flowers',1],['flowerBush',1]],
-        forest:[['oak',1.05],['autumnOak',1],['oak',.9],['fallenLog',.95],['stump',.9],['mushroom',1],['ferns',1]],
-        taiga:[['pine',1.08],['pine',.94],['mossRock',1],['ferns',.95],['boulders',.95]],
-        desert:[['cactus',1.05],['cactus',.88],['ruins',.82],['outcrop',.75],['boulders',.9]],
-        snow:[['snowpine',1.06],['snowpine',.92],['snowDrift',.9],['iceRocks',.95]],
-        mountain:[['outcrop',.88],['boulders',1.05],['cliffLedge',.82],['cave',.78],['pine',.85]],
-      };
-      const VB=VILLAGE_BOUNDS,fields=REGIONS.filter(r=>r.id!=='village'),signSpots=fields.map(r=>regionSignSpot(r.id)).filter(Boolean);
-      for(let i=0;i<950&&placedProps.length<235;i++){
-        const x=WORLD.minX+2.5+pr()*(WORLD.width-5),z=WORLD.minZ+2.5+pr()*(WORLD.height-5);
-        if(!inWorld(x,z)||inVillage(x,z))continue;
-        if(x>VB.minX-5.4&&x<VB.maxX+5.4&&z>VB.minZ-5.4&&z<VB.maxZ+5.4)continue;
-        if(road(Math.round(x),Math.round(z)))continue;
-        if(fields.some(s=>Math.hypot(x-s.x,z-s.z)<6.2)||signSpots.some(s=>Math.hypot(x-s.x,z-s.z)<2.6))continue;
-        const b=biomeAt(x,z),table=BIOME_PROPS[b];if(!table)continue;
-        const pick=table[Math.floor(pr()*table.length)],type=pick[0],sz=pick[1]*(.9+pr()*.22);
-        const big=!['flowers','mushroom','ferns','bush','flowerBush','stump'].includes(type);
-        const minD=big?3.7:2.3;
-        if(placedProps.some(q=>Math.hypot(x-q.x,z-q.z)<(big||q.big?minD:2.1)))continue;
-        placedProps.push({x,z,big});
-        decorations.push({type,x,z,size:sz,variant:Math.floor(pr()*8),hd2dProp:true});
-      }
-    }
+    // 2026-11-28 地圖物件改由 world-props.js 統一產生(模擬用同一份當碰撞外框):地區立牌、野外自然景觀(樹林、岩峰、雪杉、仙人掌、
+    // 古遺跡與花草;固定種子,跟以前 HD-2D 擺的位置一模一樣)、村裡的路燈與市集空地的井/木桶/木箱。2D 與 HD-2D 都擺(2D 有圖集才畫)。
+    for(const q of signProps())decorations.push({...q});
+    for(const q of wildProps())decorations.push({...q});
+    for(const q of villageProps(state.layout||{},state.buildings||{}))decorations.push({...q});
     decorations.sort((a,b)=>a.x+a.z-b.x-b.z);
     globalThis.__mistvaleDecorations=[...decorations];  // 除錯用:讀街上/場景裡的裝飾(NPC)名單
     buildVillageLayer();
@@ -1114,6 +1090,34 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     vc.save();vc.translate(0,.8);vc.fillStyle='rgba(70,48,24,.55)';vc.fill(earth);vc.restore();fill(earth,conceptTex.earth);vc.fillStyle='rgba(60,35,15,.12)';vc.fill(earth);
     vc.save();vc.translate(0,1.2);vc.fillStyle='rgba(96,80,66,.85)';vc.fill(stone);vc.restore();   // 石板路緣暗邊
     isoFill(stone,conceptTex.stone);
+    // 2026-11-28 使用者:「村莊建築布局設計修改，原地面不變，設計明顯十字道路和道路建築底部邊界」—— 石板地面照舊,上面再畫:
+    //   ① 象限裡的小巷:淡一點的細石板;② 南北/東西兩條大街:大顆路石(石板材質放大 2 倍)+ 偏暖的路面色,一眼就看得出主要道路;
+    //   ③ 大街兩側的路緣石(亮色石條 + 路面那側一條暗影);④ 每塊建地一圈石砌地基邊框(建築底部邊界)。
+    {const R=ROAD,h=R.half,cw=.18;
+      const k2=9*TILE/16,o=iso(B.minX,B.minZ);
+      const lanes=new Path2D();for(const r of roads)if(r.role==='lane')seg(lanes,r,r.width);
+      vc.fillStyle='rgba(236,222,196,.16)';vc.fill(lanes);
+      const main=new Path2D();quad(main,R.x-h,B.minZ,R.x+h,B.maxZ);quad(main,B.minX,R.z-h,B.maxX,R.z+h);
+      {const pat=vc.createPattern(conceptTex.stone,'repeat');vc.save();vc.clip(main);
+        if(pat.setTransform){pat.setTransform(new DOMMatrix([2*k2,k2,-2*k2,k2,o.x,o.y]));vc.fillStyle=pat;vc.fillRect(VBOX.x0,VBOX.y0,VBOX.w,VBOX.h);}
+        vc.fillStyle='rgba(150,110,66,.26)';vc.fillRect(VBOX.x0,VBOX.y0,VBOX.w,VBOX.h);vc.restore();}
+      // 路緣:每個象限一個 L 形(南北段 + 東西段),從路口轉角一路到村界
+      const curb=new Path2D(),edge=new Path2D();
+      for(const sx of [-1,1])for(const sz of [-1,1]){const zEnd=sz<0?B.minZ:B.maxZ,xEnd=sx<0?B.minX:B.maxX,ex=R.x+sx*h,ez=R.z+sz*h;
+        quad(curb,Math.min(ex,ex+sx*cw),Math.min(ez,zEnd),Math.max(ex,ex+sx*cw),Math.max(ez,zEnd));
+        quad(curb,Math.min(ex,xEnd),Math.min(ez,ez+sz*cw),Math.max(ex,xEnd),Math.max(ez,ez+sz*cw));
+        quad(edge,Math.min(ex,ex-sx*.07),Math.min(ez,zEnd),Math.max(ex,ex-sx*.07),Math.max(ez,zEnd));
+        quad(edge,Math.min(ex,xEnd),Math.min(ez,ez-sz*.07),Math.max(ex,xEnd),Math.max(ez,ez-sz*.07));}
+      vc.fillStyle='rgba(58,44,32,.55)';vc.fill(edge);
+      vc.fillStyle='rgba(226,214,190,.92)';vc.fill(curb);
+      // 建地地基邊框:外框 plotRect、內框 = 實心地基(evenodd 挖空中間)
+      const rim=new Path2D(),rimIn=new Path2D();
+      for(const b of BLOCKS){const r=plotRect(b.i,b.j),i0=PLOT_RIM;quad(rim,r.minX,r.minZ,r.maxX,r.maxZ);quad(rim,r.minX+i0,r.minZ+i0,r.maxX-i0,r.maxZ-i0);
+        quad(rimIn,r.minX+i0,r.minZ+i0,r.maxX-i0,r.maxZ-i0);}
+      vc.save();vc.translate(0,.7);vc.fillStyle='rgba(52,40,30,.5)';vc.fill(rim,'evenodd');vc.restore();   // 邊框往下的陰影
+      vc.fillStyle='rgba(118,100,80,.92)';vc.fill(rim,'evenodd');
+      vc.lineWidth=.5;vc.strokeStyle='rgba(232,218,190,.55)';vc.stroke(rimIn);   // 地基內緣的亮線
+    }
     vc.restore();
     // 池塘岸:一圈濕土與石頭色描邊
     vc.save();for(const p of PONDS){const e=new Path2D();pondPath(e,p);vc.lineWidth=2.4;vc.strokeStyle='rgba(84,74,52,.95)';vc.stroke(e);vc.lineWidth=1;vc.strokeStyle='rgba(205,236,248,.6)';vc.stroke(e);}vc.restore();
@@ -1439,8 +1443,8 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
   // 建築不能壓到四周的街:用圖的實際像素算出「在這個街區裡最大能畫多大」。
   // 地面那一段(錨點以下)要落在街區內的菱形裡;整張圖左右不超過菱形的左右角。結果快取(圖、街區、尺寸)。
   const fitCache=new Map();
-  function blockHalf(x,z){const w=STREET_X.filter(v=>v<x).at(-1),e=STREET_X.find(v=>v>x),n=STREET_Z.filter(v=>v<z).at(-1),sv=STREET_Z.find(v=>v>z);
-    if(w==null||e==null||n==null||sv==null)return null;const m=GRID.street+.15;return{w:x-w-m,e:e-x-m,n:z-n-m,s:sv-z-m};}
+  // 2D 建築圖最多能畫多大:建地(實心地基)外加 0.2(跟十字大街改版前一樣,棋盤街寬 2.5 時是 中心 ±2.5 / ±2.1)。
+  function blockHalf(x,z){const b=blockAt(x,z);if(!b)return null;const ex=PLOT_SOLID.x+.2,ez=PLOT_SOLID.z+.2;return{w:x-(b.x-ex),e:b.x+ex-x,n:z-(b.z-ez),s:b.z+ez-z};}
   function fitScaleFor(key,img,sx,sy,sw,sh,W,H,pos){
     const half=blockHalf(pos.x,pos.z);if(!half)return {k:1.6,c:{x:0,z:0}};const k0=`${key}:${W}:${pos.x},${pos.z}`;if(fitCache.has(k0))return fitCache.get(k0);
     const cw=Math.min(160,sw),ch=Math.max(1,Math.round(sh*cw/sw)),c=makeCanvas(cw,ch),cx=c.getContext('2d',{willReadFrequently:true});cx.drawImage(img,sx,sy,sw,sh,0,0,cw,ch);
@@ -2971,7 +2975,9 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     if(placing&&hover){
       const blk=blockAt(hover.x,hover.z),snap=blk&&blk.use!=='plaza'?blk:hover;
       const s0=scale;const p=hd2d?hd2d.setEntity3D(snap.x,snap.z,0,2.5):screenPoint(snap.x,snap.z);
-      if(!p.behind){if(p.s)scale=p.s;try{const sp=atlasCell(placing)||buildingSprite(placing),w=conceptBuildingWidth(placing);ring(p,30,'#d8ebac');if(hd2d?.has3D)hd2d.setGhost(placing,snap.x,snap.z,building3DScale());else drawSprite(sp,p,w,w*sp.height/sp.width,9,.55);textLabel(PLACE_HINT_COARSE?'點擊放置 · 點取消鈕結束':'點擊放置 · ESC 取消',p.x,p.y+22,{color:'#e6edbf'});}finally{scale=s0;}}
+      // 指在十字大街上(道路保留地):不吸附、不畫建築藍圖,紅圈 + 提示(點下去 moveBuilding 也會拒絕並說明)
+      if(!p.behind&&placing!=='dungeon'&&onMainRoad(hover.x,hover.z)){if(p.s)scale=p.s;try{ring(p,30,'#ff8a7a');textLabel('十字大街是道路，不能蓋建築',p.x,p.y+22,{color:'#ffc2b8'});}finally{scale=s0;}}
+      else if(!p.behind){if(p.s)scale=p.s;try{const sp=atlasCell(placing)||buildingSprite(placing),w=conceptBuildingWidth(placing);ring(p,30,'#d8ebac');if(hd2d?.has3D)hd2d.setGhost(placing,snap.x,snap.z,building3DScale());else drawSprite(sp,p,w,w*sp.height/sp.width,9,.55);textLabel(PLACE_HINT_COARSE?'點擊放置 · 點取消鈕結束':'點擊放置 · ESC 取消',p.x,p.y+22,{color:'#e6edbf'});}finally{scale=s0;}}
       hd2d?.setOverlay2D();
     }
     // 地名:拉遠才顯示,畫在戰鬥空地外緣(北邊)而不是空地中央。

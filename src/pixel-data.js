@@ -1,4 +1,4 @@
-import {BUILDING_SLOTS,GRID,blockCenter} from './village-grid.js';
+import {BUILDING_SLOTS,blockCenter} from './village-grid.js';
 // 地下城入口固定在公園街區(1,1):蓋起來之後原本的池塘就讓給它。
 const DUNGEON_SPOT=blockCenter(1,1);
 // 2026-11-24 學院等級的真效果(C3):獵人技能傷害 ×(1 + 每級 5% × (學院等級 − 1));Lv.1 = ×1(跟以前一樣),Lv.5 = ×1.20。
@@ -354,7 +354,8 @@ export const MONSTER_RANGED={
  floraspirit:{range:5.5,every:2.3,speed:7,release:.25,shot:6,lob:2,size:11,spin:1}, // 白樺林 花妖精:花粉光球
 };
 export const MSHOT_IMPACT=7;
-export const CAMP={x:GRID.cx,z:GRID.cz+.5};   // 營地:村中央的廣場(空的石板地)
+// 營地:廣場(東南角那一格,雕像在正中)靠十字路口的那一角(空的石板地,不在大街上、不壓到雕像與路燈)。2026-11-28 十字大街版面
+export const CAMP={x:blockCenter(0,0).x-1.75,z:blockCenter(0,0).z-1.75};
 export const SAVE_KEY='mistvale-pixel-v2';
 export const LEGACY_LAYOUT_V15={hall:{x:-20,z:-10},trading:{x:-12,z:-7},restaurant:{x:-12,z:0},inn:{x:-20,z:11},tavern:{x:-3,z:11},clinic:{x:8,z:10},forge:{x:4,z:0},academy:{x:-4,z:-4},training:{x:-3,z:19},sanctuary:{x:7,z:-12},house:{x:-21,z:17},bounty:{x:4,z:18},enhancement:{x:-20,z:-16},dungeon:{x:19,z:-9.5}};
 export const LEGACY_LAYOUT_V16={hall:{x:-20,z:-10},trading:{x:-12,z:-7},restaurant:{x:-12,z:0},inn:{x:-20,z:11},tavern:{x:-16,z:13},clinic:{x:5,z:10},forge:{x:4,z:0},academy:{x:1,z:-7},training:{x:-3,z:19},sanctuary:{x:5,z:-18},house:{x:-23,z:16},bounty:{x:5,z:17},enhancement:{x:-25,z:-17},dungeon:{x:19,z:-9.5}};
