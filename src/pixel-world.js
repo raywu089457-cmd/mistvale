@@ -722,6 +722,16 @@ export function createWorld(canvas,{onSelect=()=>{},onPlace=()=>{},getState=()=>
   const staticSide=new Map();   // 錄製時每棟建築的點擊框、標籤與覆蓋層(只和鏡頭與狀態有關,每幀直接補回來,不必重畫)
   let shadowMode='normal',staticKey=null,bgKey=null,lastViewKey='',boxSink=null;
   let shadowsOn=true;   // 設定面板:動態影子(2026-11-26「夜晚變暗」隨日夜一起拿掉)
+  // 2026-11-28 使用者:「只要渲染畫面要有白天黑夜，其他維持原狀」——
+  //   把 T131 的夜色覆蓋層拿回來，但時間來源改成真實時鐘(phase 由 pixel-ui 每幀傳進來)，
+  //   不動任何遊戲規則/存檔/天數。正片疊底由合成器做，幾乎不花 GPU。
+  const NIGHT_MAX=0.85;   // 深夜最濃的覆蓋不透明度(跟原版 T131 一樣；CW 的 HDR 會再壓一點)
+  const NIGHT_COLOR='#3d4f8a';   // 夜色的正片疊底色(比原版 #5a6aa8 更深更藍，午夜才真的像晚上)
+  let phase=0.5, nightOn=true, nightShown=0, nightLast=0;
+  const nightLayer=(()=>{const el=document.createElement('div');el.id='night-tint';el.setAttribute('aria-hidden','true');el.style.cssText='position:fixed;inset:0;pointer-events:none;background:'+NIGHT_COLOR+';mix-blend-mode:multiply;opacity:0;z-index:2';document.body.appendChild(el);return el;})();
+  // phase 0 = 06:00(天亮)、0.5 = 18:00(入夜)、0.75 = 00:00(最深)、1 = 隔天 06:00
+  function setTime(p){phase=typeof p==='number'&&Number.isFinite(p)?((p%1)+1)%1:0.5;}
+  function setNight(v){nightOn=v!==false;}
   // 精靈層與影子層保留上一幀的內容:staticGen 是靜態快取的版本;spgGen/sgGen 記下各層和哪一版快取同步;
   // spgPrev/sgPrev 是上一幀會動的範圍(裝置像素);shadowSink 在畫會動物件的影子時收集範圍
   let staticGen=0,spgGen=-1,sgGen=-1,spgPrev=[],sgPrev=[],shadowSink=null;
@@ -2664,7 +2674,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
   globalThis.__mistvaleGL=()=>glr?{mode:'gl',...glr.stats()}:{mode:glKeep?'2d (gl lost)':'2d'};
   // 驗收用(gl_compare):固定世界時鐘(花粉、脈動等跟 elapsed 走的動態),兩種繪製器才能比同一幀
   globalThis.__mistvaleClock=v=>{if(Number.isFinite(v))elapsed=v;return elapsed;};
-  globalThis.__mistvalePerf=()=>({...perfStat,renderer:glr?'gl':'2d',texts:screenTexts.length+uiLabels.length,canvas:[canvas.width,canvas.height],dpr:renderDprMax,coarse:coarsePointer,scale:+scale.toFixed(2)});
+  globalThis.__mistvalePerf=()=>({...perfStat,renderer:glr?'gl':'2d',texts:screenTexts.length+uiLabels.length,canvas:[canvas.width,canvas.height],dpr:renderDprMax,coarse:coarsePointer,scale:+scale.toFixed(2),phase:+phase.toFixed(3),night:+nightLast.toFixed(3)});
   // T95:驗收用 —— 目前的震動位移(螢幕 px)與純量震幅(px)。沒在震就是 0。
   globalThis.__mistvaleShake=()=>({x:+shakeX.toFixed(3),y:+shakeY.toFixed(3),amp:+shakeAmpNow().toFixed(3)});
   // T106:驗收用 —— 停格狀態(次數、被跳過的重畫幀數、還剩幾毫秒)。
@@ -2987,6 +2997,12 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     placedLabels=[];for(const t of screenTexts)drawScreenText(t,k);
     drawMapLabels(k);screen.restore();
     if(glr)glr.present();
+    // 2026-11-28 白天黑夜(只有畫面):18:00 起入夜，午夜最深，06:00 回到全亮。
+    // 只在超過 0.008 的變化才寫 style，靜止時不會每幀重排。
+    const night=nightOn&&phase>.5?Math.sin((phase-.5)*Math.PI*2)*NIGHT_MAX:0;
+    nightLast=night;
+    if(Math.abs(night-nightShown)>.008){nightShown=night;nightLayer.style.opacity=night>0?night.toFixed(3):'0';}
+    globalThis.__mistvaleNight={strength:+nightLast.toFixed(3),phase:+phase.toFixed(3),on:!!nightOn};
   }
   let followFn=null,followOpts={};   // 跟隨:回傳 {x,z} 時每幀把鏡頭目標移到那裡(手動操控用)
   // 螢幕方向 → 世界方向(手動操控的搖桿用):HD-2D 模式自動依目前 3D 鏡頭方位角換算世界方向!
@@ -3059,7 +3075,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
       .filter(cls=>heroSheets[cls]&&heroSheets[cls].meta.kind!=='part');   // 零件表不是角色，不要叫進村
     return list.filter(cls=>spawnVillager(cls));
   }
-  resize();render();return{update,resize:responsiveResize,project,assetsReady,warmupAssets,textFont,textSize,focus:(id)=>{homeFraming=false;focus(id);},/* 驗收用:建築與地區立牌的可點範圍 */enemyFacing:()=>[...drawnFacing.entries()].filter(([k])=>k.startsWith('enemy:')).map(([k,v])=>({id:k.slice(6),f:v.f,act:v.act||null,t:v.t})),hitRects:()=>hits.filter(h=>BUILDINGS.some(h2=>h2.id===h.id)).map(h=>({id:h.id,x:h.x,y:h.y,w:h.w,h:h.h})),unitRects:()=>hits.filter(h=>String(h.id).startsWith('hunter:')).map(h=>({id:String(h.id).slice(7),x:h.x,y:h.y,w:h.w,h:h.h})),foeRects:()=>hits.filter(h=>String(h.id).startsWith('foe:')).map(h=>({id:String(h.id).slice(4),x:h.x,y:h.y,w:h.w,h:h.h})),buildingBoxes:()=>[...buildingBoxes.values()].map(b=>({...b})),signRects:()=>hits.filter(h=>String(h.id).startsWith('region:')).map(h=>({id:h.id,x:h.x,y:h.y,w:h.w,h:h.h})),buildingScale:id=>effectiveScale(id),/* T113：相機中心的世界座標（村莊環境音只在看得到村莊時響） */cameraXZ:()=>hd2d?hd2d.targetXZ():(()=>{const r=viewRect();const p=unproject(r.left+r.width/2,r.top+r.height/2);return{x:p.x,z:p.z};})(),lookAt:(x,z,v)=>{homeFraming=false;if(v)scale=Math.max(zoomFloor(),Math.min(ZOOM_MAX,v));if(hd2d)hd2d.setTarget(x,z,.85,true);target=iso(x,z);cam={...target};},zoomTo:(v)=>{homeFraming=false;scale=Math.max(zoomFloor(),Math.min(ZOOM_MAX,v));},getScale:()=>scale,panState:()=>({inertia:inertia?{vx:inertia.vx,vy:inertia.vy}:null,lastTapT}),setSelected,zoomBy,placeMode,setQuality,setFollow:(fn,opts)=>{followFn=typeof fn==='function'?fn:null;followOpts=(followFn&&opts&&typeof opts==='object')?opts:{};},dirFromScreen,followInfo:()=>followFn?(followOpts.centerBody?{centerBody:true,snap:!!followOpts.snap}:{centerBody:false,snap:!!followOpts.snap}):null,setShadows:(v)=>{shadowsOn=v!==false;compValid=false;},shake,hitStop:(ms)=>{if(!hitStopAllowed()||!(ms>0))return 0;hitStopUntil=performance.now()+ms;hitStopSeq++;hitStopPainted=-2;hitStopCount++;return ms;},unproject,
+  resize();render();return{update,resize:responsiveResize,project,assetsReady,warmupAssets,textFont,textSize,focus:(id)=>{homeFraming=false;focus(id);},/* 驗收用:建築與地區立牌的可點範圍 */enemyFacing:()=>[...drawnFacing.entries()].filter(([k])=>k.startsWith('enemy:')).map(([k,v])=>({id:k.slice(6),f:v.f,act:v.act||null,t:v.t})),hitRects:()=>hits.filter(h=>BUILDINGS.some(h2=>h2.id===h.id)).map(h=>({id:h.id,x:h.x,y:h.y,w:h.w,h:h.h})),unitRects:()=>hits.filter(h=>String(h.id).startsWith('hunter:')).map(h=>({id:String(h.id).slice(7),x:h.x,y:h.y,w:h.w,h:h.h})),foeRects:()=>hits.filter(h=>String(h.id).startsWith('foe:')).map(h=>({id:String(h.id).slice(4),x:h.x,y:h.y,w:h.w,h:h.h})),buildingBoxes:()=>[...buildingBoxes.values()].map(b=>({...b})),signRects:()=>hits.filter(h=>String(h.id).startsWith('region:')).map(h=>({id:h.id,x:h.x,y:h.y,w:h.w,h:h.h})),buildingScale:id=>effectiveScale(id),/* T113：相機中心的世界座標（村莊環境音只在看得到村莊時響） */cameraXZ:()=>hd2d?hd2d.targetXZ():(()=>{const r=viewRect();const p=unproject(r.left+r.width/2,r.top+r.height/2);return{x:p.x,z:p.z};})(),lookAt:(x,z,v)=>{homeFraming=false;if(v)scale=Math.max(zoomFloor(),Math.min(ZOOM_MAX,v));if(hd2d)hd2d.setTarget(x,z,.85,true);target=iso(x,z);cam={...target};},zoomTo:(v)=>{homeFraming=false;scale=Math.max(zoomFloor(),Math.min(ZOOM_MAX,v));},getScale:()=>scale,panState:()=>({inertia:inertia?{vx:inertia.vx,vy:inertia.vy}:null,lastTapT}),setSelected,zoomBy,placeMode,setQuality,setTime,setNight,setFollow:(fn,opts)=>{followFn=typeof fn==='function'?fn:null;followOpts=(followFn&&opts&&typeof opts==='object')?opts:{};},dirFromScreen,followInfo:()=>followFn?(followOpts.centerBody?{centerBody:true,snap:!!followOpts.snap}:{centerBody:false,snap:!!followOpts.snap}):null,setShadows:(v)=>{shadowsOn=v!==false;compValid=false;},shake,hitStop:(ms)=>{if(!hitStopAllowed()||!(ms>0))return 0;hitStopUntil=performance.now()+ms;hitStopSeq++;hitStopPainted=-2;hitStopCount++;return ms;},unproject,
     setPitchDeg:(deg,snap=true)=>{markInput();homeFraming=false;return hd2d?hd2d.setPitch(deg*Math.PI/180,snap):null;},   // 俯仰拉桿用
     setDof:v=>hd2d?hd2d.setDof(v):null,   // 景深拉桿用(0 關 ~ 1.25)
     getDof:()=>hd2d?hd2d.getDof():null,

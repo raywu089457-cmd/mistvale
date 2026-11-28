@@ -501,6 +501,12 @@ function paintBadges(s){
 // 真實的晚上(環境音蟲鳴用):每 5 秒才重算一次,不必每幀 new Date
 let realNightAt=-1e9,realNightVal=false;
 function realNightNow(){const t=Date.now();if(Math.abs(t-realNightAt)>5000){realNightAt=t;realNightVal=isRealNight(t);}return realNightVal;}
+// 2026-11-28 使用者:「只要渲染畫面要有白天黑夜，其他維持原狀」。
+// 世界畫面的夜色相位 0–1:0 = 06:00(全亮)、0.5 = 18:00(開始入夜)、0.75 = 00:00(最深)、1 = 隔天 06:00。
+// 只影響畫面(夜色覆蓋層)，不影響任何遊戲規則；15 秒更新一次就夠。
+let nightPhaseAt=0,nightPhaseVal=0.5;
+function nightPhaseNow(){const o=globalThis.__mistvaleNightPhase;if(typeof o==='number'&&Number.isFinite(o))return ((o%1)+1)%1;   // 驗收/截圖用:固定相位
+  const t=Date.now();if(Math.abs(t-nightPhaseAt)>15000){const d=new Date(t),h=d.getHours()+d.getMinutes()/60;nightPhaseVal=(((h-6+24)%24)/24);nightPhaseAt=t;}return nightPhaseVal;}
 // FIX-C:面板標題列的精簡資源條(橫向 HUD 被藏起來時才顯示),跟頂欄同一個資料來源與 topNum 格式
 // 2026-11-27:面板重畫(openModal)也會叫這支,只更新資源條會讓它比頂欄新一拍(fix-c:strip 4,345 vs hud 4,321)→ 頂欄四個數字一起寫
 function paintPanelRes(s){for(const k of ['gold','wood','ore','gems']){const el=$('#'+k),t=topNum(s[k]);if(el&&el.textContent!==t)el.textContent=t;}const pr=$('#modal-res');if(!pr)return;for(const el of pr.querySelectorAll('[data-res]')){const t=topNum(s[el.dataset.res]);if(el.textContent!==t)el.textContent=t;}}
@@ -1969,7 +1975,7 @@ function frame(now){requestAnimationFrame(frame);if(document.hidden){previous=no
     ambientSet(game.state.region||'village',realNightNow()?.7:.15,game.state.buildings,inVil);   // 2026-11-26:蟲鳴/鳥叫看真實時間(.7 = 晚上、.15 = 白天,見 sfx.ambientSet)
       ambientRain(!!globalThis.__mistvaleRain?.on);
     {const st=globalThis.__mistvaleStorm;if(st&&st.count!==lastStormCount){lastStormCount=st.count;if(st.count)sfx('thunder',{gain:.85});}}   // T137:打雷   // T136：下雨就加一層雨聲
-  }world.update(game.state.paused?0:dt,game.state);dungeonTick();z2cTick();runHudPaint();nextStepPaint();z2dMarkPaint();if(unitCardEl)unitCardPaint();selPaint();liveModalTick(now);liveHpSync(now);if(modal==='codex'&&now-codexFaceAt>400){codexFaceAt=now;paintPortraits();}if(now-last>400){paint();last=now;}if(now-lastSave>5000){save();lastSave=now;}}finally{const ms=performance.now()-t0;frameMs.avg=frameMs.avg?frameMs.avg*.9+ms*.1:ms;frameMs.max=Math.max(frameMs.max,ms);frameMs.n++;if(perfProbe)perfSample(now,ms);}}requestAnimationFrame(frame);}catch(err){console.error(err);$('#loading').innerHTML='<b>像素村莊載入失敗，請重新整理</b>';}
+  }world.setTime?.(nightPhaseNow());world.update(game.state.paused?0:dt,game.state);dungeonTick();z2cTick();runHudPaint();nextStepPaint();z2dMarkPaint();if(unitCardEl)unitCardPaint();selPaint();liveModalTick(now);liveHpSync(now);if(modal==='codex'&&now-codexFaceAt>400){codexFaceAt=now;paintPortraits();}if(now-last>400){paint();last=now;}if(now-lastSave>5000){save();lastSave=now;}}finally{const ms=performance.now()-t0;frameMs.avg=frameMs.avg?frameMs.avg*.9+ms*.1:ms;frameMs.max=Math.max(frameMs.max,ms);frameMs.n++;if(perfProbe)perfSample(now,ms);}}requestAnimationFrame(frame);}catch(err){console.error(err);$('#loading').innerHTML='<b>像素村莊載入失敗，請重新整理</b>';}
 
 // 讀取畫面:圖片全部載完(成功或失敗都算完成)、村莊地板與建築都用美術版畫好、圖示換成圖集之後才進村莊。
 // 有圖載入失敗就停在錯誤畫面,不進村、也不會退回程序繪製的陽春素材。

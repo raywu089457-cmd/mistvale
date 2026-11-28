@@ -114,6 +114,16 @@ for (const [file, label] of [['fix-c', 'FIX-C 面板 toast／資源條／切換�
   say(r.code === 0, `Cinderwatch 開關 ${(r.text.match(/^ok /gm) || []).length} 項 ok${r.code ? ' — ' + (fl[0] || r.text.trim().split(/\r?\n/).pop() || '').trim().slice(0, 140) : ''} (${r.sec}s)`);
 }
 
+// 2l) 白天黑夜(2026-11-28 使用者:「只要渲染畫面要有白天黑夜，其他維持原狀」):
+//     真實時鐘驅動的夜色覆蓋層(18:00 入夜、00:00 最深、06:00 全亮)，在 HUD 之下、不吃點擊；
+//     夜裡畫面真的變暗；不加回晝夜時鐘、不加「夜晚變暗」設定。自己開臨時伺服器
+{
+  const r = await run('node', ['tools/checks/daynight-render.mjs'], 'daynight-render.txt', { TARGET: '' });
+  const NL = String.fromCharCode(10);
+  const fl = r.text.split(NL).filter(l => /^ - /.test(l));
+  say(r.code === 0, `白天黑夜(只有畫面) ${(r.text.match(/^ok /gm) || []).length} 項 ok${r.code ? ' — ' + (fl[0] || r.text.trim().split(NL).pop() || '').trim().slice(0, 140) : ''} (${r.sec}s)`);
+}
+
 // 3) 按鈕巡檢(桌機＋手機同時)
 if (!QUICK) {
   let up = false; try { up = (await fetch(TARGET.replace(/\?.*/, ''), { signal: AbortSignal.timeout(5000) })).ok; } catch { }

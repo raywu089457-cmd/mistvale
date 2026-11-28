@@ -1022,8 +1022,11 @@ assert.equal(arena.startDungeon(arena.state.arena.hunterIds).ok, false); run(are
   const gameSrc = fs.readFileSync(new URL('./src/pixel-game.js', import.meta.url), 'utf8'), worldSrc = fs.readFileSync(new URL('./src/pixel-world.js', import.meta.url), 'utf8');
   const uiSrc = fs.readFileSync(new URL('./src/pixel-ui.js', import.meta.url), 'utf8'), htmlSrc = fs.readFileSync(new URL('./src/pixel-index.html', import.meta.url), 'utf8');
   assert.ok(!/state\.day\b/.test(gameSrc), 'pixel-game.js has no state.day'); assert.ok(!/Date\.now\(\)\s*[;)]/.test(gameSrc.replace("() => Date.now()", '').replace('return Number.isFinite(v) ? v : Date.now();', '').replace("clock = typeof fn === 'function' ? fn : () => Date.now();", '')), 'the sim core reads real time only through the injected clock');
-  assert.ok(!/nightLayer|NIGHT_WINDOWS|setNight|__mistvaleNight|function setTime/.test(worldSrc), 'no night overlay, night lights or day phase in the renderer');
-  assert.ok(!/day-clock|paintDayClock|setTime\(|setNight/.test(uiSrc) && !/day-clock/.test(htmlSrc), 'no day clock HUD and no world day phase calls');
+  // 2026-11-28 使用者:「只要渲染畫面要有白天黑夜，其他維持原狀」→ 夜色覆蓋層回來，但仍然沒有遊戲內天數/晝夜規則
+  assert.ok(/nightLayer/.test(worldSrc) && /function setTime/.test(worldSrc) && /function setNight/.test(worldSrc), 'the renderer has the night overlay + setTime/setNight (visual only)');
+  assert.ok(!/NIGHT_WINDOWS/.test(worldSrc), 'night is one multiply layer — no per-window light table');
+  assert.ok(!/day-clock|paintDayClock/.test(uiSrc) && !/day-clock/.test(htmlSrc), 'no day clock HUD came back');
+  assert.ok(/nightPhaseNow/.test(uiSrc) && /setTime\?\.\(nightPhaseNow\(\)\)/.test(uiSrc), 'the UI feeds the real-clock phase into the renderer');
 }
 { // 2026-11-25 UX:w.affLast = 最近一次好感度變化 { kind, delta, item, name, at }(招募卡顯示「上次為什麼升/降」;2026-11-26 起 at = 真實時間毫秒,取代遊戲天數 day)
   const restaurant = BUILDINGS.find(b => b.id === 'restaurant'), market = BUILDINGS.find(b => b.id === 'trading'), forge = BUILDINGS.find(b => b.id === 'forge');
