@@ -39,7 +39,9 @@ try {
       // 3 鏡頭列
       const cam = document.querySelector('#hd2d-cam');
       const btns = [...cam.querySelectorAll(':scope>button')];
-      out.cam = { shown: vis(cam), r: R(cam), btns: btns.map(x => ({ a: x.dataset.action, aria: x.getAttribute('aria-label'), tip: x.dataset.tip, vis: vis(x), r: R(x) })) };
+      const camBtn = btns.filter(x => !x.classList.contains('night-slot'));   // 2026-11-29 時段鈕不算鏡頭鈕(它調的是畫面日夜)
+      out.cam = { shown: vis(cam), r: R(cam), btns: camBtn.map(x => ({ a: x.dataset.action, aria: x.getAttribute('aria-label'), tip: x.dataset.tip, vis: vis(x), r: R(x) })),
+        slots: btns.filter(x => x.classList.contains('night-slot')).map(x => ({ s: x.dataset.slot, t: x.textContent.trim(), aria: x.getAttribute('aria-label'), tip: x.dataset.tip, vis: vis(x), r: R(x), on: x.classList.contains('on') })) };
       // 4 頁籤
       const tb = [...document.querySelectorAll('#bottom-bar>button')];
       out.tabs = tb.map(x => ({ a: x.dataset.action, aria: x.getAttribute('aria-label'), tip: x.dataset.tip, r: R(x), b: R(x.querySelector('b')), ic: R(x.querySelector('[data-icon]')), icVis: vis(x.querySelector('[data-icon]')), n: x.querySelector('.tab-n') ? R(x.querySelector('.tab-n')) : null, badge: x.dataset.badge || '' }));
@@ -71,11 +73,17 @@ try {
     const vh = v.h;
     if (land) { if (r.cam.shown) ok(`${L1}/(矮視窗鏡頭列不顯示,同改版前)`); }
     else {
-      const labelled = r.cam.btns.every(x => x.aria && x.tip);
-      if (!labelled) fix(`${L1}/鏡頭列每顆都要有 aria-label + data-tip:${JSON.stringify(r.cam.btns.map(x => [x.a, !!x.aria, !!x.tip]))}`);
+      const labelled = [...r.cam.btns, ...r.cam.slots].every(x => x.aria && x.tip);
+      if (!labelled) fix(`${L1}/鏡頭列每顆都要有 aria-label + data-tip:${JSON.stringify([...r.cam.btns, ...r.cam.slots].map(x => [x.a || x.s, !!x.aria, !!x.tip]))}`);
       const vc = r.cam.btns.filter(x => x.vis).length, maxV = touch ? 1 : 2;
       if (vc > maxV) fix(`${L1}/鏡頭列收起時可見鈕 ${vc} > ${maxV}`); else ok(`${L1}/鏡頭列收起時可見 ${vc} 顆、寬 ${r.cam.r.w}`);
-      if (r.cam.r.w > (touch ? 60 : 100)) fix(`${L1}/鏡頭列收起時太寬 ${r.cam.r.w}`);
+      // 2026-11-29 使用者加的四個時段鈕(白天／黃昏／夜晚／深夜)就掛在這條膠囊上,寬度上限跟著放大
+      if (r.cam.slots.length !== 4) fix(`${L1}/左下 3D 膠囊要有四個時段鈕(白/昏/夜/深),實際 ${JSON.stringify(r.cam.slots.map(x => x.s || x.t))}`);
+      else { const want = [['day', '白'], ['dusk', '昏'], ['night', '夜'], ['late', '深']], bad = want.filter(([k, ch]) => { const b = r.cam.slots.find(x => x.s === k); return !b || b.t !== ch || !b.vis || b.r.w < (touch ? 30 : 26) || b.r.h < (touch ? 40 : 28); });
+        if (bad.length) fix(`${L1}/時段鈕不對或太小:${JSON.stringify(bad.map(x => x[0]))} ${JSON.stringify(r.cam.slots.map(x => [x.s, x.t, Math.round(x.r.w), Math.round(x.r.h)]))}`); else ok(`${L1}/時段鈕 白 昏 夜 深(單字、${Math.round(r.cam.slots[0].r.w)}×${Math.round(r.cam.slots[0].r.h)})`);
+        const ov = []; for (let i = 1; i < r.cam.slots.length; i++) if (r.cam.slots[i].r.l < r.cam.slots[i - 1].r.r - 0.5) ov.push(r.cam.slots[i].s);
+        if (ov.length) fix(`${L1}/時段鈕互相重疊:${ov.join(',')}`); }
+      if (r.cam.r.w > (touch ? 264 : 224)) fix(`${L1}/鏡頭列(含時段鈕)收起時太寬 ${Math.round(r.cam.r.w)}`);
       const mr = r.cam.btns.find(x => x.a === 'camMenu');
       if (!mr || mr.r.h < (touch ? 43.5 : 30)) fix(`${L1}/「⋯」熱區太小 ${JSON.stringify(mr?.r)}`);
       // 展開 → 兩根拉桿(俯仰、景深)+ 重置鈕都在、點得到;沒有 ⟲ ⟳ 北 ✦ 與俯／仰步進鈕

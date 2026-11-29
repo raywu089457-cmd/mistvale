@@ -55,6 +55,38 @@ for (const [label, view] of [['desktop', L.VIEWS.desktop], ['phone', L.VIEWS.pho
   const bDay = await brightness(page, dayShot), bNight = await brightness(page, nightShot);
   bNight < bDay * 0.72 ? ok(`${label}: 夜裡畫面真的變暗(平均亮度 ${bDay} → ${bNight})`) : fix(`${label}: 夜色沒讓畫面變暗(${bDay} → ${bNight})`);
 
+  // 2026-11-29 使用者:「在左下 3D 按鈕區新增四個時段切換按鈕」→ 四顆單字鈕，按了就換畫面夜色
+  const slots = await page.evaluate(() => [...document.querySelectorAll('#hd2d-cam [data-action=nightSlot]')].map(b => {
+    const r = b.getBoundingClientRect();
+    return { s: b.dataset.slot, t: b.textContent.trim(), aria: b.getAttribute('aria-label') || '', tip: b.dataset.tip || '', on: b.classList.contains('on'), w: Math.round(r.width), h: Math.round(r.height), x: r.x, y: r.y, r: r.right };
+  }));
+  const want = [['day', '白', 0], ['dusk', '昏', 0.263], ['night', '夜', 0.718], ['late', '深', 0.85]];
+  slots.length === 4 ? ok(`${label}: 左下 3D 膠囊有時段鈕 4 顆(${slots.map(s => s.t).join(' ')})`) : fix(`${label}: 時段鈕 ${slots.length} 顆，應 4 顆`);
+  const badSlot = want.filter(([k, ch]) => { const b = slots.find(s => s.s === k); return !b || b.t !== ch || !/時段/.test(b.aria) || !b.tip || b.w < 26; });
+  badSlot.length ? fix(`${label}: 時段鈕缺漏/太小/沒標籤:${badSlot.map(b => b[0]).join(',')}`) : ok(`${label}: 時段鈕標籤齊全、尺寸 ${slots[0].w}×${slots[0].h}`);
+  let overlap = '';
+  for (let i = 1; i < slots.length; i++) if (slots[i].x < slots[i - 1].r - 0.5) overlap = slots[i].s;
+  overlap ? fix(`${label}: 時段鈕重疊(${overlap})`) : ok(`${label}: 時段鈕沒有互相重疊`);
+  const inView = slots.every(s => s.x >= 0 && s.r <= 1440 && s.y >= 0);
+  const hintTop = await page.evaluate(() => { const h = document.querySelector('.map-hint'); if (!h) return null; const cs = getComputedStyle(h); return cs.display === 'none' ? null : Math.round(h.getBoundingClientRect().top); });
+  inView ? ok(`${label}: 時段鈕都在畫面內`) : fix(`${label}: 時段鈕跑出畫面`);
+  !hintTop || slots.every(s => s.y + s.h <= hintTop + 1) ? ok(`${label}: 時段鈕沒有壓到左下提示條`) : fix(`${label}: 時段鈕壓到左下提示條(鈕底 ${slots[0].y + slots[0].h} vs 提示 ${hintTop})`);
+  for (const [k, ch, want3] of want) {
+    await page.evaluate(k => document.querySelector(`#hd2d-cam [data-slot=${k}]`).click(), k);
+    await page.waitForTimeout(420);
+    const got = await page.evaluate(() => ({ st: globalThis.__mistvaleNight.strength, op: +getComputedStyle(document.querySelector('#night-tint')).opacity, on: [...document.querySelectorAll('#hd2d-cam [data-action=nightSlot].on')].map(b => b.dataset.slot) }));
+    const near = (a, b) => Math.abs(a - b) <= 0.03;
+    near(got.st, want3) && got.on.length === 1 && got.on[0] === k ? ok(`${label}: 按「${ch}」→ 夜色 ${got.st.toFixed(2)}(opacity ${got.op.toFixed(2)})`) : fix(`${label}: 按「${ch}」→ 夜色 ${got.st}(應 ${want3})、亮著 ${JSON.stringify(got.on)}`);
+    if (k !== 'day') (await page.screenshot({ path: `output/ui-audit/cw/slot-${k}-${label}.png` })) && 0;
+  }
+  // 再按一次同一顆 → 回到跟真實時間
+  await page.evaluate(() => document.querySelector('#hd2d-cam [data-slot=late]').click());
+  await page.waitForTimeout(300);
+  await page.evaluate(() => { globalThis.__mistvaleNightPhase = 0.25; });
+  await page.waitForTimeout(600);
+  const back = await page.evaluate(() => ({ on: [...document.querySelectorAll('#hd2d-cam [data-action=nightSlot].on')].map(b => b.dataset.slot), st: globalThis.__mistvaleNight.strength }));
+  !back.on.length && back.st === 0 ? ok(`${label}: 再按一次 → 回到跟真實時間(自動模式)`) : fix(`${label}: 取消時段後沒回到自動(亮著 ${JSON.stringify(back.on)}, strength ${back.st})`);
+
   // 其他維持原狀:沒有晝夜時鐘、沒有「夜晚變暗」設定
   const extra = await page.evaluate(() => ({
     clock: !!document.querySelector('#day-clock,#day-num,#day-phase'),

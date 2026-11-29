@@ -3552,7 +3552,7 @@ html body:not(.piloting):has(#pilotlab) .hv-actions{visibility:hidden!important;
 html body #hv-advisor.calm:not(:hover):not(:focus-within) .next-step{height:44px!important;min-height:44px!important;overflow:hidden}
 
 /* ═══ HD-2D 3D 鏡頭控制列（左下方，與右下 .view-tools 同一套炭黑黃銅語彙）═══ */
-html body #game-ui #hd2d-cam{position:fixed!important;left:var(--hv-gut)!important;right:auto!important;top:auto!important;bottom:calc(var(--hv-tab-h) + env(safe-area-inset-bottom,0px) + 26px)!important;
+html body #game-ui #hd2d-cam{position:fixed!important;left:var(--hv-gut)!important;right:auto!important;top:auto!important;bottom:calc(var(--hv-tab-h) + env(safe-area-inset-bottom,0px) + 40px)!important;   /* 2026-11-29 多了四個時段鈕後整條變寬,往上抬 14px 才不會壓到左下「拖曳平移…」提示條(817) */
   display:flex!important;flex-direction:row!important;align-items:center;gap:4px!important;z-index:8;background:none!important;border:0!important;box-shadow:none!important;padding:0!important;margin:0!important}
 html body #game-ui #hd2d-cam.hidden{display:none!important}
 html body #game-ui #hd2d-cam>button{width:var(--hv-hit)!important;height:var(--hv-hit)!important;min-width:var(--hv-hit)!important;min-height:var(--hv-hit)!important;display:grid!important;place-items:center!important;
@@ -3707,3 +3707,13 @@ html body #game-ui .hv-rail [data-tip]:hover::after,html body #game-ui .hv-rail 
 @media(pointer:coarse){html body #game-ui .hv-rail .view-tools>[data-action=zoomIn],html body #game-ui .hv-rail .view-tools>[data-action=zoomOut]{display:none!important}}
 /* 觸控:顧問提示展開時整張可點熱區 ≥44(收起的小頭像靠 ::before 外擴到 44) */
 @media(pointer:coarse){html body #hv-left #hv-advisor:not(.calm) .next-step,html body #hv-left #hv-advisor:hover .next-step{min-height:44px!important}}
+
+/* 2026-11-29 時段切換（使用者:「在左下 3D 按鈕區新增四個時段切換按鈕」）:
+   白天／黃昏／夜晚／深夜，接在「3D ▾」右邊，同一顆膠囊、同樣 --cam-h 尺寸。
+   只換畫面的夜色（pixel-world 的 #night-tint 不透明度與色調），不動遊戲規則；
+   四顆都沒亮＝跟真實時間走。再按一次已亮的那顆就回到自動。 */
+html body #game-ui #hd2d-cam>button.night-slot{width:calc(var(--cam-h) + 2px)!important;min-width:calc(var(--cam-h) + 2px)!important;font:700 13px/1 var(--font-num)!important;letter-spacing:0;color:#cbbfa6!important;text-shadow:var(--hv-outline)!important;opacity:.72}
+html body #game-ui #hd2d-cam>button.night-slot[data-slot=day]{border-left:1px solid rgba(110,94,76,.55)!important}
+html body #game-ui #hd2d-cam>button.night-slot:hover{opacity:1}
+html body #game-ui #hd2d-cam>button.night-slot.on{opacity:1;color:#1a1512!important;text-shadow:none!important;background:rgba(230,180,60,.92)!important;box-shadow:inset 0 0 0 1px rgba(255,214,120,.9)}
+html body #game-ui #hd2d-cam>button.night-slot:active{transform:translateY(1px)!important}
