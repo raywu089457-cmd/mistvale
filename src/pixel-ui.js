@@ -515,10 +515,13 @@ let nightPhaseAt=0,nightPhaseVal=0.5;
 function nightPhaseNow(){if(nightSlot)return NIGHT_SLOTS[nightSlot].phase;   // 手動時段優先(使用者意圖蓋過真實時鐘與驗收覆寫)
   const o=globalThis.__mistvaleNightPhase;if(typeof o==='number'&&Number.isFinite(o))return ((o%1)+1)%1;   // 驗收/截圖用:固定相位
   const t=Date.now();if(Math.abs(t-nightPhaseAt)>15000){const d=new Date(t),h=d.getHours()+d.getMinutes()/60;nightPhaseVal=(((h-6+24)%24)/24);nightPhaseAt=t;}return nightPhaseVal;}
+// 2026-11-29 夜間窗光:同一個相位餵給著色器(0 = 白天、1 = 深夜)，窗戶與燈籠入夜才亮
+function nightStrengthNow(){const p=nightPhaseNow();return p>.5?Math.sin((p-.5)*Math.PI*2):0;}
+function syncNightToWorld(){world?.setTime?.(nightPhaseNow());world?.hd2dRenderer?.()?.setNightAmount?.(nightStrengthNow());}
 // 套用時段:夜色層換色、按鈕亮起來(aria-pressed 同步)、相位立刻重算(不等 15 秒快取)
 function applyNightSlot(){const el=document.querySelector('#night-tint');if(el)el.style.background=nightSlot?NIGHT_SLOTS[nightSlot].color:NIGHT_TINT;
  for(const b of document.querySelectorAll('#hd2d-cam [data-action=nightSlot]')){const on=b.dataset.slot===nightSlot;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));}
- nightPhaseAt=-1e9;world?.setTime?.(nightPhaseNow());}
+ nightPhaseAt=-1e9;syncNightToWorld();}
 // 按鈕:再按一次已選的時段就回到「跟真實時間」
 function setNightSlot(slot){nightSlot=NIGHT_SLOTS[slot]?slot:'';try{if(nightSlot)localStorage.setItem('mistvale-night-slot',nightSlot);else localStorage.removeItem('mistvale-night-slot');}catch{}
  applyNightSlot();if(nightSlot)logToast(`畫面時段：${NIGHT_SLOTS[nightSlot].name}（再按一次回到跟真實時間）`);else logToast('畫面時段：跟真實時間（現在幾點就多暗）');}
@@ -1991,7 +1994,7 @@ function frame(now){requestAnimationFrame(frame);if(document.hidden){previous=no
     ambientSet(game.state.region||'village',realNightNow()?.7:.15,game.state.buildings,inVil);   // 2026-11-26:蟲鳴/鳥叫看真實時間(.7 = 晚上、.15 = 白天,見 sfx.ambientSet)
       ambientRain(!!globalThis.__mistvaleRain?.on);
     {const st=globalThis.__mistvaleStorm;if(st&&st.count!==lastStormCount){lastStormCount=st.count;if(st.count)sfx('thunder',{gain:.85});}}   // T137:打雷   // T136：下雨就加一層雨聲
-  }world.setTime?.(nightPhaseNow());world.update(game.state.paused?0:dt,game.state);dungeonTick();z2cTick();runHudPaint();nextStepPaint();z2dMarkPaint();if(unitCardEl)unitCardPaint();selPaint();liveModalTick(now);liveHpSync(now);if(modal==='codex'&&now-codexFaceAt>400){codexFaceAt=now;paintPortraits();}if(now-last>400){paint();last=now;}if(now-lastSave>5000){save();lastSave=now;}}finally{const ms=performance.now()-t0;frameMs.avg=frameMs.avg?frameMs.avg*.9+ms*.1:ms;frameMs.max=Math.max(frameMs.max,ms);frameMs.n++;if(perfProbe)perfSample(now,ms);}}requestAnimationFrame(frame);}catch(err){console.error(err);$('#loading').innerHTML='<b>像素村莊載入失敗，請重新整理</b>';}
+  }syncNightToWorld();world.update(game.state.paused?0:dt,game.state);dungeonTick();z2cTick();runHudPaint();nextStepPaint();z2dMarkPaint();if(unitCardEl)unitCardPaint();selPaint();liveModalTick(now);liveHpSync(now);if(modal==='codex'&&now-codexFaceAt>400){codexFaceAt=now;paintPortraits();}if(now-last>400){paint();last=now;}if(now-lastSave>5000){save();lastSave=now;}}finally{const ms=performance.now()-t0;frameMs.avg=frameMs.avg?frameMs.avg*.9+ms*.1:ms;frameMs.max=Math.max(frameMs.max,ms);frameMs.n++;if(perfProbe)perfSample(now,ms);}}requestAnimationFrame(frame);}catch(err){console.error(err);$('#loading').innerHTML='<b>像素村莊載入失敗，請重新整理</b>';}
 
 // 讀取畫面:圖片全部載完(成功或失敗都算完成)、村莊地板與建築都用美術版畫好、圖示換成圖集之後才進村莊。
 // 有圖載入失敗就停在錯誤畫面,不進村、也不會退回程序繪製的陽春素材。

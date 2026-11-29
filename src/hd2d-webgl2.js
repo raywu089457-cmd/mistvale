@@ -1597,9 +1597,13 @@ uniform float uGhost;
 uniform float uDither;
 uniform float uCW;
 uniform float uBump;
+uniform float uNight;   // 0 = 白天、1 = 深夜（夜間窗光，pixel-ui 依畫面夜色餵進來）
 uniform int uPointCount;
 uniform vec4 uPointPos[12];
 uniform vec3 uPointCol[12];
+// 每扇窗用世界座標取一個固定值:同一扇窗每次算都一樣,不會閃;不同的窗才會有的亮有的暗。
+// (整數輸入要用 sin 版:hoskins 的 fract(p*0.1031) 在整數上只有 10 種值,幾乎全落到同一桶)
+float winHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
 const float MAP_MIN_X = ${MAP_MIN_X.toFixed(4)};
 const float MAP_MIN_Z = ${MAP_MIN_Z.toFixed(4)};
 const float MAP_WORLD = ${MAP_WORLD.toFixed(4)};
@@ -1679,7 +1683,12 @@ void main() {
     if (mat == 1) {
       // HDR 自發光：窗戶暖光、爐火、燈籠、火把（超白驅動真實 HDR 輝光）
       float fl = 0.92 + 0.08 * sin(uTime * 6.5 + vWP.x * 2.1 + vWP.z * 1.7);
-      col = linBase * (1.15 + vSurf.w * 4.8) * fl;
+      // 2026-11-29 夜間窗光:白天壓到 10%(沒開燈的玻璃),入夜才亮;約 2/3 的窗點燈,其餘留暗
+      float wn = smoothstep(0.10, 0.55, uNight);
+      // 點燈的窗比原本更亮(HDR 推一把、進 bloom),沒點燈的窗壓暗,一眼看得出哪幾扇亮著
+      float litWin = mix(0.72, 2.30, step(0.30, winHash(floor(vWP.xz * 1.1 + 0.5))));   // 沒點燈的窗也有微光(0.72),點燈的窗推 2.3 進 bloom
+      float eGain = mix(0.10, litWin, wn);
+      col = linBase * (1.15 + vSurf.w * 4.8) * fl * eGain;
     } else if (mat == 3) {
       col = linBase * 0.65;
     } else {
@@ -1735,7 +1744,9 @@ void main() {
     if (mat == 1) {
       // 自發光:窗戶燈光、爐火、火把(微微閃動,分兩階)
       float fl = step(0.5, fract(uTime * 2.3 + floor(vWP.x * 1.7 + vWP.z * 1.3) * 0.37));
-      col = base * (0.93 + 0.07 * fl);
+      float wn = smoothstep(0.10, 0.55, uNight);
+      float litWin = mix(0.18, 1.0, step(0.34, winHash(floor(vWP.xz * 1.6 + 0.5))));   // 非 cw 沒有 HDR,點燈的窗不推超過 1.0
+      col = base * (0.93 + 0.07 * fl) * mix(0.10, litWin, wn);
     } else if (mat == 3) {
       col = base;
     } else {
@@ -2311,6 +2322,10 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   let cwBumpScale = CW_AT_FULL.bump;
   let cwGrain = CW_AT_FULL.grain;
   let cwBiome = 'village';
+  // 2026-11-29 夜間窗光(使用者:「Cw技術能夠渲染出晚上窗戶燈光效果嗎」→ 做):
+  // nightAmount 0 = 白天(窗光壓暗、像沒開燈的玻璃)、1 = 深夜(窗光全亮、部分窗不點燈)。
+  // 由 pixel-ui 用畫面夜色強度餵進來(world.hd2dRenderer().setNightAmount),著色器只用這個值。
+  let nightAmount = 0;
   let cwRainOn = false;
   let cwReducedMotion = false;
   let cwWeatherFade = 1.0;
@@ -2629,7 +2644,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   let dofStrength = 1;   // 景深(移軸散景 + 暖陽光暈)強度:0 = 關,1 = 原本強度,最多 DOF_MAX
   let ditherOn = false;   // 預設關:硬色階,沒有 Bayer 顆粒
   const pointPosArr = new Float32Array(12 * 4);
-  const pointColArr = new Float32Array(12 * 3);
+  const pointColArr = new Float32Array(12 * 3), pointColSrc = new Float32Array(12 * 3);   // src = 世界給的原色,arr = 乘上日夜增益後上傳的
   let pointLightCount = 0;
   let white = null;
 
@@ -2673,7 +2688,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     ]);
     meshU = meshLoc(meshProg, ['uXf', 'uRot', 'uCamPos', 'uCamRight', 'uCamUp', 'uCamBack', 'uFullSize', 'uPrincipal', 'uFocalPx',
       'uSunDir', 'uTime', 'uWind', 'uGhost', 'uCW', 'uBump', 'uPointCount', 'uPointPos', 'uPointCol', 'uSunMat', 'uSmapP',
-      'uTerrainTex', 'uCloudTex', 'uSmap', 'uCwTexA', 'uCwTexH']);
+      'uTerrainTex', 'uCloudTex', 'uSmap', 'uCwTexA', 'uCwTexH', 'uNight']);
     smapU = meshLoc(smapProg, ['uXf', 'uRot', 'uSunMat']);
     gl.useProgram(meshProg);
     gl.uniform1i(meshU.uTerrainTex, 0);
@@ -2890,6 +2905,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     gl.uniform1f(U.uGhost, 0);
     gl.uniform1f(U.uCW, cwActive ? 1.0 : 0.0);
     gl.uniform1f(U.uBump, cwBumpScale);
+    gl.uniform1f(U.uNight, nightAmount);
     gl.uniform1i(U.uPointCount, pointLightCount);
     if (pointLightCount > 0) { gl.uniform4fv(U.uPointPos, pointPosArr); gl.uniform3fv(U.uPointCol, pointColArr); }
     bindSmapUniforms(meshProg, U);
@@ -2932,6 +2948,19 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     return project3D(b.x + a[0] * b.s, b.y + a[1] * b.s, b.z + a[2] * b.s, true);
   }
 
+  // 2026-11-29 夜間燈火:白天燈籠/爐火收一點(日照本來就亮),深夜放大照亮窗下與街道
+  function lampGain() { return 0.62 + 0.72 * Math.max(0, Math.min(1, nightAmount)); }
+  function applyLampGain() {
+    const g = lampGain();
+    for (let i = 0; i < pointLightCount * 3; i++) pointColArr[i] = pointColSrc[i] * g;
+  }
+  function setNightAmount(v) {
+    const n = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0;
+    if (Math.abs(n - nightAmount) > 0.004) { nightAmount = n; applyLampGain(); }
+    return nightAmount;
+  }
+  const getNightAmount = () => nightAmount;
+
   function setPointLights(lights) {
     const n = Math.min(12, Array.isArray(lights) ? lights.length : 0);
     pointLightCount = n;
@@ -2942,10 +2971,11 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
       pointPosArr[i * 4 + 1] = wy;
       pointPosArr[i * 4 + 2] = L.z;
       pointPosArr[i * 4 + 3] = L.r || 6.0;
-      pointColArr[i * 3 + 0] = L.cr ?? 1.0;
-      pointColArr[i * 3 + 1] = L.cg ?? 0.78;
-      pointColArr[i * 3 + 2] = L.cb ?? 0.42;
+      pointColSrc[i * 3 + 0] = L.cr ?? 1.0;
+      pointColSrc[i * 3 + 1] = L.cg ?? 0.78;
+      pointColSrc[i * 3 + 2] = L.cb ?? 0.42;
     }
+    applyLampGain();
   }
 
   let texMap = new WeakMap();
@@ -4431,6 +4461,9 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
       rainOn: cwRainOn,
       pinned: URL_CW_PINNED,
       avgRenderMs: +cwAvgRenderMs.toFixed(2),
+      night: +nightAmount.toFixed(3),
+      nightUniformOk: !!(meshU && meshU.uNight),   // 著色器裡 uNight 有沒有解析到(diagnostic)
+      lampGain: +lampGain().toFixed(3),
     };
   }
 
@@ -4447,6 +4480,9 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     setCwOptions,
     setWeatherState,
     cwStats,
+    // 夜間窗光(0 = 白天、1 = 深夜);pixel-ui 依畫面夜色強度呼叫
+    setNightAmount,
+    getNightAmount,
     // 真 3D 建築與地圖物件
     get has3D() { return meshLive(); },
     setMeshScene,
