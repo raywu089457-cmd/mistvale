@@ -337,18 +337,24 @@ document.addEventListener('input',e=>{const el=e.target?.closest?.('[data-cw-sli
   world?.hd2dRenderer?.()?.setCwStrength?.(v/100,{userIntent:true});
   el.setAttribute('aria-valuetext',v+'%');const out=el.parentElement?.querySelector('output');if(out)out.textContent=v+'%';});
 document.addEventListener('change',e=>{const el=e.target?.closest?.('[data-cw-slider]');if(!el)return;try{localStorage.setItem(CW_STRENGTH_KEY,String(Number(el.value)));}catch{}});
-function camSlidersSync(force){const pr=document.querySelector('#cam-pitch'),dr=document.querySelector('#cam-dof'),hd=world?.hd2dRenderer?.();if(!pr||!dr)return;const o=game?.state?.settings||{};
+function camSlidersSync(force){const pr=document.querySelector('#cam-pitch'),dr=document.querySelector('#cam-dof'),nr=document.querySelector('#cam-night'),hd=world?.hd2dRenderer?.();if(!pr||!dr)return;const o=game?.state?.settings||{};
   const set=(el,v,txt)=>{if(document.activeElement===el&&!force)return;el.value=String(v);el.setAttribute('aria-valuetext',txt);const out=el.parentElement?.querySelector('output');if(out)out.textContent=el===pr?v+'°':v+'%';};
   if(hd){const deg=hd.pitch()*180/Math.PI;set(pr,Math.round(deg),Math.round(deg)+' 度');
     if(!force&&camPitchSeen!==null&&Math.abs(deg-camPitchSeen)<0.05&&Math.abs(deg-(o.camPitch??CAM_PITCH_DEFAULT))>=0.5&&document.activeElement!==pr){game.setSetting('camPitch',Math.round(deg*10)/10);save();}   // 鍵盤／手勢停下來之後才存
     camPitchSeen=deg;}
-  const d=Math.round((hd?hd.getDof():(o.dof??100)/100)*100);set(dr,d,d+'%');}
+  const d=Math.round((hd?hd.getDof():(o.dof??100)/100)*100);set(dr,d,d+'%');
+  if(nr){const b=Math.round((hd?.getNightBright?.()??(nightBrightPct()/100))*100);set(nr,b,b+'%');}}
 setInterval(()=>{if(!document.hidden)camSlidersSync(false);},250);
 document.addEventListener('input',e=>{const el=e.target?.closest?.('[data-cam-slider]');if(!el||!world)return;const v=Number(el.value);
-  if(el.dataset.camSlider==='pitch'){world.setPitchDeg?.(v,true);el.setAttribute('aria-valuetext',v+' 度');}else{world.setDof?.(v/100);el.setAttribute('aria-valuetext',v+'%');}
+  if(el.dataset.camSlider==='pitch'){world.setPitchDeg?.(v,true);el.setAttribute('aria-valuetext',v+' 度');}
+  else if(el.dataset.camSlider==='night'){world.hd2dRenderer?.()?.setNightBright?.(v/100);el.setAttribute('aria-valuetext',v+'%');}   // 2026-11-29 夜間燈光亮度
+  else{world.setDof?.(v/100);el.setAttribute('aria-valuetext',v+'%');}
   const out=el.parentElement?.querySelector('output');if(out)out.textContent=el.dataset.camSlider==='pitch'?v+'°':v+'%';camBarOpen(true);});
 document.addEventListener('change',e=>{const el=e.target?.closest?.('[data-cam-slider]');if(!el||!game)return;const v=Number(el.value);
-  if(el.dataset.camSlider==='pitch')game.setSetting('camPitch',v);else game.setSetting('dof',v);save();});
+  if(el.dataset.camSlider==='pitch')game.setSetting('camPitch',v);
+  else if(el.dataset.camSlider==='night'){try{localStorage.setItem(NIGHT_BRIGHT_KEY,String(v));}catch{}}   // 畫面偏好,不進存檔
+  else game.setSetting('dof',v);
+  if(el.dataset.camSlider!=='night')save();});
 const CALM={notice:10000,region:8000,advisor:10000,quest:10000,hint:7000},HINT_KEY='mv-hint-seen';
 let calmNoticeSig=null,calmNoticeAt=0,calmRegion=null,calmRegionAt=0,calmQuestKey=null,calmQuestAt=0,calmHintAt=0,calmHintDone=null;
 // 讀取畫面／標題畫面還在的時候計時器不走(玩家看不到主畫面,不能先把「新」的東西收掉)
@@ -515,9 +521,14 @@ let nightPhaseAt=0,nightPhaseVal=0.5;
 function nightPhaseNow(){if(nightSlot)return NIGHT_SLOTS[nightSlot].phase;   // 手動時段優先(使用者意圖蓋過真實時鐘與驗收覆寫)
   const o=globalThis.__mistvaleNightPhase;if(typeof o==='number'&&Number.isFinite(o))return ((o%1)+1)%1;   // 驗收/截圖用:固定相位
   const t=Date.now();if(Math.abs(t-nightPhaseAt)>15000){const d=new Date(t),h=d.getHours()+d.getMinutes()/60;nightPhaseVal=(((h-6+24)%24)/24);nightPhaseAt=t;}return nightPhaseVal;}
+// 2026-11-29 夜間燈光亮度(左下 3D 膠囊的「亮度」拉桿,0 = 不做夜間窗光、100 = 允許最大值)
+const NIGHT_BRIGHT_KEY='mistvale-night-bright',NIGHT_BRIGHT_DEF=35;
+function nightBrightPct(){try{const raw=localStorage.getItem(NIGHT_BRIGHT_KEY);if(raw!==null){const v=Number(raw);if(Number.isFinite(v)&&v>=0&&v<=100)return v;}}catch{}return NIGHT_BRIGHT_DEF;}
 // 2026-11-29 夜間窗光:同一個相位餵給著色器(0 = 白天、1 = 深夜)，窗戶與燈籠入夜才亮
 function nightStrengthNow(){const p=nightPhaseNow();return p>.5?Math.sin((p-.5)*Math.PI*2):0;}
-function syncNightToWorld(){world?.setTime?.(nightPhaseNow());world?.hd2dRenderer?.()?.setNightAmount?.(nightStrengthNow());}
+function syncNightToWorld(){world?.setTime?.(nightPhaseNow());globalThis.__mistvaleNightStrength=nightStrengthNow();const hd=world?.hd2dRenderer?.();const cw=!!hd?.isCinderwatchOn?.();hd?.setNightBright?.(nightBrightPct()/100);hd?.setNightAmount?.(nightStrengthNow());
+  // 2026-11-29 cw 自己著色器就做了夜色(而且窗光要在夜色之上),DOM 的夜色層就關掉,免得疊兩層把窗光壓成灰
+  world?.setNight?.(!cw);}
 // 套用時段:夜色層換色、按鈕亮起來(aria-pressed 同步)、相位立刻重算(不等 15 秒快取)
 function applyNightSlot(){const el=document.querySelector('#night-tint');if(el)el.style.background=nightSlot?NIGHT_SLOTS[nightSlot].color:NIGHT_TINT;
  for(const b of document.querySelectorAll('#hd2d-cam [data-action=nightSlot]')){const on=b.dataset.slot===nightSlot;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));}

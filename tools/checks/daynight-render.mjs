@@ -35,17 +35,22 @@ for (const [label, view] of [['desktop', L.VIEWS.desktop], ['phone', L.VIEWS.pho
     return page.evaluate(() => {
       const el = document.querySelector('#night-tint');
       const cs = el ? getComputedStyle(el) : null;
-      return { st: globalThis.__mistvaleNight, op: cs ? +cs.opacity : null, blend: cs?.mixBlendMode, pe: cs?.pointerEvents, z: cs?.zIndex,
+      return { st: globalThis.__mistvaleNightStrength, on: globalThis.__mistvaleNight?.on, op: cs ? +cs.opacity : null, blend: cs?.mixBlendMode, pe: cs?.pointerEvents, z: cs?.zIndex,
         hudZ: getComputedStyle(document.querySelector('#topbar')).zIndex };
     });
   };
   const noon = await setPhase(12), dusk = await setPhase(18.5), mid = await setPhase(21), night = await setPhase(0), dawn = await setPhase(6);
 
-  !noon.op && noon.st?.strength === 0 ? ok(`${label}: 中午 12:00 全亮(夜色 0)`) : fix(`${label}: 中午沒全亮 op=${noon.op} strength=${noon.st?.strength}`);
-  night.op > 0.8 && night.st.strength > 0.8 ? ok(`${label}: 午夜最深(opacity ${night.op.toFixed(2)})`) : fix(`${label}: 午夜不夠暗 op=${night.op} strength=${night.st?.strength}`);
-  dusk.st.strength > 0.02 && dusk.st.strength < mid.st.strength && mid.st.strength < night.st.strength ? ok(`${label}: 18:30 → 21:00 → 00:00 漸暗`) : fix(`${label}: 漸暗曲線不對 ${dusk.st?.strength}/${mid.st?.strength}/${night.st?.strength}`);
+  !noon.op && noon.st === 0 ? ok(`${label}: 中午 12:00 全亮(夜色 0)`) : fix(`${label}: 中午沒全亮 op=${noon.op} strength=${noon.st}`);
+
+  // 2026-11-29:cw 開著時夜色改由著色器乘(CW_COMP 的 uNightMul，DOM 覆蓋層關掉)，窗光才不會被壓成灰
+  await setPhase(0);
+  const shaderNight = await page.evaluate(() => { const c = globalThis.__mistvaleCW?.(); return c ? { on: c.on, mul: c.nightMul, ok: c.nightMulOk } : null; });
+  { const dark = night.st > 0.8 && (night.op > 0.8 || (shaderNight?.on && shaderNight.mul && shaderNight.mul[2] < 0.75));
+    dark ? ok(`${label}: 午夜最深(${night.op > 0.8 ? 'DOM 覆蓋層 ' + night.op.toFixed(2) : '著色器夜色 ' + JSON.stringify(shaderNight.mul)})`) : fix(`${label}: 午夜不夠暗 op=${night.op} strength=${night.st} cw=${JSON.stringify(shaderNight)}`); }
+  dusk.st > 0.02 && dusk.st < mid.st && mid.st < night.st ? ok(`${label}: 18:30 → 21:00 → 00:00 漸暗`) : fix(`${label}: 漸暗曲線不對 ${dusk.st}/${mid.st}/${night.st}`);
   !dawn.op ? ok(`${label}: 06:00 回到全亮`) : fix(`${label}: 06:00 還暗著 op=${dawn.op}`);
-  night.blend === 'multiply' ? ok(`${label}: 夜色用正片疊底(multiply)`) : fix(`${label}: blend=${night.blend}`);
+  night.blend === 'multiply' ? ok(`${label}: 夜色層是正片疊底(multiply)`) : fix(`${label}: blend=${night.blend}`);
   night.pe === 'none' ? ok(`${label}: 夜色層不吃點擊(pointer-events:none)`) : fix(`${label}: pointer-events=${night.pe}`);
   +night.z < +(night.hudZ || 10) ? ok(`${label}: 夜色層(z${night.z})在 HUD(z${night.hudZ})之下，HUD 不會跟著變暗`) : fix(`${label}: 夜色層蓋住 HUD(z${night.z} vs ${night.hudZ})`);
 
@@ -53,14 +58,62 @@ for (const [label, view] of [['desktop', L.VIEWS.desktop], ['phone', L.VIEWS.pho
   await setPhase(12); const dayShot = await page.screenshot();
   await setPhase(0); const nightShot = await page.screenshot();
   const bDay = await brightness(page, dayShot), bNight = await brightness(page, nightShot);
-  bNight < bDay * 0.72 ? ok(`${label}: 夜裡畫面真的變暗(平均亮度 ${bDay} → ${bNight})`) : fix(`${label}: 夜色沒讓畫面變暗(${bDay} → ${bNight})`);
+  bNight < bDay * 0.80 ? ok(`${label}: 夜裡畫面真的變暗(平均亮度 ${bDay} → ${bNight})`) : fix(`${label}: 夜色沒讓畫面變暗(${bDay} → ${bNight})`);
+
+  // 2026-11-29 使用者:「在 3d 左下角按鈕區裡面做滑桿調整亮度 最大值用允許最大值」
+  await page.evaluate(() => document.querySelector('#hd2d-cam [data-action=camMenu]').click());
+  await page.waitForTimeout(350);
+  const br = await page.evaluate(() => {
+    const el = document.querySelector('#cam-night');
+    if (!el) return null;
+    const r = el.getBoundingClientRect(), o = el.parentElement.querySelector('output');
+    return { type: el.type, min: +el.min, max: +el.max, val: +el.value, w: Math.round(r.width), h: Math.round(r.height),
+      aria: el.getAttribute('aria-label') || '', out: o ? o.textContent : '', vis: getComputedStyle(el).display !== 'none' };
+  });
+  br && br.type === 'range' && br.min === 0 && br.max === 100 && br.h >= 43.5 && br.w > 80 && /亮度/.test(br.aria) && br.out
+    ? ok(`${label}: 3D 膠囊有亮度拉桿 0~100(高 ${br.h}、預設 ${br.val}%、顯示 ${br.out})`) : fix(`${label}: 亮度拉桿不對 ${JSON.stringify(br)}`);
+  const setBr = async v => { await page.evaluate(v => { const el = document.querySelector('#cam-night'); el.value = String(v); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }, v); await page.waitForTimeout(700); };
+  await page.evaluate(() => { globalThis.__mistvaleNightPhase = 0.75; });
+  await page.waitForTimeout(700);
+  const mean = async () => {
+    const png = await page.screenshot();
+    return page.evaluate(async src => {
+      const img = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = 'data:image/png;base64,' + src; });
+      const c = document.createElement('canvas'); c.width = 240; c.height = 150; const g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(img, 0, 0, c.width, c.height); const px = g.getImageData(0, 0, c.width, c.height).data;
+      let s = 0, n = 0; for (let i = 0; i < px.length; i += 4) { s += 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]; n++; } return +(s / n).toFixed(1);
+    }, png.toString('base64'));
+  };
+  const grab = async () => (await page.screenshot()).toString('base64');
+  const diffPct = async (a, b) => page.evaluate(async ([sa, sb]) => {
+    const load = src => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = 'data:image/png;base64,' + src; });
+    const [ia, ib] = await Promise.all([load(sa), load(sb)]);
+    const c = document.createElement('canvas'); c.width = 320; c.height = 200; const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(ia, 0, 0, c.width, c.height); const da = g.getImageData(0, 0, c.width, c.height).data;
+    g.clearRect(0, 0, c.width, c.height); g.drawImage(ib, 0, 0, c.width, c.height); const db = g.getImageData(0, 0, c.width, c.height).data;
+    let hot = 0, n = 0;
+    for (let i = 0; i < da.length; i += 4) {
+      const la = 0.2126 * da[i] + 0.7152 * da[i + 1] + 0.0722 * da[i + 2], lb = 0.2126 * db[i] + 0.7152 * db[i + 1] + 0.0722 * db[i + 2];
+      n++; if (lb - la > 10) hot++;   // 變亮的像素(窗光/燈火)
+    }
+    return +(hot / n * 1000).toFixed(1);
+  }, [a, b]);
+  await setBr(0); const shot0 = await grab();
+  const at0 = await page.evaluate(() => { const c = globalThis.__mistvaleCW(); return { b: c.nightBright, lamp: c.lampGain }; });
+  await setBr(100); const shot100 = await grab();
+  const b0 = 0, b100 = await diffPct(shot0, shot100);
+  const at100 = await page.evaluate(() => { const c = globalThis.__mistvaleCW(); return { b: c.nightBright, lamp: c.lampGain, mul: c.nightMul, ok: c.nightMulOk }; });
+  at0.b === 0 && at100.b === 1 && at100.lamp >= 1.55 ? ok(`${label}: 拉到 100% 就是允許最大值(燈火 ${at0.lamp} → ${at100.lamp}，夜色乘數 ${JSON.stringify(at100.mul)})`) : fix(`${label}: 亮度最大值沒到上限 ${JSON.stringify([at0, at100])}`);
+  b100 > 6 ? ok(`${label}: 100% 比 0% 明顯亮(${b100} 個像素變亮 / 千)`) : fix(`${label}: 亮度拉桿效果看不出來(只有 ${b100} / 千 個像素變亮)`);
+  await page.evaluate(() => { try { localStorage.removeItem('mistvale-night-bright'); } catch (e) { } });
+  await page.evaluate(() => document.querySelector('#hd2d-cam [data-action=camMenu]').click());
 
   // 2026-11-29 使用者:「在左下 3D 按鈕區新增四個時段切換按鈕」→ 四顆單字鈕，按了就換畫面夜色
   const slots = await page.evaluate(() => [...document.querySelectorAll('#hd2d-cam [data-action=nightSlot]')].map(b => {
     const r = b.getBoundingClientRect();
     return { s: b.dataset.slot, t: b.textContent.trim(), aria: b.getAttribute('aria-label') || '', tip: b.dataset.tip || '', on: b.classList.contains('on'), w: Math.round(r.width), h: Math.round(r.height), x: r.x, y: r.y, r: r.right };
   }));
-  const want = [['day', '白', 0], ['dusk', '昏', 0.263], ['night', '夜', 0.718], ['late', '深', 0.85]];
+  const want = [['day', '白', 0], ['dusk', '昏', 0.309], ['night', '夜', 0.844], ['late', '深', 1.0]];   // 夜色強度 0..1(世界那邊的夜色層再乘 0.85)
   slots.length === 4 ? ok(`${label}: 左下 3D 膠囊有時段鈕 4 顆(${slots.map(s => s.t).join(' ')})`) : fix(`${label}: 時段鈕 ${slots.length} 顆，應 4 顆`);
   const badSlot = want.filter(([k, ch]) => { const b = slots.find(s => s.s === k); return !b || b.t !== ch || !/時段/.test(b.aria) || !b.tip || b.w < 26; });
   badSlot.length ? fix(`${label}: 時段鈕缺漏/太小/沒標籤:${badSlot.map(b => b[0]).join(',')}`) : ok(`${label}: 時段鈕標籤齊全、尺寸 ${slots[0].w}×${slots[0].h}`);
@@ -74,7 +127,7 @@ for (const [label, view] of [['desktop', L.VIEWS.desktop], ['phone', L.VIEWS.pho
   for (const [k, ch, want3] of want) {
     await page.evaluate(k => document.querySelector(`#hd2d-cam [data-slot=${k}]`).click(), k);
     await page.waitForTimeout(420);
-    const got = await page.evaluate(() => ({ st: globalThis.__mistvaleNight.strength, op: +getComputedStyle(document.querySelector('#night-tint')).opacity, on: [...document.querySelectorAll('#hd2d-cam [data-action=nightSlot].on')].map(b => b.dataset.slot) }));
+    const got = await page.evaluate(() => ({ st: globalThis.__mistvaleNightStrength, op: +getComputedStyle(document.querySelector('#night-tint')).opacity, on: [...document.querySelectorAll('#hd2d-cam [data-action=nightSlot].on')].map(b => b.dataset.slot) }));
     const near = (a, b) => Math.abs(a - b) <= 0.03;
     near(got.st, want3) && got.on.length === 1 && got.on[0] === k ? ok(`${label}: 按「${ch}」→ 夜色 ${got.st.toFixed(2)}(opacity ${got.op.toFixed(2)})`) : fix(`${label}: 按「${ch}」→ 夜色 ${got.st}(應 ${want3})、亮著 ${JSON.stringify(got.on)}`);
     if (k !== 'day') (await page.screenshot({ path: `output/ui-audit/cw/slot-${k}-${label}.png` })) && 0;
@@ -84,7 +137,7 @@ for (const [label, view] of [['desktop', L.VIEWS.desktop], ['phone', L.VIEWS.pho
   await page.waitForTimeout(300);
   await page.evaluate(() => { globalThis.__mistvaleNightPhase = 0.25; });
   await page.waitForTimeout(600);
-  const back = await page.evaluate(() => ({ on: [...document.querySelectorAll('#hd2d-cam [data-action=nightSlot].on')].map(b => b.dataset.slot), st: globalThis.__mistvaleNight.strength }));
+  const back = await page.evaluate(() => ({ on: [...document.querySelectorAll('#hd2d-cam [data-action=nightSlot].on')].map(b => b.dataset.slot), st: globalThis.__mistvaleNightStrength }));
   !back.on.length && back.st === 0 ? ok(`${label}: 再按一次 → 回到跟真實時間(自動模式)`) : fix(`${label}: 取消時段後沒回到自動(亮著 ${JSON.stringify(back.on)}, strength ${back.st})`);
 
   // 其他維持原狀:沒有晝夜時鐘、沒有「夜晚變暗」設定

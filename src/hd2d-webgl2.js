@@ -1598,6 +1598,7 @@ uniform float uDither;
 uniform float uCW;
 uniform float uBump;
 uniform float uNight;   // 0 = 白天、1 = 深夜（夜間窗光，pixel-ui 依畫面夜色餵進來）
+uniform float uNightBoost;   // 夜間燈光亮度 0..1（左下 3D 膠囊的「亮度」拉桿）
 uniform int uPointCount;
 uniform vec4 uPointPos[12];
 uniform vec3 uPointCol[12];
@@ -1686,7 +1687,10 @@ void main() {
       // 2026-11-29 夜間窗光:白天壓到 10%(沒開燈的玻璃),入夜才亮;約 2/3 的窗點燈,其餘留暗
       float wn = smoothstep(0.10, 0.55, uNight);
       // 點燈的窗比原本更亮(HDR 推一把、進 bloom),沒點燈的窗壓暗,一眼看得出哪幾扇亮著
-      float litWin = mix(0.72, 2.30, step(0.30, winHash(floor(vWP.xz * 1.1 + 0.5))));   // 沒點燈的窗也有微光(0.72),點燈的窗推 2.3 進 bloom
+      // 亮度拉桿:0 → 只有白天微光;1 → 允許最大值(點燈 3.2 進 bloom)
+      float litOn = mix(1.15, 3.20, uNightBoost);
+      float litOff = mix(0.72, 1.20, uNightBoost);
+      float litWin = mix(litOff, litOn, step(0.30, winHash(floor(vWP.xz * 1.1 + 0.5))));
       float eGain = mix(0.10, litWin, wn);
       col = linBase * (1.15 + vSurf.w * 4.8) * fl * eGain;
     } else if (mat == 3) {
@@ -1745,7 +1749,7 @@ void main() {
       // 自發光:窗戶燈光、爐火、火把(微微閃動,分兩階)
       float fl = step(0.5, fract(uTime * 2.3 + floor(vWP.x * 1.7 + vWP.z * 1.3) * 0.37));
       float wn = smoothstep(0.10, 0.55, uNight);
-      float litWin = mix(0.18, 1.0, step(0.34, winHash(floor(vWP.xz * 1.6 + 0.5))));   // 非 cw 沒有 HDR,點燈的窗不推超過 1.0
+      float litWin = mix(mix(0.40, 0.70, uNightBoost), 1.0, step(0.34, winHash(floor(vWP.xz * 1.6 + 0.5))));   // 非 cw 沒有 HDR,點燈的窗上限 1.0
       col = base * (0.93 + 0.07 * fl) * mix(0.10, litWin, wn);
     } else if (mat == 3) {
       col = base;
@@ -2129,6 +2133,7 @@ uniform vec3 uBloom;    // (bloomA, bloomB, quantLevels: 0 = 平滑, 28 = Cinder
 uniform vec3 uLift;     // 深色陰影冷色調提亮
 uniform vec2 uDither;
 uniform vec2 uSunCorner;
+uniform vec3 uNightMul;   // 2026-11-29 夜色:乘在加 bloom 之前,窗戶/燈火的自發光才不會被壓掉
 ${CW_BAYER_GLSL}
 
 vec3 filmic(vec3 x) {
@@ -2136,7 +2141,11 @@ vec3 filmic(vec3 x) {
   return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
 void main() {
-  vec3 c = texture(tColor, vUV).rgb;
+  vec3 c0 = texture(tColor, vUV).rgb;
+  // 夜色:暗的場景乘暗、亮的自發光(窗戶/爐火, HDR > 1)幾乎不受影響,所以入夜後窗光才是主角
+  float lum0 = max(max(c0.r, c0.g), c0.b);
+  c0 *= mix(uNightMul, vec3(1.0), smoothstep(0.85, 2.40, lum0));   // 只有真正的 HDR 自發光(窗光/爐火)穿過去,日照下的屋頂照樣變暗
+  vec3 c = c0;
   c += texture(tBloomA, vUV).rgb * uBloom.x + texture(tBloomB, vUV).rgb * uBloom.y;
   // 夕陽角落柔和光幕（線性空間）
   float sunDist = length((vUV - uSunCorner) * vec2(1.0, 0.85));
@@ -2326,6 +2335,14 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   // nightAmount 0 = 白天(窗光壓暗、像沒開燈的玻璃)、1 = 深夜(窗光全亮、部分窗不點燈)。
   // 由 pixel-ui 用畫面夜色強度餵進來(world.hd2dRenderer().setNightAmount),著色器只用這個值。
   let nightAmount = 0;
+  // 2026-11-29 夜間燈光亮度拉桿(左下 3D 膠囊):0 = 不做夜間窗光(窗戶只有白天那點微光)、
+  // 1 = 允許最大值(著色器與點光源的 clamp 上限)。預設 0.35 ≈ 先前看過的手感。
+  let nightBright = 0.35;
+  // 著色器端夜色(跟 pixel-world 的 #night-tint 同色 #3d4f8a、最濃 0.85)。cw 開著時用這個把場景壓暗,
+  // DOM 覆蓋層就關掉(pixel-ui 會 world.setNight(false)),否則窗光會被覆蓋層一起壓成灰藍。
+  const NIGHT_MUL_RGB = [0x3d / 255, 0x4f / 255, 0x8a / 255], NIGHT_MUL_MAX = 0.95;
+  const nightMul = [1, 1, 1];
+  const NIGHT_BRIGHT_MAX = { lit: 3.20, unlit: 1.20, lamp: 1.60 };   // 允許最大值(著色器/點光源上限)
   let cwRainOn = false;
   let cwReducedMotion = false;
   let cwWeatherFade = 1.0;
@@ -2688,7 +2705,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     ]);
     meshU = meshLoc(meshProg, ['uXf', 'uRot', 'uCamPos', 'uCamRight', 'uCamUp', 'uCamBack', 'uFullSize', 'uPrincipal', 'uFocalPx',
       'uSunDir', 'uTime', 'uWind', 'uGhost', 'uCW', 'uBump', 'uPointCount', 'uPointPos', 'uPointCol', 'uSunMat', 'uSmapP',
-      'uTerrainTex', 'uCloudTex', 'uSmap', 'uCwTexA', 'uCwTexH', 'uNight']);
+      'uTerrainTex', 'uCloudTex', 'uSmap', 'uCwTexA', 'uCwTexH', 'uNight', 'uNightBoost']);
     smapU = meshLoc(smapProg, ['uXf', 'uRot', 'uSunMat']);
     gl.useProgram(meshProg);
     gl.uniform1i(meshU.uTerrainTex, 0);
@@ -2906,6 +2923,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     gl.uniform1f(U.uCW, cwActive ? 1.0 : 0.0);
     gl.uniform1f(U.uBump, cwBumpScale);
     gl.uniform1f(U.uNight, nightAmount);
+    gl.uniform1f(U.uNightBoost, nightBright);
     gl.uniform1i(U.uPointCount, pointLightCount);
     if (pointLightCount > 0) { gl.uniform4fv(U.uPointPos, pointPosArr); gl.uniform3fv(U.uPointCol, pointColArr); }
     bindSmapUniforms(meshProg, U);
@@ -2949,14 +2967,30 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   }
 
   // 2026-11-29 夜間燈火:白天燈籠/爐火收一點(日照本來就亮),深夜放大照亮窗下與街道
-  function lampGain() { return 0.62 + 0.72 * Math.max(0, Math.min(1, nightAmount)); }
+  function lampGain() {
+    const n = Math.max(0, Math.min(1, nightAmount));
+    // 白天 0.62(日照本來就亮)、深夜 0.62 → 允許最大值 1.60 之間用亮度拉桿內插
+    const night = 0.62 + (NIGHT_BRIGHT_MAX.lamp - 0.62) * Math.max(0, Math.min(1, nightBright));
+    return 0.62 + (night - 0.62) * n;
+  }
   function applyLampGain() {
     const g = lampGain();
     for (let i = 0; i < pointLightCount * 3; i++) pointColArr[i] = pointColSrc[i] * g;
   }
+  function setNightBright(v) {
+    const n = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.35;
+    if (Math.abs(n - nightBright) > 0.004) { nightBright = n; applyLampGain(); }
+    return nightBright;
+  }
+  const getNightBright = () => nightBright;
   function setNightAmount(v) {
     const n = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0;
-    if (Math.abs(n - nightAmount) > 0.004) { nightAmount = n; applyLampGain(); }
+    if (Math.abs(n - nightAmount) > 0.004) {
+      nightAmount = n;
+      const k = Math.max(0, Math.min(1, n * NIGHT_MUL_MAX));
+      for (let i = 0; i < 3; i++) nightMul[i] = 1 + (NIGHT_MUL_RGB[i] - 1) * k;
+      applyLampGain();
+    }
     return nightAmount;
   }
   const getNightAmount = () => nightAmount;
@@ -3290,7 +3324,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     gl.useProgram(cwBlurProg);
     gl.uniform1i(cwBlurU.tColor, 0);
 
-    cwCompU = meshLoc(cwCompProg, ['tColor', 'tBloomA', 'tBloomB', 'uGrade', 'uBloom', 'uLift', 'uDither', 'uSunCorner']);
+    cwCompU = meshLoc(cwCompProg, ['tColor', 'tBloomA', 'tBloomB', 'uGrade', 'uBloom', 'uLift', 'uDither', 'uSunCorner', 'uNightMul']);
     gl.useProgram(cwCompProg);
     gl.uniform1i(cwCompU.tColor, 0);
     gl.uniform1i(cwCompU.tBloomA, 1);
@@ -4091,6 +4125,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
       gl.uniform3f(cwCompU.uLift, 0.010, 0.014, 0.028);
       gl.uniform2fv(cwCompU.uDither, cwDitherOfs);
       gl.uniform2f(cwCompU.uSunCorner, 0.5 + sunScreenX * 0.48, 0.92);
+      gl.uniform3f(cwCompU.uNightMul, nightMul[0], nightMul[1], nightMul[2]);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, cwDofTex);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, cwBloomATex);
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, cwBloomBTex);
@@ -4464,6 +4499,10 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
       night: +nightAmount.toFixed(3),
       nightUniformOk: !!(meshU && meshU.uNight),   // 著色器裡 uNight 有沒有解析到(diagnostic)
       lampGain: +lampGain().toFixed(3),
+      nightBright: +nightBright.toFixed(3),
+      nightMul: [+nightMul[0].toFixed(3), +nightMul[1].toFixed(3), +nightMul[2].toFixed(3)],
+      nightMulOk: !!(cwCompU && cwCompU.uNightMul),
+      nightBoostOk: !!(meshU && meshU.uNightBoost),
     };
   }
 
@@ -4483,6 +4522,8 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     // 夜間窗光(0 = 白天、1 = 深夜);pixel-ui 依畫面夜色強度呼叫
     setNightAmount,
     getNightAmount,
+    setNightBright,
+    getNightBright,
     // 真 3D 建築與地圖物件
     get has3D() { return meshLive(); },
     setMeshScene,

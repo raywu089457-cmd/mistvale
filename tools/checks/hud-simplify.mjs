@@ -92,12 +92,12 @@ try {
       const open = await L.ev(page, P => {
         const cam = document.querySelector('#hd2d-cam'), row = id => { const e = document.querySelector(id); return e ? { vis: P.vis(e), hit: P.vis(e) && P.hit(e), r: P.R(e), type: e.type, min: +e.min, max: +e.max, aria: e.getAttribute('aria-label'), tip: e.closest('label')?.dataset.tip, label: e.closest('label')?.querySelector('.cam-lab')?.textContent, out: e.closest('label')?.querySelector('output')?.textContent, val: +e.value } : null; };
         const rs = document.querySelector('#cam-panel [data-action=camReset]');
-        return { open: cam.classList.contains('open'), exp: cam.querySelector('[data-action=camMenu]').getAttribute('aria-expanded'), pitch: row('#cam-pitch'), dof: row('#cam-dof'), reset: rs ? { vis: P.vis(rs), hit: P.hit(rs), h: P.R(rs).h, aria: rs.getAttribute('aria-label'), tip: rs.dataset.tip } : null, panel: P.R(document.querySelector('#cam-panel')), vw: innerWidth, vh: innerHeight,
+        return { open: cam.classList.contains('open'), exp: cam.querySelector('[data-action=camMenu]').getAttribute('aria-expanded'), pitch: row('#cam-pitch'), dof: row('#cam-dof'), night: row('#cam-night'),   // 2026-11-29 夜間燈光亮度拉桿 reset: rs ? { vis: P.vis(rs), hit: P.hit(rs), h: P.R(rs).h, aria: rs.getAttribute('aria-label'), tip: rs.dataset.tip } : null, panel: P.R(document.querySelector('#cam-panel')), vw: innerWidth, vh: innerHeight,
           gone: ['camOrbitL', 'camOrbitR', 'camFx', 'camTilt', 'camTiltDown', 'camTiltUp'].filter(a => document.querySelector('[data-action=' + a + ']')) };
       });
       if (!open.open || open.exp !== 'true') fix(`${L1}/展開後面板沒開(open=${open.open}, expanded=${open.exp})`);
       if (open.gone.length) fix(`${L1}/旋轉／步進／✦ 鈕應已移除,還在:${open.gone.join(',')}`); else ok(`${L1}/旋轉(⟲ ⟳ 北)、✦、俯／仰步進鈕都已移除`);
-      for (const [nm, sl, lab, mn, mx] of [['俯仰', open.pitch, '俯仰', 13, 68], ['景深', open.dof, '景深', 0, 125]]) {
+      for (const [nm, sl, lab, mn, mx] of [['俯仰', open.pitch, '俯仰', 13, 68], ['景深', open.dof, '景深', 0, 125], ['亮度', open.night, '亮度', 0, 100]]) {
         if (!sl) { fix(`${L1}/缺「${nm}」拉桿`); continue; }
         const bad = [];
         if (sl.type !== 'range') bad.push('不是原生 range');
