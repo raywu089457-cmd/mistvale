@@ -38,8 +38,8 @@ void main() {
   c += normalIntensityTS(vN, 0.5) + bumpFromHeight(vPos, vN, hS, 1.0);
   c += vec3(heightBlend(0.3, 0.6, 0.5, 0.1), heightBlend4(vec4(0.1, 0.2, 0.3, 0.4), vec4(0.25), 0.1).x, snowCoverMask(vN, vPos.xz, 0.6));
   c += windOffset(vPos, 0.7, 1.0, vec4(0.7, 0.7, 0.5, 1.0));
-  c += vec3(sandSparkle(vPos, vN, vec3(0.0, 0.7, 0.7), vec3(0.3, 0.8, 0.3), 12.0, 0.2, 0.0, 0.0));
-  vec3 alb = vec3(0.5); float rough = 0.8; vec3 nn = vN; c += vec3(applyWetness(alb, rough, nn, vPos, 0.7, 0.8, 1.0, 0.8)) + alb + nn;
+  c += vec3(sandSparkle(vPos, vN, vec3(0.0, 0.7, 0.7), vec3(0.3, 0.8, 0.3), 12.0, 0.05, 0.5, 0.0));
+  vec3 alb = vec3(0.5); float rough = 0.8; vec3 nn = vN; c += vec3(applyWetness(alb, rough, nn, vPos, 0.3, 0.7, 0.8, 1.0, 0.8)) + alb + nn;
   c += vec3(caustics(vPos.xz, 1.0), causticsProjected(vPos, normalize(vec3(0.3, 0.9, 0.2)), 0.0, 1.0, 0.5), causticsZ(vPos, 1.0, 0.5)) * causticsDepthFade(1.0);
   c += waterColumn(vec3(0.5), 2.0, vec3(0.4, 0.1, 0.05), vec3(0.05, 0.2, 0.25)) + vec3(shoreFoam(0.05, vPos.xz, 1.0, 0.3), refractOffset(vN, 1.0, 0.02));
   c += flowNormalProc(vPos.xz, decodeFlow(vec2(0.7, 0.4)), 1.0, 0.3) + flowNormalTex(uN, vUv, vec2(0.3, 0.1), 1.0, 0.3);

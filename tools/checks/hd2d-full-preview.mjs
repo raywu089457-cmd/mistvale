@@ -23,6 +23,7 @@ const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
 page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') console.log('[page]', m.text()); });
 page.on('pageerror', e => console.log('[pageerror]', e.message));
 await page.goto(base + '/__blank.html');
+if (process.env.PREVIEW_TILE) await page.evaluate(t => { window.__TILE = t; }, +process.env.PREVIEW_TILE);   // 預覽用：放大每格以便檢視細節
 const save = (name, dataUrl) => { fs.writeFileSync(path.join(OUT, name), Buffer.from(dataUrl.split(',')[1], 'base64')); console.log('wrote', path.join('output/hd2d-full/modules', name)); };
 
 // ══════════ 1. sprite 法線 ══════════
@@ -151,7 +152,7 @@ const r3 = await page.evaluate(async () => {
   const G = await import('/src/hd2d-full/glsl-library.js');
   const CW = await import('/src/cw-materials.js');
   const det = CW.makeCwDetailTextures();
-  const T = 192, tiles = [];
+  const T = (typeof window !== "undefined" && window.__TILE) || 192, tiles = [];
   const PRE = `
 uniform sampler2DArray uA; uniform float uTime; in vec2 vUv; out vec4 hd_out;
 vec3 dAlb(vec2 uv, float layer) { return texture(uA, vec3(uv, layer)).rgb * 2.0; }
@@ -197,11 +198,11 @@ vec3 shade(vec2 uv) { vec3 pos = vec3(uv.x * 6.0, -0.4 - uv.x * 2.6, uv.y * 6.0)
 vec3 shade(vec2 uv) { vec3 pos = vec3(uv.x * 5.0, 0.0, uv.y * 5.0); vec3 N = vec3(0.0, 1.0, 0.0), L = normalize(vec3(-0.3, 0.8, 0.5));
   vec3 V = uv.y < 0.5 ? normalize(vec3(0.45, 0.62, 0.65)) : normalize(vec3(0.1, 0.8, 0.6));
   vec3 sand = dAlb(uv * 3.0, 0.0) * vec3(1.0, 0.86, 0.6);
-  float sp = sandSparkle(pos, N, V, L, 12.73, 0.3, 0.0, uTime); return lit(sand, N, L) + vec3(1.0, 0.92, 0.7) * sp * 2.6; }`);
+  float sp = sandSparkle(pos, N, V, L, 8.0, 0.06, 0.0, uTime); return lit(sand, N, L) + vec3(1.0, 0.92, 0.7) * sp * 4.0; }`);
   T0('T35 雨天濕潤（左乾／右濕＋積水）', ['wet', 'normalIntensity', 'triplanar'], `
-vec3 shade(vec2 uv) { vec2 u = uv * 2.0; vec3 pos = vec3(uv.x * 5.0, 0.0, uv.y * 5.0); vec3 n = vec3(0.0, 1.0, 0.0); vec3 L = normalize(vec3(-0.3, 0.7, 0.5)), V = normalize(vec3(0.0, 0.7, 0.7));
+vec3 shade(vec2 uv) { vec2 u = uv * 2.0; vec3 pos = vec3(uv.x * 5.0, 0.0, uv.y * 5.0); vec3 n = vec3(0.0, 1.0, 0.0); vec3 L = normalize(vec3(0.12, 0.42, -0.9)), V = normalize(vec3(0.0, 0.4, 0.92));   // 掠射視角、逆光（太陽在積水的鏡面方向附近）
   vec3 alb = vec3(0.7, 0.67, 0.62) * dAlb(u, 4.0); float rough = 0.85; vec3 nn = normalize(n + (dN(u, 4.0, 2.0) - vec3(0.0, 0.0, 1.0)).xzy * vec3(1.0, 0.0, 1.0));
-  float mask = 0.0; if (uv.x > 0.5) mask = applyWetness(alb, rough, nn, pos, 0.9, 0.7, uTime, 0.9);
+  float mask = 0.0; if (uv.x > 0.5) mask = applyWetness(alb, rough, nn, pos, dH(u, 4.0), 0.9, 0.7, uTime, 0.9);
   vec3 H = normalize(L + V); float spec = pow(max(dot(nn, H), 0.0), mix(12.0, 260.0, 1.0 - rough)) * (1.0 - rough) * 2.0;
   float fres = 0.04 + 0.96 * pow(1.0 - max(dot(nn, V), 0.0), 5.0);
   return lit(alb, nn, L) + vec3(1.0, 0.95, 0.85) * spec + skyCol(reflect(-V, nn)) * fres * mix(0.05, 1.0, mask); }`);
@@ -259,7 +260,7 @@ vec3 shade(vec2 uv) { bool small = uv.x < 0.4; vec2 size = small ? vec2(2.0, 2.0
   return { url: out.toDataURL('image/png'), errs, n: tiles.length };
 });
 if (r3.errs.length) { console.log('MATERIAL PREVIEW SHADER ERRORS:\n' + r3.errs.join('\n')); }
-save('materials.png', r3.url);
+save(process.env.PREVIEW_TILE ? 'materials-large.png' : 'materials.png', r3.url);
 
 // ══════════ 4. 天氣粒子（用 WEATHER shader 實際畫幾幀） ══════════
 const r4 = await page.evaluate(async () => {
