@@ -132,7 +132,7 @@ const REGION_TWEAK = {
   sea: { fogMul: 1.1, fogTint: [0.9, 1.02, 1.1], skyTint: [0.94, 1.02, 1.1], sunTint: [1, 1, 1], exp: 1.0 },
   mountain: { fogMul: 1.15, fogTint: [0.96, 0.98, 1.06], skyTint: [0.97, 0.99, 1.06], sunTint: [1, 1, 1.02], exp: 0.99 },
   heaven: { fogMul: 0.7, fogTint: [1.14, 1.06, 0.88], skyTint: [1.08, 1.04, 0.92], sunTint: [1.1, 1.04, 0.9], exp: 1.06 },
-  hell: { fogMul: 1.5, fogTint: [1.18, 0.78, 0.7], skyTint: [1.1, 0.78, 0.72], sunTint: [1.1, 0.8, 0.72], exp: 0.94 },
+  hell: { fogMul: 1.5, fogTint: [1.9, 0.62, 0.42], skyTint: [1.1, 0.78, 0.72], sunTint: [1.1, 0.8, 0.72], exp: 0.94 },
 };
 const mulv = (a, b) => [a[0] * b[0], a[1] * b[1], a[2] * b[2]];
 
@@ -197,7 +197,7 @@ export function createParams(init = {}) {
     const sunDirRaw = norm3(mix3(A.sunDirV, B.sunDirV, t));
     const moonDir = norm3(mix3(A.moonDirV, B.moonDirV, t));
     const wx = 1 - 0.62 * rain - 0.25 * snow;              // 雨雪遮掉直射光
-    const sunI = f('sun') * wx * (1 - C.indoor * 0.92);
+    const sunI = f('sun') * wx * (1 - C.indoor * 0.95);
     const moonI = f('moon') * (1 - 0.35 * rain) * (1 - C.indoor * 0.9);
     const sunColL = mulv(mix3(A.sunColL, B.sunColL, t), tw.sunTint);
     const moonColL = mix3(A.moonColL, B.moonColL, t);

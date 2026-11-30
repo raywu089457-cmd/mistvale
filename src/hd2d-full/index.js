@@ -310,8 +310,10 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
   }
   function lodCam(x, y, z, r) {
     const d = Math.max(2, Math.hypot(x - cam.pos[0], y - cam.pos[1], z - cam.pos[2]) - r), ppu = cam.focalPx / d * (ih / cam.cssH);
-    let l = 1;
-    while (l < terrain.LODS.length - 1 && terrain.LODS[l + 1] * ppu < tier.lodPx) l++;
+    // 有人走動的島面固定用 .5 格(拉近時 .25)，高度誤差才不會讓腳底浮空或陷下去；遠山、海岸外圍才降 LOD
+    const play = Math.hypot(x + 15, z) < 62, top = play ? 1 : terrain.LODS.length - 1;
+    let l = tier === TIERS.high && 0.5 * ppu > 16 ? 0 : 1;
+    while (l < top && l < terrain.LODS.length - 1 && terrain.LODS[l + 1] * ppu < tier.lodPx) l++;
     return l;
   }
   function tri(prog) { void prog; gl.drawArrays(gl.TRIANGLES, 0, 3); }

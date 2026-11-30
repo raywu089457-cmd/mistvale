@@ -81,6 +81,8 @@ Surf shadeGround(vec3 wp, vec3 N, float ao, vec2 texel, float dist) {
   Surf s; float snowLand;
   vec4 bw = biomeWeights(texel, snowLand);
   vec3 col = toLin(groundAlbedo(wp, bw, N.y)), gN = N;
+  col *= mix(1.9, 1.0, smoothstep(0.0, 0.075, dot(col, vec3(0.30, 0.59, 0.11))));   // 密林底色太黑，抬暗部免得夜裡整片死黑
+  col = mix(vec3(dot(col, vec3(0.30, 0.59, 0.11))), col, mix(0.84, 1.0, smoothstep(0.35, 0.8, bw.x)));   // 野外底色原圖偏螢光，收一點
   float near = smoothstep(150.0, 45.0, dist);
   float n1 = vnoise(wp.xz * 0.55 + 3.0), n2 = vnoise(wp.xz * 2.3 - 9.0);
   float cliff = smoothstep(0.90, 0.70, N.y + (n2 - 0.5) * 0.08);

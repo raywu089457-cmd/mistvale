@@ -91,6 +91,37 @@
 | T41 | §3 | 資料驅動鏡頭 | 鏡頭行為資料表（自由、聚焦建築、首領、開場），只調對焦／FOV 微調，不轉方位角 | 單元測試 |
 | T42 | §6.1 | 小 FOV 透視 | 水平 30–35° 等效、預設俯角 32°，直向見原則 7 | 各視窗換算測試 |
 
+### 2.1 第一波完成狀況（檔案:函式；截圖在 output/hd2d-full/core/）
+
+狀態：完成＝照驗收看過；部分＝能用但少了右欄寫的東西；未接＝模組或規格有、場景還沒用到。
+
+| ID | 狀態 | 檔案:函式 | 證據／還缺什麼 |
+|---|---|---|---|
+| T01 | 完成 | index.js:present、mkGBuffer；glsl-common.js:GOUT_GLSL；glsl-post.js:DEBUG_FS | dbg-*.png 八個檢視 |
+| T02 | 部分 | terrain-mesh.js:createTerrain；index.js:lodCam；glsl-lighting.js:ATMO_FS | 走動島面固定 .5 格：平均誤差 .002，99.5% < .05，最陡坡單點到 .39（雙線性 vs 三角形）；拉近用 .25 格最大 .094 |
+| T03 | 完成 | sprites.js（每格法線、2.5 ms／幀預算）；sprite-normals.js | dbg-normal.png |
+| T04 | 完成 | sprites.js 立牌頂點與 gl_FragDepth | d-p13、d-day、d-p68 |
+| T05 | 完成 | sprites.js:cellHint；pixel-world.js:drawBodySliced 的 frameCell | 合成後整格算法線 |
+| T06 | 完成 | shadows.js:addProxy；sprites.js:castShadow3D | 代理只進陰影圖 |
+| T07 | 部分 | meshes3d.js:meshShadow 的 uSway | 目前 uSway = 0（影子不擺，換取靜態快取），第二波接 |
+| T08 | 完成 | shadows.js；glsl-lighting.js:sunVis、csmLevel | 靜止時 0 次重畫 |
+| T09 | 完成 | glsl-lighting.js:sscs | |
+| T10 | 完成 | glsl-lighting.js:sunVis(sprite) | 腳底錨點＋高度 |
+| T11 | 完成 | glsl-lighting.js:hemiAmbient；params.js fill | |
+| T12 | 完成 | index.js:present 的 fx 前後兩段；fx-table.js:fxPass | |
+| T13 | 未接 | dof-director.js | 掛點 index.js:setFocus({dist,range,tilt,k}) |
+| T14 | 完成 | sprites.js 特效著色器的深度淡出 | |
+| T15 | 未做 | | 掛點 index.js:present 的 late 特效段 |
+| T16–T18 | 完成 | glsl-post.js:cocAt、DOF_*；optics.js | dbg-coc.png |
+| T19、T20 | 完成 | glsl-post.js:BLOOM_*、GRADE_FS | 白天草地不泛白 |
+| T21 | 完成 | index.js:stepLut；lut.js；glsl-post.js:lut | 時段與地區都混合 |
+| T22、T23 | 完成 | params.js；glutil.js:createPgBlock；index.js:setTimeOfDay | 室內參數有，場景還沒有呼叫點（setIndoor） |
+| T24–T38 | 部分 | glsl-materials.js | T24、T28、T29、T31、T32、T33、T38 已有可用版本；T25、T27、T30、T34、T35（只有變暗變滑）、T36（無折射）、T37 等第二波換上 glsl-library |
+| T39 | 完成 | glsl-post.js:EASU_FS、RCAS_FS | d-phone.png（0.6×） |
+| T40 | 完成 | index.js:governorStep；governor.js | 級距 1／.85／.72／.6 |
+| T41 | 未接 | cameras.js | |
+| T42 | 完成 | camera.js；optics.js:fovFor | 直向垂直 FOV 上限 45° |
+
 明確不適用（不做，原因寫在這）：引擎版本辨識、pak／加密、DLSS 二進位、Steam、CRI 音訊、Aftermath、OIDN（文件自己標「用途未證實」）。
 
 ## 3. 模組與介面（純 JS 模組不碰 GL，可用 node 測）
