@@ -1883,8 +1883,10 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     const u=dw/100,ux=Math.round(mo.ux*u)*fwd,uy=Math.round(mo.uy*u),sp=Math.max(1,Math.min(c-1,Math.round(split)));
     g.save();if(flip){g.translate(dx+dw,dy);g.scale(-1,1);dx=0;dy=0;}
     const sh=sp*dw/c;
+    g.frameCell?.(sx,sy,c,c);   // HD-2D 法線圖以整格為單位算,上下兩段才不會有接縫
     g.drawImage(img,sx,sy+sp,c,c-sp,dx,dy+sh,dw,dw-sh);
     g.drawImage(img,sx,sy,c,sp,dx+ux,dy+uy,dw,sh);
+    g.frameCell?.(null);
     g.restore();}
   // 新規格英雄:依動作時間軸挑格(sprites/SPRITE_VISUAL_BIBLE.md §9.2 動畫時間表)。回傳 {act,i,pose}(pose 給驗收 hook)。
   // vdir:四方向(上 Up 正背面、下 Down 正面、左右 = 側面;左用烘好的 Left 列)。戰鬥一律側面。

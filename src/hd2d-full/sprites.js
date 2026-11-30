@@ -186,10 +186,11 @@ export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy 
   }
   // T03:法線圖(sprite-normals.js)。以「畫到的來源格子」為單位,按毫秒預算分批算;沒算好的格子由著色器用梯度即時算。
   // 一直重傳的圖(即時特效)跟太大的格子不算。
-  let hasN = false, nCv = null, nCx = null;
+  let hasN = false, nCv = null, nCx = null, cellHint = null;
   const N_MAX = 384;
   function dropNormal(e) { if (!e.nrm) return; gl.deleteTexture(e.nrm); e.nrm = null; e.cells = null; e.bytes -= e.w * e.h * 4; bytes -= e.w * e.h * 4; }
   function cellNormal(e, img, sx, sy, sw, sh) {
+    if (cellHint) [sx, sy, sw, sh] = cellHint;
     sx = Math.round(sx); sy = Math.round(sy); sw = Math.round(sw); sh = Math.round(sh);
     const k = sy * 16384 + sx;
     if (e.cells?.has(k)) return true;
@@ -438,6 +439,7 @@ export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy 
       getLineDash() { return s.dash.slice(); },
       clip() {}, fillText() {}, strokeText() {}, measureText() { return { width: 0 }; },
       // 特效 id → 景深前/後(fx-table.js 的資料表);fxTag(null) 還原
+      frameCell(x, y, w, h) { cellHint = x === null ? null : [x, y, w, h]; },   // 一格分幾段畫時,先講整格在哪
       fxTag(id) { tagLayer = id ? { dof: 'fx', notdof: 'late', ui: 'ui' }[fxPass(id)] : null; },
     };
     return g;

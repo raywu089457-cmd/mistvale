@@ -42,7 +42,7 @@ vec4 biomeWeights(vec2 t, out float snowLand) {
   return biomeW(a) * w00 + biomeW(b) * w10 + biomeW(c) * w01 + biomeW(d) * w11;
 }
 // 掛點 T32(草/土/石/雪高度混合)、T25(石板路 POM)、T34(閃砂)、T30(焦散)、T35(濕潤)
-vec3 groundAlbedo(vec3 wp, vec4 bw) {
+vec3 groundAlbedo(vec3 wp, vec4 bw, float ny) {
   vec2 iso = vec2((wp.x - wp.z) * 9.0, (wp.x + wp.z) * 4.5);
   float n = vnoise(wp.xz * 0.9) * 0.6 + vnoise(wp.xz * 2.7) * 0.4;
   vec3 col = mix(vec3(0.30, 0.46, 0.24), vec3(0.38, 0.54, 0.26), n);
@@ -58,7 +58,7 @@ vec3 groundAlbedo(vec3 wp, vec4 bw) {
     vec2 v = (iso - uVillageBox.xy) / uVillageBox.zw;
     vec4 t = texSharp(uVillage, v);
     float inside = (v.x > 0.0 && v.x < 1.0 && v.y > 0.0 && v.y < 1.0) ? 1.0 : 0.0;
-    col = mix(col, t.rgb / max(t.a, 0.02), smoothstep(0.3, 0.7, t.a) * inside);
+    col = mix(col, t.rgb / max(t.a, 0.02), smoothstep(0.3, 0.7, t.a) * inside * smoothstep(0.80, 0.93, ny));   // 村莊圖層的草邊不要流到斜坡上
   }
   return col;
 }
@@ -80,7 +80,7 @@ float triHeight(vec3 wp, vec3 N, float layer, float s) {
 Surf shadeGround(vec3 wp, vec3 N, float ao, vec2 texel, float dist) {
   Surf s; float snowLand;
   vec4 bw = biomeWeights(texel, snowLand);
-  vec3 col = toLin(groundAlbedo(wp, bw)), gN = N;
+  vec3 col = toLin(groundAlbedo(wp, bw, N.y)), gN = N;
   float near = smoothstep(150.0, 45.0, dist);
   float n1 = vnoise(wp.xz * 0.55 + 3.0), n2 = vnoise(wp.xz * 2.3 - 9.0);
   float cliff = smoothstep(0.90, 0.70, N.y + (n2 - 0.5) * 0.08);
@@ -140,7 +140,7 @@ Surf shadeMesh(vec3 wp, vec3 N, vec3 col, vec4 surf, vec2 uv, int mat, vec2 texe
   Surf s; vec3 gN = N;
   float layer = floor(surf.x * (255.0 / 16.0) + 0.5), near = smoothstep(120.0, 40.0, dist);
   vec4 d = texture(uCwA, vec3(uv, layer));
-  s.alb = toLin(col) * detailMul(d, mix(0.35, 0.62, near), 1.1);
+  s.alb = toLin(col) * detailMul(d, mix(0.30, 0.52, near), 1.05);
   s.rough = clamp(surf.y * (1.15 - 0.30 * d.a), 0.12, 1.0);
   float hC = texture(uCwH, vec3(uv, layer)).a;
   N = bumpN(dFdx(wp), dFdy(wp), N, dFdx(hC), dFdy(hC), BUMP * 0.55 * near);
