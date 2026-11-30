@@ -18,6 +18,9 @@
 const MAXN = 4096;
 const INF = 1e20;
 const v1 = new Int32Array(MAXN), z1 = new Float64Array(MAXN + 2);
+// 暫存緩衝（同尺寸重複利用，避免每張圖配置/GC）
+const pool = new Map();
+function buf(name, Type, len) { const k = name; let b = pool.get(k); if (!b || b.length < len) { b = new Type(len); pool.set(k, b); } return b.subarray(0, len); }
 
 // 一維平方距離轉換（Felzenszwalb）。in/out 皆長度 n 的 Float64 視圖
 function edt1d(g, n, d) {
@@ -41,13 +44,13 @@ function edt1d(g, n, d) {
 function distanceInside(mask, cw, ch, out) {
   // 加 1px 外框，讓貼著格邊的 sprite 也當成有邊（格外視為透明）
   const W = cw + 2, H = ch + 2;
-  const g = new Float64Array(W * H), tmp = new Float64Array(W * H);
+  const g = buf('edtG', Float64Array, W * H), tmp = buf('edtT', Float64Array, W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const inside = x > 0 && y > 0 && x <= cw && y <= ch && mask[(y - 1) * cw + (x - 1)];
     g[y * W + x] = inside ? INF : 0;
   }
   // 欄
-  const colIn = new Float64Array(Math.max(W, H)), colOut = new Float64Array(Math.max(W, H));
+  const colIn = buf('edtCi', Float64Array, Math.max(W, H)), colOut = buf('edtCo', Float64Array, Math.max(W, H));
   for (let x = 0; x < W; x++) {
     for (let y = 0; y < H; y++) colIn[y] = g[y * W + x];
     edt1d(colIn, H, colOut);
@@ -65,7 +68,7 @@ function distanceInside(mask, cw, ch, out) {
 
 function blur121(src, cw, ch, dst, weightMask) {
   // 可分離 [1 2 1]/4；格外（與 weightMask=0 的像素）以 0 計，對 d 與 L 的用途不同：d 用 plain，L 用 mask 正規化
-  const t = new Float32Array(cw * ch);
+  const t = buf('blurT', Float32Array, cw * ch);
   for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
     const i = y * cw + x;
     const a = x > 0 ? src[i - 1] : 0, b = src[i], c = x < cw - 1 ? src[i + 1] : 0;
@@ -80,7 +83,8 @@ function blur121(src, cw, ch, dst, weightMask) {
 }
 
 function processCell(rgba, W, x0, y0, cw, ch, o, out) {
-  const mask = new Uint8Array(cw * ch), L = new Float32Array(cw * ch);
+  const mask = buf('mask', Uint8Array, cw * ch), L = buf('L', Float32Array, cw * ch);
+  mask.fill(0); L.fill(0);
   let minx = cw, maxx = -1, miny = ch, maxy = -1, count = 0;
   for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
     const p = ((y0 + y) * W + (x0 + x)) * 4, i = y * cw + x;
@@ -100,10 +104,10 @@ function processCell(rgba, W, x0, y0, cw, ch, o, out) {
   const size = Math.max(maxx - minx + 1, maxy - miny + 1);
   const R = o.bevel > 0 ? o.bevel : Math.max(2, Math.min(6, Math.round(size * 0.07)));
   const R2 = Math.max(R * 2, size * 0.32);   // 圓頂尺度
-  const d = new Float32Array(N);
+  const d = buf('d', Float32Array, N);
   distanceInside(mask, cw, ch, d);
   // 高度：bevel 圓弧 + 圓頂
-  const hgt = new Float32Array(N);
+  const hgt = buf('hgt', Float32Array, N); hgt.fill(0);
   for (let i = 0; i < N; i++) {
     if (!mask[i]) continue;
     const dd = d[i];                                       // 邊緣像素 d=1
@@ -113,10 +117,10 @@ function processCell(rgba, W, x0, y0, cw, ch, o, out) {
     hgt[i] = bev + o.volume * dome;
   }
   // 平滑（階梯邊）：先對高度做 [1 2 1]；格外與透明視為 0 高度（邊緣自然收尾）
-  const hs = new Float32Array(N);
+  const hs = buf('hs', Float32Array, N);
   blur121(hgt, cw, ch, hs);
   // 明度高頻：L − blur(L)，以 alpha 正規化，避免輪廓外的 0 把邊緣拉暗
-  const Lm = new Float32Array(N), Wm = new Float32Array(N), Lb = new Float32Array(N), Wb = new Float32Array(N);
+  const Lm = buf('Lm', Float32Array, N), Wm = buf('Wm', Float32Array, N), Lb = buf('Lb', Float32Array, N), Wb = buf('Wb', Float32Array, N);
   for (let i = 0; i < N; i++) { Lm[i] = L[i]; Wm[i] = mask[i]; }
   blur121(Lm, cw, ch, Lb); blur121(Wm, cw, ch, Wb);
   const detailAmp = o.detail * R * 0.9;

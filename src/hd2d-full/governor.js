@@ -6,7 +6,7 @@
 //   - 取樣先丟掉離群值（< 0 或 > 6×target，通常是分頁切換／卡頓），再做指數平均。
 //   - 降級：平均 > target·downRatio 連續 downFrames 幀（預設 40 幀 ≈ 0.7s）。
 //   - 升級：平均 < target·upRatio 連續 upFrames 幀（預設 240 幀 ≈ 4s）且距上次切換 ≥ cooldownFrames。
-//     剛升上來 3 秒內又被打回 → 這一級的升級等待加倍（最多 4 倍，約 30 秒後一格格衰減），防來回震盪。
+//     剛升上來約 6 秒內（360 幀）又被打回 → 這一級的升級等待加倍（最多 4 倍，約 30 秒後一格格衰減），防來回震盪。
 //   - 一次只動一級；切換後平均重設為目標值，避免立刻再切。
 export function createGovernor({
   tiers = [1, 0.85, 0.7, 0.6], targetMs = 16.7, downRatio = 1.12, upRatio = 0.72,
@@ -25,7 +25,7 @@ export function createGovernor({
       else if (ema < targetMs * upRatio) { under++; over = 0; }
       else { over = Math.max(0, over - 1); under = Math.max(0, under - 1); }
       if (over >= downFrames && tier < tiers.length - 1) {
-        if (frame - lastUpFrame < 180) pen[tier] = Math.min(3, pen[tier] + 1);   // 剛升上來就掉
+        if (frame - lastUpFrame < 360) pen[tier] = Math.min(3, pen[tier] + 1);   // 剛升上來就掉
         tier++; over = 0; under = 0; since = 0; ema = targetMs;
       } else if (tier > 0 && since >= cooldownFrames && under >= upFrames * (1 + pen[tier - 1])) {
         tier--; lastUpFrame = frame; over = 0; under = 0; since = 0; ema = targetMs;

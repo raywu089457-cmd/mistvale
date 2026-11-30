@@ -315,7 +315,7 @@ export function createParams(init = {}) {
     },
     state() { return cache || (cache = evaluate()); },
     // 目前時間軸對應的 LUT：兩個 slot 名稱與內插量（renderer 在 GPU 混兩張 LUT）
-    lutSlots() { const { a, b, t } = slotsAt(C.timeP); return { a, b, t }; },
+    lutSlots() { const { a, b, t } = slotsAt(C.timeP); return { a, b, t, main: t < 0.5 ? a : b }; },
     region() { return S.region; },
     // 依 PG_LAYOUT 寫進 Float32Array（預設新建）。可直接 bufferSubData 到 UBO。
     pack(out = new Float32Array(PG_FLOATS)) {

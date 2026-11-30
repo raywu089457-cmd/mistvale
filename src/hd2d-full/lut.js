@@ -120,22 +120,22 @@ export function mixLUT(a, b, t, out = new Uint8Array(a.length)) {
 // 基底：白天乾淨偏暖、黃昏橘紫、夜晚冷藍但燈火保留暖色、深夜更靜。陰影一律往藍紫偏（不往青綠偏，膚色才不會發綠）。
 const BASE = {
   day: { temp: 0.20, tint: 0.00, sat: 1.07, vibrance: 0.10, contrast: 1.06, shadow: [0.004, 0.004, 0.016], mid: [0.004, 0.002, -0.002], high: [0.006, 0.003, -0.004], floor: 0.012, floorTint: [0.0, 0.0, 0.6], roll: 0.30 },
-  dusk: { temp: 0.40, tint: 0.10, sat: 1.12, vibrance: 0.10, contrast: 1.06, shadow: [0.012, 0.004, 0.030], mid: [0.010, 0.000, -0.006], high: [0.016, 0.006, -0.010], floor: 0.016, floorTint: [0.2, 0.0, 0.8], roll: 0.32 },
-  night: { temp: -0.34, tint: 0.04, sat: 0.92, vibrance: 0.06, contrast: 1.02, shadow: [-0.004, 0.004, 0.034], mid: [-0.004, 0.000, 0.014], high: [0.010, 0.004, -0.006], floor: 0.026, floorTint: [0.0, 0.1, 0.9], roll: 0.30 },
-  late: { temp: -0.42, tint: 0.06, sat: 0.86, vibrance: 0.04, contrast: 1.01, shadow: [-0.006, 0.002, 0.040], mid: [-0.006, 0.000, 0.018], high: [0.008, 0.002, -0.004], floor: 0.032, floorTint: [0.0, 0.1, 1.0], roll: 0.30 },
+  dusk: { temp: 0.34, tint: 0.10, sat: 1.12, vibrance: 0.10, contrast: 1.06, shadow: [0.012, 0.004, 0.030], mid: [0.010, 0.000, -0.006], high: [0.016, 0.006, -0.010], floor: 0.016, floorTint: [0.2, 0.0, 0.8], roll: 0.32 },
+  night: { temp: -0.34, tint: 0.04, sat: 0.92, vibrance: 0.06, contrast: 1.02, shadow: [-0.004, 0.004, 0.034], mid: [-0.004, 0.000, 0.014], high: [0.010, 0.004, -0.006], floor: 0.022, floorTint: [0.0, 0.1, 0.9], roll: 0.30 },
+  late: { temp: -0.42, tint: 0.06, sat: 0.86, vibrance: 0.04, contrast: 1.01, shadow: [-0.006, 0.002, 0.040], mid: [-0.006, 0.000, 0.018], high: [0.008, 0.002, -0.004], floor: 0.026, floorTint: [0.0, 0.1, 1.0], roll: 0.30 },
 };
 // 地區偏移：加在基底上（數值欄位相加，陣列逐項相加，sat/contrast 相乘）
 const BIOME_DELTA = {
   village: {},
   forest: { temp: -0.04, tint: -0.03, sat: 1.04, vibrance: 0.04, mid: [-0.002, 0.004, 0.0] },
   taiga: { temp: -0.12, sat: 0.94, contrast: 0.99, mid: [-0.002, 0.002, 0.008] },
-  desert: { temp: 0.20, tint: 0.02, sat: 1.02, contrast: 1.04, high: [0.008, 0.002, -0.010], roll: 0.06 },
+  desert: { temp: 0.10, tint: 0.02, sat: 1.02, contrast: 1.04, high: [0.008, 0.002, -0.010], roll: 0.06 },
   plain: { temp: 0.04, sat: 1.04, contrast: 0.98, floor: 0.004 },
-  snow: { temp: -0.18, sat: 0.9, contrast: 0.97, shadow: [-0.004, 0.0, 0.020], floor: 0.014 },
+  snow: { temp: -0.10, sat: 0.9, contrast: 0.97, shadow: [-0.004, 0.0, 0.020], floor: 0.006 },
   sea: { temp: -0.10, tint: -0.04, sat: 1.04, high: [-0.004, 0.004, 0.010], mid: [-0.004, 0.002, 0.008] },
   mountain: { temp: -0.08, sat: 0.92, contrast: 1.05, shadow: [-0.002, 0.0, 0.014] },
-  heaven: { temp: 0.26, tint: 0.02, sat: 1.0, contrast: 0.92, vibrance: 0.04, floor: 0.02, high: [0.012, 0.010, -0.002], roll: 0.12 },
-  hell: { temp: 0.30, tint: 0.10, sat: 1.1, contrast: 1.12, shadow: [0.020, -0.004, -0.006], mid: [0.014, -0.004, -0.008], high: [0.014, 0.0, -0.010], floor: 0.0 },
+  heaven: { temp: 0.14, tint: 0.02, sat: 1.0, contrast: 0.92, vibrance: 0.04, floor: 0.004, high: [0.012, 0.010, -0.002], roll: 0.12 },
+  hell: { temp: 0.16, tint: 0.10, sat: 1.1, contrast: 1.12, shadow: [0.020, -0.004, -0.006], mid: [0.014, -0.004, -0.008], high: [0.014, 0.0, -0.010], floor: 0.0 },
 };
 function compose(base, d) {
   const o = { ...DEF, ...base };
