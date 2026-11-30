@@ -14,6 +14,7 @@ import {pickHeroLine} from './hero-chatter.js';
 import {isRealNight} from './real-clock.js';   // 2026-11-26 拿掉遊戲內日夜:英雄的夜晚台詞看真實時間
 import {createGLRenderer,tagPattern} from './gl-renderer.js';
 import {createHD2DRenderer} from './hd2d-webgl2.js';
+import {createHD2DFullRenderer} from './hd2d-full/index.js';
 import {layoutMapLabels} from './map-labels.js';
 import {vdir4,DIR_ACT,dirSuffix,leftRow,facingOk,VDIR_TO_DIR4} from './dir4.js';   // 4 方向(2026-11-13,docs/DV2-ADOPTION-PLAN.md Phase 2)
 import {createLiveFxPool,worldToFxRel,liveTuneOf,worldToFxPx} from './pixelfx-runtime.js';
@@ -696,7 +697,9 @@ export function createWorld(canvas,{onSelect=()=>{},onPlace=()=>{},getState=()=>
   const hd2dWanted=glWanted&&rendererParam!=='gl2d';
   let glCanvas=null,glr=null;
   if(glWanted){glCanvas=makeCanvas(canvas.width||800,canvas.height||500);glCanvas.setAttribute('aria-hidden','true');glCanvas.style.cssText='position:fixed;left:0;top:0;pointer-events:none;image-rendering:pixelated';
-    glr=hd2dWanted?createHD2DRenderer(glCanvas,{onLost:()=>useGL(false),onRestored:()=>useGL(true)}):null;
+    // 2026-12-01:預設用 HD-2D 全套管線(src/hd2d-full/);?renderer=hd2d1 = 舊的 hd2d-webgl2;沒有浮點渲染目標時自動退回舊管線
+    const glOpts={onLost:()=>useGL(false),onRestored:()=>useGL(true)};
+    glr=hd2dWanted?((rendererParam!=='hd2d1'&&createHD2DFullRenderer(glCanvas,glOpts))||createHD2DRenderer(glCanvas,glOpts)):null;
     if(!glr)glr=createGLRenderer(glCanvas,{onLost:()=>useGL(false),onRestored:()=>useGL(true)});
     if(glr&&canvas.parentNode)canvas.parentNode.insertBefore(glCanvas,canvas);else glr=glCanvas=null;}
   const glKeep=glr;   // 繪製器本體:context 遺失時 glr 設 null 退回 2D,恢復後再接回
@@ -2745,7 +2748,8 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
       if(rec)bgKey=vk;}
     }
     if(glr&&shadowsOn)glr.composite(SHADOW_ALPHA);   // GL / HD-2D:影子 FBO(present 時先畫好)壓在 3D 地面上、立牌物件底下
-    if(glr&&liveFx.hasBack())liveFx.drawBack(g,fxScreenPoint,scale);
+    // setLayer 只有新管線認得(舊後端沒有這個函式 = 不做事):告訴它接下來畫的是 sprite、景深前特效、景深後特效還是介面
+    if(glr&&liveFx.hasBack()){hd2d?.setLayer?.('fx');liveFx.drawBack(g,fxScreenPoint,scale);hd2d?.setLayer?.('sprite');}
     const all=[];
     // 會動的單位跟建築的前後:HD-2D 模式下以真實 3D 鏡頭深度 (-viewZ) 排序,並沿任意 360° 鏡頭水平射線檢查建築佔地前後關係!
     const baseDepthKey=(x,z,bias=0)=>hd2d?(-hd2d.screenPoint(x,z).vz+bias):(x+z+bias);
@@ -2863,15 +2867,18 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
       compValid=true;
     }
     // 戰鬥中的獵人被前面的大魔物/樹/山擋住時,疊一層半透明的自己(2D 覆蓋層不受 3D 地形遮擋)。
-    hd2d?.setOverlay2D();
+    hd2d?.setOverlay2D();hd2d?.setLayer?.('late');
     for(const h of state.hunters||[]){const s0=scale;if(hd2d&&Number.isFinite(h.x)){const p=screenPoint(h.x,h.z);if(p.behind)continue;scale=p.s||scale;}try{ghostHunter(h);}finally{scale=s0;}}
+    hd2d?.setLayer?.('ui');
     for(const f of overlays.splice(0))f();
+    hd2d?.setLayer?.('fx');
     flushTopVfx();
     if(document.body.dataset.artReview==='1')uiLabels.length=0;
     drawShotArrows();
     // T69:死亡動畫先畫、實時特效後畫 —— 確保技能演出蓋在倒下的魔物上。
-    {const fxList=state.effects||[];dmgPlaced.length=0;for(const e of fxList)if(e.type==='death')drawEffect(e);for(const e of fxList)if(e.type!=='death')drawEffect(e);}
+    {const fxList=state.effects||[];dmgPlaced.length=0;hd2d?.setLayer?.('sprite');for(const e of fxList)if(e.type==='death')drawEffect(e);hd2d?.setLayer?.('fx');for(const e of fxList)if(e.type!=='death')drawEffect(e);}
     if(liveFx.hasAny())liveFx.drawFront(g,fxScreenPoint,scale);
+    hd2d?.setLayer?.('ui');
     drawChatter();
     hd2d?.setOverlay2D();
     // 動作實驗室預覽:直接把那一格畫在畫面中央(純預覽,不影響模擬)
@@ -2894,6 +2901,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     }
     // T130:鐵匠鋪煙囪煙霧。
     if(quality&&smokeSpot&&(state.buildings?.forge||0)>0&&!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
+      hd2d?.setLayer?.('fx');
       if(hd2d&&smokeSpot.wx!=null)hd2d.setEntity3D(smokeSpot.wx,smokeSpot.wz,0,2.5);
       const lv=state.buildings.forge,cx=smokeSpot.x,cy=smokeSpot.y,k=Math.max(.75,smokeSpot.ps||scale);
       const puffs=[];
@@ -2914,7 +2922,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     }else{
       globalThis.__mistvaleSmoke={count:0,minY:null,spot:smokeSpot,last:[]};
     }
-    hd2d?.setOverlay2D();
+    hd2d?.setLayer?.('ui');hd2d?.setOverlay2D();
     const camCenterXZ=hd2d?hd2d.targetXZ():{x:(cam.x/PX+cam.y/PY)/2,z:(cam.y/PY-cam.x/PX)/2};
     const cb=biomeAt(camCenterXZ.x,camCenterXZ.z);
     const wetBe=['village','meadow','forest','birch','taiga','mountain'].includes(cb);

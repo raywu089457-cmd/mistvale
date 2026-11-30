@@ -4589,3 +4589,10 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     resetStats() { for (const k in uns) delete uns[k]; uploads = 0; },
   };
 }
+
+// 2026-12-01 exp/hd2d-full:新管線(src/hd2d-full/)重用的純資料與純函式。只多 export,舊管線的行為沒有改。
+export {
+  buildWorldData, interleaveMesh, decorHash, smoothstep as smoothstepJS,
+  TAU, WORLD_TO_LOGICAL, VC_X, VC_Z, MAP_RES, MAP_WORLD, TEXEL_WORLD, MAP_MIN_X, MAP_MIN_Z,
+  H_MIN, H_MAX, MAX_VIEW_Z, VILLAGE_H, DECOR_SCALE, FACE_CAMERA, MESH_STRIDE,
+};

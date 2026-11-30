@@ -393,11 +393,13 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
     for (const b of blasts) {
       if (b.delay > 0 || !b.bbB) continue;
       const p = worldToScreen(b.x, b.z);
+      ctx.fxTag?.(b.id);   // HD-2D 全套管線:特效 id 決定畫在景深前或景深後(fx-layers.js);其他畫布沒有這個函式
       if (blitLayer(ctx, b, true, p, scale)) {
         drawnCount++; seenIds.add(b.id);
         lastDraw = { id: b.id, layer: 'back', x: Math.round(p.x), y: Math.round(p.y), t: +b.fx.t.toFixed(2) };
       }
     }
+    ctx.fxTag?.(null);
     ctx.restore();
   }
 
@@ -415,11 +417,13 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
     items.sort((a, q) => (a.b.over - q.b.over) || (a.sort - q.sort));
     for (const it of items) {
       const p = worldToScreen(it.b.x, it.b.z);
+      ctx.fxTag?.(it.b.id);
       if (blitLayer(ctx, it.b, false, p, scale)) {
         drawnCount++; seenIds.add(it.b.id);
         lastDraw = { id: it.b.id, layer: 'front', x: Math.round(p.x), y: Math.round(p.y), t: +it.b.fx.t.toFixed(2) };
       }
     }
+    ctx.fxTag?.(null);
     ctx.restore();
   }
 
