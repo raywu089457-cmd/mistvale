@@ -66,7 +66,7 @@ vec3 pointLights(vec3 P, vec3 N, vec3 V, vec3 alb, float rough, float wrap, floa
     if (d2 >= m2) continue;
     float w = 1.0 - d2 / m2, dl = sqrt(d2); vec3 L = d / max(dl, 0.05);
     float ndl = dot(N, L), dif = max(0.0, (ndl + wrap) / (1.0 + wrap));
-    float att = w * w * 3.2 / (d2 + 1.2);
+    float att = w * w * 1.9 / (d2 + 1.2);
     o += uPtCol[i].rgb * att * (alb * dif * mix(1.0, ao, 0.5) + vec3(ggx(N, V, L, rough) * max(ndl, 0.0) * 0.6));
   }
   return o;
@@ -125,7 +125,7 @@ void main() {
   if (id == 3) { float fr = pow(1.0 - max(dot(N, V), 0.0), 3.0); lit += skyBase(reflect(-V, N)) * (0.06 + 0.5 * fr); }
   lit += pointLights(P, N, V, alb, rough, sprite ? 0.5 : (plant ? 0.4 : 0.12), ss);
   if (wet > 0.01) { float fr = 0.03 + 0.5 * pow(1.0 - max(dot(N, V), 0.0), 4.0); lit += skyBase(reflect(-V, N)) * fr * wet * ao; }
-  lit += alb * emisOf(c.r);
+  lit += alb * emisOf(c.r) * 0.62;
   o = vec4(lit, 1.0);
 }`;
 

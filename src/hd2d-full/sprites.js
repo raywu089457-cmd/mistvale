@@ -8,7 +8,8 @@ import { WORLD_TO_LOGICAL, TAU } from '../hd2d-webgl2.js';
 import { parseColorForGL } from '../gl-renderer.js';
 import { VS_HEAD, FS_HEAD, GOUT_GLSL, SHARP_GLSL } from './glsl-common.js';
 import { MAT_SPRITE } from './glsl-materials.js';
-import { FX_LAYER } from './fx-layers.js';
+import { fxPass } from './fx-table.js';
+import { buildSpriteNormal } from './sprite-normals.js';
 
 export const SPRITE_FL = 24;
 export const LIT_UNITS = 7;
@@ -109,7 +110,7 @@ export const SPRITE_PROGRAMS = [['spriteLit', VS, LIT_FS], ['spriteFwd', VS, FWD
 export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy = () => {} } = {}) {
   let MAXT = 4096, lost = false, W = 800, H = 500, texMap = new WeakMap(), bytes = 0, frame = 0, uploads = 0, draws = 0, inst = 0, stamp = 1;
   const reg = new Set(), BUDGET = budgetMB * 1048576, uns = {}, miss = k => { uns[k] = (uns[k] || 0) + 1; };
-  let vao = null, buf = null, white = null, whiteTex = null, blackTex = null, normalProvider = null, normalBudget = 0;
+  let vao = null, buf = null, white = null, whiteTex = null, blackTex = null, normalsOn = true, normalMs = 0, nrmCells = 0;
   const mkList = n => ({ f: new Float32Array(SPRITE_FL * n), t: [], n: 0 });
   const lists = { lit: mkList(2048), fx: mkList(1024), late: mkList(512), ui: mkList(512) };
   let layer = 'sprite', tagLayer = null;
@@ -153,9 +154,9 @@ export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy 
     let e = texMap.get(src);
     if (e && !e.dead && e.w === w && e.h === h) {
       if (e.stale) {   // 內容變了(即時特效每幀重畫):同尺寸直接重傳,不重建貼圖
-        e.stale = false; e.box = null; e.nTried = false;
+        e.stale = false; e.box = null; e.reup++;
         if (e.tiles) { free(e); e = null; } else {
-          if (e.nrm) { gl.deleteTexture(e.nrm); e.nrm = null; e.bytes -= w * h * 4; bytes -= w * h * 4; }
+          dropNormal(e);
           gl.bindTexture(gl.TEXTURE_2D, e.tex);
           gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
           try { gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, src); uploads++; } catch { free(e); e = null; }
@@ -164,7 +165,7 @@ export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy 
       if (e) { e.used = frame; return e; }
     }
     if (e) free(e);
-    e = { w, h, used: frame, bytes: w * h * 4, tex: null, tiles: null, dead: false, stamp: 0, unit: 0, nrm: null, nTried: false, box: null, stale: false };
+    e = { w, h, used: frame, bytes: w * h * 4, tex: null, tiles: null, dead: false, stamp: 0, unit: 0, nrm: null, cells: null, reup: 0, box: null, stale: false };
     try {
       if (w <= MAXT && h <= MAXT) e.tex = mkTex(src, 0, 0, w, h, w, h, false);
       else {
@@ -179,16 +180,33 @@ export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy 
     texMap.set(src, e); reg.add(e); bytes += e.bytes;
     return e;
   }
-  // T03 掛點:sprite-normals.js 的結果。provider(src, w, h) → {data: Uint8Array(w*h*4)} 或 canvas;回傳 null = 這張不用(改用著色器即時梯度)
-  function ensureNormal(e, src) {
-    if (!normalProvider || e.nTried || e.tiles || normalBudget <= 0) return;
-    e.nTried = true; normalBudget--;
+  // T03:法線圖(sprite-normals.js)。以「畫到的來源格子」為單位,按毫秒預算分批算;沒算好的格子由著色器用梯度即時算。
+  // 一直重傳的圖(即時特效)跟太大的格子不算。
+  let hasN = false, nCv = null, nCx = null;
+  const N_MAX = 384;
+  function dropNormal(e) { if (!e.nrm) return; gl.deleteTexture(e.nrm); e.nrm = null; e.cells = null; e.bytes -= e.w * e.h * 4; bytes -= e.w * e.h * 4; }
+  function cellNormal(e, img, sx, sy, sw, sh) {
+    sx = Math.round(sx); sy = Math.round(sy); sw = Math.round(sw); sh = Math.round(sh);
+    const k = sy * 16384 + sx;
+    if (e.cells?.has(k)) return true;
+    if (normalMs <= 0 || e.reup > 3 || sw > N_MAX || sh > N_MAX || sw < 4 || sh < 4 || sx < 0 || sy < 0 || sx + sw > e.w || sy + sh > e.h || e.w * e.h > 4096 * 2048) return false;
+    const t0 = performance.now();
     try {
-      const r = normalProvider(src, e.w, e.h);
-      if (!r) return;
-      const d = r.data instanceof Uint8ClampedArray ? new Uint8Array(r.data.buffer) : (r.data || r);
-      e.nrm = mkTex(d, 0, 0, e.w, e.h, e.w, e.h, false, false); e.bytes += e.w * e.h * 4; bytes += e.w * e.h * 4;
-    } catch (err) { miss('normal:' + (err?.name || 'error')); }
+      if (!nCv) { nCv = document.createElement('canvas'); nCx = nCv.getContext('2d', { willReadFrequently: true }); }
+      if (nCv.width < sw) nCv.width = sw; if (nCv.height < sh) nCv.height = sh;
+      nCx.clearRect(0, 0, sw, sh); nCx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+      const nrm = buildSpriteNormal(nCx.getImageData(0, 0, sw, sh).data, sw, sh, { strength: 1 });
+      if (!e.nrm) {
+        e.nrm = mkTex(new Uint8Array(e.w * e.h * 4).fill(128), 0, 0, e.w, e.h, e.w, e.h, false, false); e.cells = new Set();
+        e.bytes += e.w * e.h * 4; bytes += e.w * e.h * 4;
+      }
+      gl.bindTexture(gl.TEXTURE_2D, e.nrm);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, sx, sy, sw, sh, gl.RGBA, gl.UNSIGNED_BYTE, nrm);
+      e.cells.add(k); nrmCells++;
+    } catch (err) { e.reup = 99; miss('normal:' + (err?.name || 'error')); return false; }
+    normalMs -= performance.now() - t0;
+    return true;
   }
   function free(e) {
     if (e.dead) return;
@@ -207,7 +225,7 @@ export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy 
   }
 
   function begin(w, h) {
-    W = w; H = h; frame++; draws = inst = 0; layer = 'sprite'; tagLayer = null; world = 0; order = 0; normalBudget = 4; boxBudget = 10;
+    W = w; H = h; frame++; draws = inst = 0; layer = 'sprite'; tagLayer = null; world = 0; order = 0; normalMs = 2.5; boxBudget = 10;
     for (const k in lists) { lists[k].n = 0; lists[k].t.length = 0; }
   }
   function setEntity3D(wx, wz, liftLogical = 0, tol = 0.85) {
@@ -243,7 +261,7 @@ export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy 
     F[i + 12] = cr; F[i + 13] = cg; F[i + 14] = cb; F[i + 15] = ca;
     F[i + 16] = ax; F[i + 17] = ay; F[i + 18] = az; F[i + 19] = Math.min(order++, 60) * 0.0025;
     F[i + 20] = vzT; F[i + 21] = tolT;
-    F[i + 22] = (world ? F_WORLD : 0) | (ground ? F_GROUND : 0) | (add ? F_ADD : 0) | (name === 'fx' && spr && !ground && !add ? F_LIT : 0) | (name === 'lit' && t.nrm ? F_NTEX : 0);
+    F[i + 22] = (world ? F_WORLD : 0) | (ground ? F_GROUND : 0) | (add ? F_ADD : 0) | (name === 'fx' && spr && !ground && !add ? F_LIT : 0) | (name === 'lit' && hasN ? F_NTEX : 0);
     F[i + 23] = 0;
   }
 
@@ -276,7 +294,7 @@ export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy 
     if (h < 0.5 || w < 0.15) return;
     const fx = (flip ? 1 - (b[0] + b[2]) / 2 : (b[0] + b[2]) / 2) - 0.5, ox = Math.max(-0.6, Math.min(0.6, fx * dwCss * k * 0.5));
     const unit = kind === 'char' || kind === 'hunter' || kind === 'enemy' || kind === 'monster';
-    onProxy(unit ? (w > h * 0.85 ? 'monster' : 'char') : 'prop', ax + cam.right[0] * ox, ay, az + cam.right[2] * ox, Math.min(w * 0.5 * (unit ? 0.85 : 0.9), 3.2), Math.min(h, 6.5));
+    onProxy(unit ? (h > 4.2 ? 'boss' : w > h * 1.15 ? 'quadruped' : w > h * 0.9 ? 'blob' : 'humanoid') : 'prop', ax + cam.right[0] * ox, ay, az + cam.right[2] * ox, Math.min(w * 0.5 * (unit ? 0.85 : 0.9), 3.2), Math.min(h, 6.5));
   }
 
   // ── Canvas2D 相容介面 ──
@@ -298,10 +316,9 @@ export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy 
       if (!sw || !sh || !dw || !dh) return;
       const e = entry(img), al = s.alpha;
       if (!e || al <= 0) return;
-      if (normalProvider && !e.nTried) ensureNormal(e, img);
       const kx = dw / sw, ky = dh / sh, x0 = Math.max(sx, 0), y0 = Math.max(sy, 0), x1 = Math.min(sx + sw, e.w), y1 = Math.min(sy + sh, e.h);
       if (x1 <= x0 || y1 <= y0) return;
-      if (!e.tiles) { quad('img', e, dx + (x0 - sx) * kx, dy + (y0 - sy) * ky, (x1 - x0) * kx, (y1 - y0) * ky, x0 / e.w, y0 / e.h, x1 / e.w, y1 / e.h, al, al, al, al); return; }
+      if (!e.tiles) { hasN = normalsOn && route('img', al, add()) === 'lit' && cellNormal(e, img, sx, sy, sw, sh); quad('img', e, dx + (x0 - sx) * kx, dy + (y0 - sy) * ky, (x1 - x0) * kx, (y1 - y0) * ky, x0 / e.w, y0 / e.h, x1 / e.w, y1 / e.h, al, al, al, al); hasN = false; return; }
       for (const t of e.tiles) {
         const a0 = Math.max(x0, t.x), b0 = Math.max(y0, t.y), a1 = Math.min(x1, t.x + t.w), b1 = Math.min(y1, t.y + t.h);
         if (a1 <= a0 || b1 <= b0) continue;
@@ -416,8 +433,8 @@ export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy 
       setLineDash(a) { if (Array.isArray(a)) s.dash = a.length % 2 ? [...a, ...a] : a.slice(); },
       getLineDash() { return s.dash.slice(); },
       clip() {}, fillText() {}, strokeText() {}, measureText() { return { width: 0 }; },
-      // 特效 id → 景深前/後(fx-layers.js 的資料表);fxTag(null) 還原
-      fxTag(id) { tagLayer = id ? FX_LAYER[id] || 'fx' : null; },
+      // 特效 id → 景深前/後(fx-table.js 的資料表);fxTag(null) 還原
+      fxTag(id) { tagLayer = id ? { dof: 'fx', notdof: 'late', ui: 'ui' }[fxPass(id)] : null; },
     };
     return g;
   }
@@ -468,10 +485,10 @@ export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy 
   return {
     init, begin, ctx, entry, release, evict, castShadow3D, setEntity3D, setOverlay2D, getDepthTag, restoreDepthTag, degen, lists, drawList,
     setLayer(v) { const p = layer; layer = lists[v] || v === 'sprite' ? v : 'sprite'; return p; },
-    setNormalProvider(fn) { normalProvider = typeof fn === 'function' ? fn : null; for (const e of reg) { e.nTried = false; } },
+    setNormals(on) { normalsOn = !!on; },
     FWD_UNITS, LIT_UNITS,
     lose() { lost = true; },
-    stats: () => ({ draws, inst, textures: reg.size, mb: +(bytes / 1048576).toFixed(1), uploads, lit: lists.lit.n, fx: lists.fx.n, late: lists.late.n, ui: lists.ui.n, uns }),
+    stats: () => ({ draws, inst, textures: reg.size, mb: +(bytes / 1048576).toFixed(1), uploads, normalCells: nrmCells, lit: lists.lit.n, fx: lists.fx.n, late: lists.late.n, ui: lists.ui.n, uns }),
     resetStats() { for (const k in uns) delete uns[k]; uploads = 0; },
   };
 }

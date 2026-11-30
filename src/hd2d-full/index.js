@@ -8,8 +8,11 @@ import {
 } from '../hd2d-webgl2.js';
 import { makeCwDetailTextures, CW_TEX_LAYERS, CW_TEX_N } from '../cw-materials.js';
 import { createCamera } from './camera.js';
-import { compileBatch, bindTex, mkTex2D, mkTarget, freeTarget, createFrameBlock, createGpuTimer, MAX_LIGHTS } from './glutil.js';
-import { lookAt, slotWeights } from './atmosphere.js';
+import { compileBatch, bindTex, mkTex2D, mkTarget, freeTarget, createFrameBlock, createPgBlock, createGpuTimer, MAX_LIGHTS } from './glutil.js';
+import { lookAt } from './atmosphere.js';
+import { createParams, SLOT_NAMES } from './params.js';
+import { lutFor } from './lut.js';
+import { createGovernor } from './governor.js';
 import { createTerrain, TERRAIN_PROGRAMS } from './terrain-mesh.js';
 import { createMeshes, MESH_PROGRAMS } from './meshes3d.js';
 import { createShadows, SHADOW_PROGRAMS } from './shadows.js';
@@ -24,6 +27,9 @@ export const TIERS = {
   mid: { name: 'mid', scale: 0.75, cap: 1600 * 900, ao: 10, dof: 32, bloom: 5, lodPx: 9, fxaa: true, sscs: 1 },
   low: { name: 'low', scale: 0.6, cap: 1280 * 720, ao: 8, dof: 20, bloom: 4, lodPx: 12, fxaa: true, sscs: 1 },
 };
+// params.js 的光照單位 → ACES 輸入的總增益(跟 exposure 相乘)
+const EXPOSURE = 1.9;
+const REGION_OF = { meadow: 'plain', birch: 'forest', peak: 'mountain' };
 const NIGHT_MUL_RGB = [0x3d / 255, 0x4f / 255, 0x8a / 255], NIGHT_MUL_MAX = 0.95;
 const LAMP_MAX = 1.60;
 const clamp01 = v => Math.max(0, Math.min(1, v));
@@ -48,7 +54,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
   }
 
   const cam = createCamera(terrainHeight);
-  const FB = createFrameBlock(gl);
+  const FB = createFrameBlock(gl), PGB = createPgBlock(gl), PG = createParams({ lampBrightness: 0.35 });
   let timer = null;
   const terrain = createTerrain(gl), meshes = createMeshes(gl, cam, terrainHeight), shadows = createShadows(gl), weather = createWeather(gl);
   const sprites = createSprites(gl, cam, terrainHeight, { budgetMB, onProxy: (k, x, y, z, r, h) => shadows.addProxy(k, x, y, z, r, h) });
@@ -56,20 +62,31 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
   const coarse = !!globalThis.matchMedia?.('(pointer: coarse)')?.matches;
   let rendererName = '';
   let wantTier = 'auto', tier = TIERS.high, highQ = true;
-  let strength = 1, dof = 1, night = 0, nightT = 0, nightSeen = false, nightBright = 0.35, ditherOn = false;
+  let strength = 1, dof = 1, night = 0, nightT = 0, nightBright = 0.35, ditherOn = false;
   let lost = false, W = 800, H = 500, elapsed = 0, frame = 0, lastT = 0;
   let iw = 0, ih = 0, T = null, P = {}, variants = new Map(), emptyVao = null;
   let groundTex = null, villageTex = null, hasGround = false, hasVillage = false, groundBox = [0, 0, 1, 1], villageBox = [0, 0, 1, 1];
-  let cloudTex = null, cwA = null, cwH = null, dummy3D = null, black = null;
+  let cloudTex = null, cwA = null, cwH = null, black = null;
   let debugView = Math.max(0, DEBUG_VIEWS.indexOf(qsVal('hd2dview')));
   const passDraws = {}, opt = { exposure: 1, sat: 1, vignette: 1, ao: 1, mist: 1, bloom: 1, bump: 1 };
   const pinned = /[?&]cw=[01]\b/.test(QS);
   let pts = [], avgMs = 0, wet = 0;
   const nightMul = [1, 1, 1];
-  // 3D LUT(T21 掛點):setLut({size, slots:[Uint8Array×4], strength})。slots = 白/昏/夜/深,依夜色混合
-  let lutTex = [null, null, null, null], lutSize = 2, lutK = 0, lutSrc = null;
+  // 3D LUT(T21):目前地區四張(白/昏/夜/深,在 GPU 混相鄰兩張);換地區時一幀做一張,四張到齊才換,並跟舊地區淡入淡出
+  let lutCur = { biome: 'village', tex: [null, null, null, null] }, lutPrev = null, lutNext = null, lutFade = 1;
+  // T22:緩動過的 PG 狀態(地區切換是跳的,這裡補一層短時間常數)
+  let st = null, hasPhase = false;
   // 對焦掛點(T13):setFocus({dist, range, tilt, k}) 覆寫對焦;null = 對焦在鏡頭目標
   let focusOverride = null;
+
+  // T40:動態解析度。有 GPU 計時就看 GPU 毫秒(跟垂直同步無關,升降都可靠);沒有就看幀距,拿遊戲自己的幀率上限當目標
+  let frameTarget = 33.3;
+  const gov = createGovernor({ tiers: [1, 0.85, 0.72, 0.6], targetMs: 14 });
+  function governorStep(dt) {
+    if (TIERS[qsVal('hd2dtier')]) return;      // 指定了品質就不自動調
+    const gap = dt * 1000;
+    gov.sample(timer.ok ? timer.total() : gap <= frameTarget * 1.25 ? 9 : gap / frameTarget * 14);
+  }
 
   // ── 初始化 ────────────────────────────────────────────────────────────
   function tex3D(size, data) {
@@ -81,12 +98,30 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, size, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
     return t;
   }
-  function uploadLut() {
-    for (const t of lutTex) if (t) gl.deleteTexture(t);
-    lutTex = [null, null, null, null];
-    if (!lutSrc) { lutK = 0; return; }
-    lutSize = lutSrc.size || 32; lutK = lutSrc.strength ?? 1;
-    for (let i = 0; i < 4; i++) if (lutSrc.slots?.[i]) lutTex[i] = tex3D(lutSize, lutSrc.slots[i]);
+  const LUT_N = 32, mkLut = (biome, i) => tex3D(LUT_N, lutFor(biome, SLOT_NAMES[i], LUT_N));
+  const freeLut = L => { if (L) for (const t of L.tex) if (t) gl.deleteTexture(t); };
+  function stepLut(dt) {
+    const want = PG.region();
+    if (lutNext && lutNext.biome !== want) { freeLut(lutNext); lutNext = null; }
+    if (!lutNext && lutCur.biome !== want && !lutPrev) lutNext = { biome: want, tex: [] };
+    if (lutNext) {
+      lutNext.tex.push(mkLut(want, lutNext.tex.length));
+      if (lutNext.tex.length === 4) { lutPrev = lutCur; lutCur = lutNext; lutNext = null; lutFade = 0; }
+    }
+    if (lutPrev) { lutFade = Math.min(1, lutFade + dt / 1.4); if (lutFade >= 1) { freeLut(lutPrev); lutPrev = null; } }
+  }
+  const SNAP = { time: 1, windTime: 1, timeOfDay: 1, region: 1, lutSlotA: 1, lutSlotB: 1, lutBlend: 1 };
+  function stepState(dt) {
+    PG.step(dt);
+    const s = PG.state(), k = st ? 1 - Math.exp(-dt / 0.22) : 1;
+    if (!st) st = {};
+    for (const n in s) {
+      const v = s[n];
+      if (Array.isArray(v)) { if (!st[n]) st[n] = v.slice(); else for (let i = 0; i < v.length; i++) st[n][i] += (v[i] - st[n][i]) * k; }
+      else st[n] = st[n] === undefined || SNAP[n] || Math.abs(v - st[n]) < 1e-4 ? v : st[n] + (v - st[n]) * k;
+    }
+    for (const n of ['keyDir', 'sunDir', 'moonDir']) { const d = st[n], l = Math.hypot(d[0], d[1], d[2]) || 1; d[0] /= l; d[1] /= l; d[2] /= l; }
+    night = st.nightAmount; wet = st.rain;
   }
   function uploadWorld() {
     terrain.upload(world);
@@ -113,25 +148,24 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
   function init() {
     if (!getFloatExt()) throw new Error('no float render target');
     gl.getExtension('OES_texture_float_linear');
-    timer = createGpuTimer(gl); if (qsVal('hd2dtimer') === '1') timer.enable(true);
+    timer = createGpuTimer(gl); timer.enable(true); timer.setDetail(qsVal('hd2dtimer') === '1');
     const dbg = gl.getExtension('WEBGL_debug_renderer_info');
     rendererName = String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
     pickTier();
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     emptyVao = gl.createVertexArray();
-    FB.init();
+    FB.init(); PGB.init();
     variants = new Map(); T = null; iw = ih = 0;
     P = compileBatch(gl, [...TERRAIN_PROGRAMS, ...MESH_PROGRAMS, ...SHADOW_PROGRAMS, ...SPRITE_PROGRAMS, ...WEATHER_PROGRAMS,
       ...LIGHT_PROGRAMS(tier.ao), ...POST_PROGRAMS(tier.dof)]);
     variants.set('ssao' + tier.ao, P.ssao); variants.set('dofGather' + tier.dof, P.dofGather);
     black = mkTex2D(gl, 1, 1, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, { data: new Uint8Array([0, 0, 0, 0]) });
-    dummy3D = tex3D(2, new Uint8Array(32).fill(128));
     terrain.init(); meshes.init(); shadows.setTier(tier.name); shadows.init(); sprites.init(); weather.init();
     const det = makeCwDetailTextures();
     cwA = cwArray(det, false); cwH = cwArray(det, true);
     cloudTex = null; uploadWorld();
     groundTex = villageTex = null; hasGround = hasVillage = false;
-    lutTex = [null, null, null, null]; uploadLut();
+    lutPrev = lutNext = null; lutFade = 1; lutCur = { biome: PG.region(), tex: [0, 1, 2, 3].map(i => mkLut(PG.region(), i)) };
     ensureTargets(Math.max(8, W), Math.max(8, H));
     if (!gl.isContextLost() && T.bad) throw new Error('HD2D-full FBO incomplete: ' + T.bad);
   }
@@ -168,7 +202,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     T = null;
   }
   function internalSize(w, h) {
-    const k = Math.min(tier.scale, Math.sqrt(tier.cap / (w * h)));
+    const k = Math.max(0.45, Math.min(tier.scale, Math.sqrt(tier.cap / (w * h))) * gov.scale());
     return [Math.max(8, Math.round(w * k / 2) * 2), Math.max(8, Math.round(h * k / 2) * 2)];
   }
   function ensureTargets(w, h) {
@@ -219,11 +253,13 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
 
   // ── 夜間與燈光 ─────────────────────────────────────────────────────────
   function lampGain() { const n = clamp01(nightT), k = 0.62 + (LAMP_MAX - 0.62) * clamp01(nightBright); return 0.62 + (k - 0.62) * n; }
-  function setNightBright(v) { nightBright = Number.isFinite(v) ? clamp01(v) : 0.35; return nightBright; }
+  function setNightBright(v) { nightBright = Number.isFinite(v) ? clamp01(v) : 0.35; PG.setLampBrightness(nightBright); return nightBright; }
+  // 時間軸 p 與 pixel-ui 的 nightPhaseNow() 同軸。沒有人餵 p 的時候,由 setNightAmount 的夜色值反推
+  function setTimeOfDay(p) { if (Number.isFinite(p)) { hasPhase = true; PG.setTimeOfDay(p); } }
   function setNightAmount(v) {
     const n = Number.isFinite(v) ? clamp01(v) : 0;
     nightT = n;
-    if (!nightSeen) { night = n; nightSeen = true; }
+    if (!hasPhase) PG.setTimeOfDay(n > 0 ? 0.5 + Math.asin(n) / (2 * Math.PI) : 0);
     for (let i = 0; i < 3; i++) nightMul[i] = 1 + (NIGHT_MUL_RGB[i] - 1) * clamp01(n * NIGHT_MUL_MAX);
     return nightT;
   }
@@ -293,23 +329,22 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     FB.set3('uCamPos', c.pos, c.focalPx); FB.set3('uCamR', c.right, c.prinX); FB.set3('uCamU', c.up, c.prinY); FB.set3('uCamB', c.back, c.near);
     FB.set('uView', c.cssW, c.cssH, iw, ih);
     FB.set('uTimeP', elapsed % 3600, weather.reduced ? 0 : weather.rain ? 1.45 : 1, wet, ditherOn ? 1 : 0);
-    const sc = [L.col[0] * L.i, L.col[1] * L.i, L.col[2] * L.i];
-    const rainDim = 1 - 0.45 * wet;
-    FB.set('uZenith', ...mixV(L.zen, L.fog, wet * 0.5), sstep(0.45, 0.9, night) * (1 - wet));
-    FB.set('uHorizon', ...mixV(L.hor, L.fog, wet * 0.4), L.glowK * rainDim);
-    FB.set('uGlow', ...L.glow, (0.16 + 0.25 * wet) * (1 - 0.5 * night));
-    FB.set('uAmbSky', L.sky[0] * L.skyI, L.sky[1] * L.skyI, L.sky[2] * L.skyI, Math.min(1, 0.85 * k * opt.ao));
-    FB.set('uAmbGnd', L.gnd[0] * L.gndI, L.gnd[1] * L.gndI, L.gnd[2] * L.gndI, 0.05 + 0.10 * k * opt.bump);
-    FB.set('uFill', L.fill[0] * L.fillI, L.fill[1] * L.fillI, L.fill[2] * L.fillI, tier.sscs * (0.25 + 0.6 * k));
-    FB.set('uFog', ...L.fog, 0.0052 * (1 + 0.6 * wet) * opt.mist);
+    const tint = st.fogColor, sky = st.skyUp, rw = 1 - 0.45 * wet;
+    FB.set('uZenith', ...mixV(L.zen, tint, wet * 0.55), sstep(0.45, 0.9, night) * (1 - wet));
+    FB.set('uHorizon', ...mixV(L.hor, tint, 0.25 + wet * 0.4), L.glowK * rw);
+    FB.set('uGlow', ...L.glow, (0.10 + 0.22 * st.cloudCover) * (1 - 0.6 * night));
+    FB.set('uAmbSky', sky[0], sky[1], sky[2], Math.min(1, 0.9 * st.aoStrength * opt.ao));
+    FB.set('uAmbGnd', st.skyDown[0], st.skyDown[1], st.skyDown[2], (0.05 + 0.10 * opt.bump) * st.normalIntensity);
+    FB.set('uFill', st.fillColor[0] * st.fillIntensity, st.fillColor[1] * st.fillIntensity, st.fillColor[2] * st.fillIntensity, tier.sscs * (0.25 + 0.6 * k));
+    FB.set('uFog', ...tint, st.fogDensity * 1.2 * opt.mist);
     FB.set('uFogP', c.dist + 35, 1 / 30, c.dist, c.far);
     FB.set('uNight', night, nightBright, 0, 0);
     FB.set('uFx', strength, 0, 0, 0);
     const f = focusOverride;
     FB.set('uFocus', f?.dist ?? c.dist, f?.range ?? 0.13, f?.tilt ?? 0.55, (f?.k ?? 16) * dof * (0.25 + 0.75 * k));
-    FB.set3('uSun', L.sunW, 0);
-    const n = fillLights();
-    FB.set('uSunCol', sc[0] * rainDim, sc[1] * rainDim, sc[2] * rainDim, n);
+    FB.set3('uSun', st.keyDir, 0);
+    const n = fillLights(), kc = st.keyColor, ki = st.keyIntensity;
+    FB.set('uSunCol', kc[0] * ki, kc[1] * ki, kc[2] * ki, n);
     FB.set('uCsmInfo', shadows.n, shadows.dynSize, 1, shadows.dynTexel);
     FB.arr('uCsm', shadows.mats); FB.arr('uDyn', shadows.dynMat); FB.arr('uCsmP', shadows.params);
   }
@@ -320,9 +355,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     if (lost || gl.isContextLost() || !T) return;
     const t0 = performance.now(), now = t0, dt = Math.min(0.25, lastT ? (now - lastT) / 1000 : 0.016);
     lastT = now;
-    const e = 1 - Math.exp(-dt * 6);
-    night += (nightT - night) * e; if (Math.abs(night - nightT) < 0.002) night = nightT;
-    const wetT = weather.rain ? 1 : 0; wet += (wetT - wet) * (1 - Math.exp(-dt * 1.2)); if (Math.abs(wet - wetT) < 0.004) wet = wetT;
+    stepState(dt); stepLut(dt); governorStep(dt);
     for (const k of ['shadow', 'proxy', 'gbuffer', 'sprites', 'light', 'fx', 'post', 'ui']) passDraws[k] = 0;
     timer.poll();
     const L = lookAt(night), tgt = cam.targetXZ();
@@ -330,14 +363,14 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     // 1. 陰影
     timed('shadow');
     const halfW = cam.cssW / (2 * WORLD_TO_LOGICAL * cam.scale), halfH = cam.cssH / (2 * WORLD_TO_LOGICAL * cam.scale * Math.max(0.3, Math.sin(cam.pitch())));
-    shadows.update(L.sunW, tgt.x, cam.targetY, tgt.z, Math.min(75, Math.hypot(halfW, halfH)), terrain.version + ':' + meshes.version);
+    shadows.update(st.keyDir, tgt.x, cam.targetY, tgt.z, Math.min(75, Math.hypot(halfW, halfH)), terrain.version + ':' + meshes.version);
     gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.clearDepth(1); gl.disable(gl.CULL_FACE);
     gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2);
     passDraws.shadowCascades = shadows.renderStatic(drawShadowStatic);
     passDraws.proxy = shadows.renderDynamic(P.proxy);
     gl.disable(gl.POLYGON_OFFSET_FILL);
     fillFrame(L);
-    FB.upload();
+    FB.upload(); PGB.upload(st);
 
     // 2. G-Buffer
     timed('gbuffer');
@@ -419,10 +452,10 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     }
     // 9. 輝光
     timed('bloom');
-    const bloomK = 0.052 * strength * opt.bloom, levels = Math.min(tier.bloom, T.bloom.length);
+    const bloomK = 0.050 * st.bloomStrength * opt.bloom, levels = Math.min(tier.bloom, T.bloom.length);
     if (bloomK > 0.001) {
       u = pass(P.bloomPre, T.bloom[0].fbo, T.bloom[0].w, T.bloom[0].h);
-      bindTex(gl, P.bloomPre, 'uTex', hdr.tex); gl.uniform2f(u.uPx, 1 / iw, 1 / ih); gl.uniform2f(u.uThr, 1.35 - 0.45 * night, 0.35); tri();
+      bindTex(gl, P.bloomPre, 'uTex', hdr.tex); gl.uniform2f(u.uPx, 1 / iw, 1 / ih); gl.uniform2f(u.uThr, st.bloomThreshold, 0.35); tri();
       for (let i = 1; i < levels; i++) { u = pass(P.bloomDown, T.bloom[i].fbo, T.bloom[i].w, T.bloom[i].h); bindTex(gl, P.bloomDown, 'uTex', T.bloom[i - 1].tex); gl.uniform2f(u.uPx, 1 / T.bloom[i - 1].w, 1 / T.bloom[i - 1].h); tri(); }
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
       for (let i = levels - 1; i > 0; i--) { u = pass(P.bloomUp, T.bloom[i - 1].fbo, T.bloom[i - 1].w, T.bloom[i - 1].h); bindTex(gl, P.bloomUp, 'uTex', T.bloom[i].tex); gl.uniform2f(u.uPx, 1 / T.bloom[i].w, 1 / T.bloom[i].h); gl.uniform1f(u.uK, 0.85); tri(); }
@@ -431,16 +464,13 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     }
     // 10. 調色 → FXAA → 超解析 → 輸出
     timed('grade');
-    const k = strength, mixN = (v, n) => n + (v - n) * k;
     u = pass(P.grade, T.ldr.fbo, iw, ih);
     bindTex(gl, P.grade, 'uTex', hdr.tex); bindTex(gl, P.grade, 'uBloom', bloomK > 0.001 ? T.bloom[0].tex : black); bindTex(gl, P.grade, 'uG2', G.g2);
-    gl.uniform4f(u.uLift, L.lift[0] * k, L.lift[1] * k, L.lift[2] * k, mixN(L.sat, 1) * opt.sat);
-    gl.uniform4f(u.uGain, mixN(L.gain[0], 1), mixN(L.gain[1], 1), mixN(L.gain[2], 1), mixN(L.con, 1));
-    gl.uniform4f(u.uPost, L.exp * opt.exposure, bloomK, 0.34 * k * opt.vignette, 0);
-    const lw = slotWeights(night); let ia = 0; while (ia < 2 && lw[ia] === 0) ia++;
-    const la = lutTex[ia], lb = lutTex[ia + 1] || la;
-    bindTex(gl, P.grade, 'uLutA', la || dummy3D); bindTex(gl, P.grade, 'uLutB', lb || dummy3D);
-    gl.uniform3f(u.uLutP, la ? lutK * k : 0, lw[ia + 1], lutSize); tri();
+    const ls = PG.lutSlots(), ia = SLOT_NAMES.indexOf(ls.a), ib = SLOT_NAMES.indexOf(ls.b), prev = lutPrev || lutCur;
+    bindTex(gl, P.grade, 'uLutA', lutCur.tex[ia]); bindTex(gl, P.grade, 'uLutB', lutCur.tex[ib]);
+    bindTex(gl, P.grade, 'uLutC', prev.tex[ia]); bindTex(gl, P.grade, 'uLutD', prev.tex[ib]);
+    gl.uniform4f(u.uLutP, st.gradeMix, ls.t, LUT_N, lutPrev ? 1 - sstep(0, 1, lutFade) : 0);
+    gl.uniform4f(u.uPost, st.exposure * EXPOSURE * opt.exposure, bloomK, st.vignette * opt.vignette, opt.sat); tri();
     timed('aa');
     let out = T.ldr;
     if (tier.fxaa) { u = pass(P.fxaa, T.ldr2.fbo, iw, ih); bindTex(gl, P.fxaa, 'uTex', T.ldr.tex); gl.uniform2f(u.uPx, 1 / iw, 1 / ih); tri(); out = T.ldr2; }
@@ -497,6 +527,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
   function setCwStrength(s, { fromSettings = false, userIntent = false } = {}) {
     if (fromSettings && !userIntent && pinned) return strength;
     strength = Number.isFinite(Number(s)) ? clamp01(Number(s)) : 1;
+    PG.setEffectStrength(strength);
     return strength;
   }
   function setCwOptions(o = {}) {
@@ -524,7 +555,8 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     isCinderwatchOn: () => !lost,
     isCwWeatherOn: () => !lost && weather.on && highQ && !weather.reduced,
     isCwPinned: () => pinned, setCwOptions, cwStats,
-    setWeatherState: (b, r, red = false) => weather.setState(b, r, red),
+    setWeatherState: (b, r, red = false) => { weather.setState(b, r, red); PG.setWeather({ biome: REGION_OF[b] || b, rain: r ? 1 : 0, snow: b === 'snow' ? 0.5 : 0, wind: r ? 0.6 : 0.3 }); },
+    setTimeOfDay, params: PG,                                          // T22/T23:params.js
     setNightAmount, getNightAmount: () => nightT, setNightBright, getNightBright: () => nightBright,
     get has3D() { return meshes.live; },
     setMeshScene: (bk, bf, dk, df) => meshes.setScene(bk, bf, dk, df, pondSig),
@@ -544,14 +576,14 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     degenStat: () => sprites.degen, setShadowClip() {},
     // ── 新管線才有 ──
     setLayer: sprites.setLayer,
-    setNormalProvider: sprites.setNormalProvider,                     // T03:sprite-normals.js
+    setNormals: sprites.setNormals,                                   // T03:sprite-normals.js(關掉 = 一律用著色器梯度)
     setProxyMesh: shadows.setProxyMesh,                               // T06:shadow-proxy.js
-    setLut: spec => { lutSrc = spec || null; if (!lost) uploadLut(); },  // T21:lut.js
     setFocus: f => { focusOverride = f || null; },                    // T13:dof-director.js
+    setFrameTarget: ms => { if (ms > 4) frameTarget = ms; }, governor: () => ({ tier: gov.tier(), scale: gov.scale(), avg: +gov.avgMs().toFixed(2) }),   // T40
     setTier: name => { wantTier = TIERS[name] ? name : 'auto'; return pickTier(); },   // T40:governor.js(begin() 會重配目標)
     getTier: () => tier.name,
     setDebugView: name => { debugView = Math.max(0, DEBUG_VIEWS.indexOf(name || '')); return DEBUG_VIEWS[debugView]; },
-    setGpuTimer: on => timer.enable(on),
+    setGpuTimer: on => timer.setDetail(on),
     stats: () => {
       const s = sprites.stats();
       return { mode: 'hd2d-full', lost, tier: tier.name, sceneRes: [iw, ih], outRes: [W, H], draws: s.draws + Object.values(passDraws).reduce((a, b) => a + b, 0), passDraws: { ...passDraws, spriteBatches: s.draws },

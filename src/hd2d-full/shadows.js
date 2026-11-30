@@ -1,6 +1,7 @@
 // hd2d-full/shadows.js — 靜態 CSM(T08,地形＋建築＋物件;太陽、鏡頭格子或場景變了才重畫)
 // ＋動態代理層(T06,角色/魔物的膠囊＋頭部塊,只進陰影圖、每幀畫)。
-// 掛點:shadow-proxy.js 寫好後,用 setProxyMesh(kind, {pos, idx}) 換掉內建膠囊;PROXY_FOR 的縮放放進 addProxy 的 w/h。
+// 代理形狀來自 shadow-proxy.js 的 unitProxy(人形/四足/首領/漂浮/團塊);'prop' 是給還沒有 3D 網格的立牌用的車削體。
+import { unitProxy, UNIT_KINDS } from './shadow-proxy.js';
 const TAU = Math.PI * 2;
 const DEPTH_HALF = 95;      // 光方向的深度範圍(± 世界單位),含最高的山
 export const SHADOW_TIERS = { high: { n: 3, size: 2048, dyn: 1536 }, mid: { n: 2, size: 1536, dyn: 1024 }, low: { n: 1, size: 1024, dyn: 768 } };
@@ -27,12 +28,14 @@ function lathe(profile, seg = 10) {
   }
   return { pos: new Float32Array(pos), idx: new Uint16Array(idx) };
 }
-const BUILTIN = {
-  char: lathe([[0.02, 0], [0.42, 0.02], [0.46, 0.30], [0.66, 0.42], [0.72, 0.56], [0.40, 0.64], [0.50, 0.70], [0.60, 0.80], [0.50, 0.92], [0.04, 1.0]]),
-  monster: lathe([[0.04, 0], [0.62, 0.04], [0.86, 0.28], [0.92, 0.55], [0.70, 0.82], [0.05, 1.0]]),
-  prop: lathe([[0.10, 0], [0.55, 0.03], [0.60, 0.45], [0.55, 0.85], [0.05, 1.0]], 8),
-};
-const KINDS = ['char', 'monster', 'prop'];
+const PROP = lathe([[0.10, 0], [0.55, 0.03], [0.60, 0.45], [0.55, 0.85], [0.05, 1.0]], 8);
+// 單位代理:高 1;xz 正規化成「最寬處 = 1」,寬度由 sprite 的不透明外框決定
+function unitGeo(kind) {
+  const u = unitProxy(kind), pos = Float32Array.from(u.pos), mx = Math.max(u.max[0], -u.min[0]), mz = Math.max(u.max[2], -u.min[2]);
+  for (let i = 0; i < pos.length; i += 3) { pos[i] /= mx; pos[i + 2] /= Math.max(mx, mz * 0.8); }
+  return { pos, idx: u.idx };
+}
+const KINDS = [...UNIT_KINDS, 'prop'];
 const MAX_PROXY = 512;
 
 export function createShadows(gl) {
@@ -92,7 +95,7 @@ export function createShadows(gl) {
       const vao = gl.createVertexArray(), vb = gl.createBuffer(), ib = gl.createBuffer(), xb = gl.createBuffer();
       geo[k] = { vao, vb, ib, xb, n: 0 };
       inst[k] = { d: new Float32Array(MAX_PROXY * 5), n: 0 };
-      setProxyMesh(k, BUILTIN[k]);
+      setProxyMesh(k, k === 'prop' ? PROP : unitGeo(k));
       gl.bindVertexArray(vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 12, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, xb); gl.bufferData(gl.ARRAY_BUFFER, inst[k].d.byteLength, gl.STREAM_DRAW);

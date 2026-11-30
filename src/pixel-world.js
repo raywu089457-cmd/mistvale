@@ -733,7 +733,7 @@ export function createWorld(canvas,{onSelect=()=>{},onPlace=()=>{},getState=()=>
   let phase=0.5, nightOn=true, nightShown=0, nightLast=0;
   const nightLayer=(()=>{const el=document.createElement('div');el.id='night-tint';el.setAttribute('aria-hidden','true');el.style.cssText='position:fixed;inset:0;pointer-events:none;background:'+NIGHT_COLOR+';mix-blend-mode:multiply;opacity:0;z-index:2';document.body.appendChild(el);return el;})();
   // phase 0 = 06:00(天亮)、0.5 = 18:00(入夜)、0.75 = 00:00(最深)、1 = 隔天 06:00
-  function setTime(p){phase=typeof p==='number'&&Number.isFinite(p)?((p%1)+1)%1:0.5;}
+  function setTime(p){phase=typeof p==='number'&&Number.isFinite(p)?((p%1)+1)%1:0.5;hd2d?.setTimeOfDay?.(phase);}
   function setNight(v){nightOn=v!==false;}
   // 精靈層與影子層保留上一幀的內容:staticGen 是靜態快取的版本;spgGen/sgGen 記下各層和哪一版快取同步;
   // spgPrev/sgPrev 是上一幀會動的範圍(裝置像素);shadowSink 在畫會動物件的影子時收集範圍

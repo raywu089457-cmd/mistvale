@@ -1,5 +1,6 @@
 // hd2d-full/glsl-common.js — 每支著色器共用的開頭:Frame UBO、投影/反投影、雜訊、天空底色、銳利雙線性取樣。
 import { FRAME_GLSL } from './glutil.js';
+import { PG_GLSL } from './params.js';
 
 const PREC = `#version 300 es
 precision highp float;
@@ -71,8 +72,8 @@ vec4 texSharp(sampler2D t, vec2 uv) {
 }
 `;
 
-export const VS_HEAD = PREC + FRAME_GLSL + PROJ;
-export const FS_HEAD = PREC + FRAME_GLSL + PROJ;
+export const VS_HEAD = PREC + FRAME_GLSL + PG_GLSL + PROJ;
+export const FS_HEAD = PREC + FRAME_GLSL + PG_GLSL + PROJ;
 export const FS_BARE = PREC;
 export const QUAD_VS = `#version 300 es
 out vec2 vUV;

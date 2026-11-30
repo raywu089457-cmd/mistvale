@@ -97,12 +97,12 @@ void main() {
   o = vec4(s / 16.0 * uK, 1.0);
 }`;
 
-// ── 調色:曝光 → 輝光合成 → 線性調整 → ACES → sRGB OETF → 3D LUT(顯示域)→ 暗角 ───────────────
+// ── 調色:曝光 → 輝光合成 → ACES → sRGB OETF → 3D LUT(顯示域)→ 暗角 ───────────────
 export const GRADE_FS = FS_HEAD + `
 in vec2 vUV; out vec4 o;
 uniform sampler2D uTex; uniform sampler2D uBloom; uniform sampler2D uG2;
-uniform vec4 uLift; uniform vec4 uGain; uniform vec4 uPost;   // lift.w = 飽和, gain.w = 對比, post = (曝光, 輝光, 暗角, 保留)
-uniform sampler3D uLutA; uniform sampler3D uLutB; uniform vec3 uLutP;   // x = 強度, y = A→B 混合, z = 格數
+uniform vec4 uPost;   // (曝光, 輝光, 暗角, 飽和)
+uniform sampler3D uLutA; uniform sampler3D uLutB; uniform sampler3D uLutC; uniform sampler3D uLutD; uniform vec4 uLutP;   // x = 強度, y = A→B 混合, z = 格數, w = 上一個地區(C、D)的份量
 vec3 aces(vec3 c) {
   const mat3 I = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
   const mat3 O = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
@@ -116,11 +116,13 @@ void main() {
   vec2 q = (vUV - 0.5) * vec2(min(uView.x / uView.y, 1.6), 1.0);
   c *= uPost.x;
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  c = max(vec3(0.0), mix(vec3(l), c, uLift.w));
-  c = c * uGain.rgb + uLift.rgb * (1.0 - clamp(c, 0.0, 1.0));
-  c = toSrgb(aces(c * 1.45));
-  c = clamp(mix(c, c * c * (3.0 - 2.0 * c), (uGain.w - 1.0) * 2.0), 0.0, 1.0);
-  if (uLutP.x > 0.001) c = mix(c, mix(lut(uLutA, c), lut(uLutB, c), uLutP.y), uLutP.x);
+  c = max(vec3(0.0), mix(vec3(l), c, uPost.w));
+  c = toSrgb(aces(c));
+  if (uLutP.x > 0.001) {
+    vec3 t = mix(lut(uLutA, c), lut(uLutB, c), uLutP.y);
+    if (uLutP.w > 0.001) t = mix(t, mix(lut(uLutC, c), lut(uLutD, c), uLutP.y), uLutP.w);
+    c = mix(c, t, uLutP.x);
+  }
   c *= 1.0 - uPost.z * smoothstep(0.35, 1.05, length(q));
   o = vec4(c, (int(texture(uG2, vUV).a * 255.0 + 0.5) & 1) != 0 ? 0.0 : 1.0);   // alpha = FXAA 可不可以動這個像素
 }`;

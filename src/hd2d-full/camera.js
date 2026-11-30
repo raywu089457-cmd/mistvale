@@ -3,22 +3,22 @@
 // 方位角鎖死 45°,拖曳、縮放、俯仰的手感不變。唯一不同的是視角(FOV)改用小視角、以對角為準(T42、原則 7):
 // 目標點上的世界單位大小永遠等於 WORLD_TO_LOGICAL × scale,所以村莊與角色在畫面上的大小跟舊版一樣。
 import { WORLD } from '../overworld.js';
+import { DIAGONAL_FOV_DEG, fovFor } from './optics.js';
 import {
   DEFAULT_YAW, DEFAULT_PITCH, PITCH_MIN, PITCH_MAX,
   WORLD_TO_LOGICAL, VC_X, VC_Z, H_MAX,
 } from '../hd2d-webgl2.js';
 
 const DEG = Math.PI / 180;
-const FOV_DIAG = 40 * DEG;        // 預設俯角以上:對角 40°(16:9 水平約 35°,微縮模型感)
-const FOV_DIAG_LOW = 58 * DEG;    // 壓低到 13°:放寬,看得到海平線與天空
+const FOV_DIAG = DIAGONAL_FOV_DEG;   // 預設俯角以上:對角 37.4°(16:9 水平約 33°,微縮模型感)
+const FOV_DIAG_LOW = 56;             // 壓低到 13°:放寬,看得到海平線與天空
 const MAX_TAN_V = Math.tan(22.5 * DEG);   // 垂直視角上限 45°(直向手機)
 const ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-// 垂直半視角的 tan。掛點:optics.js 的 fovFor(w,h) 之後可以換掉這個函式(回傳同樣的值即可)。
+// 垂直半視角的 tan(optics.js fovFor)。
 export function tanHalfFovV(w, h, pitch = DEFAULT_PITCH) {
   const k = ss(13 * DEG, 30 * DEG, pitch);
-  const diag = FOV_DIAG_LOW + (FOV_DIAG - FOV_DIAG_LOW) * k;
-  return Math.min(MAX_TAN_V, Math.tan(diag * 0.5) * h / Math.hypot(w, h));
+  return Math.min(MAX_TAN_V, Math.tan(fovFor(w, h, FOV_DIAG_LOW + (FOV_DIAG - FOV_DIAG_LOW) * k).vfov * 0.5));
 }
 
 export function createCamera(terrainHeight) {

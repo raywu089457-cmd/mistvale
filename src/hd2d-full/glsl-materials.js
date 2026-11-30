@@ -77,14 +77,14 @@ Surf shadeGround(vec3 wp, vec3 N, float ao, vec2 texel, float dist) {
   vec3 col = toLin(groundAlbedo(wp, bw)), gN = N;
   float near = smoothstep(150.0, 45.0, dist);
   float n1 = vnoise(wp.xz * 0.55 + 3.0), n2 = vnoise(wp.xz * 2.3 - 9.0);
-  float cliff = smoothstep(0.83, 0.64, N.y + (n2 - 0.5) * 0.06);
+  float cliff = smoothstep(0.90, 0.70, N.y + (n2 - 0.5) * 0.08);
   float layer = bw.x > 0.5 ? float(${L_MASON}) : float(${L_ROCK}), sc = bw.x > 0.5 ? 0.40 : 0.34;
   vec3 rock = mix(vec3(0.245, 0.215, 0.205), vec3(0.335, 0.300, 0.275), n1);
   rock = mix(rock, mix(vec3(0.40, 0.235, 0.115), vec3(0.56, 0.36, 0.18), n1), bw.y);
   rock = mix(rock, mix(vec3(0.27, 0.32, 0.42), vec3(0.40, 0.46, 0.56), n1), snowLand);
   rock = mix(rock, vec3(0.315, 0.275, 0.235), bw.x);
   rock *= 0.90 + 0.20 * smoothstep(0.35, 0.65, vnoise(vec2(wp.y * 1.5 + n2 * 0.5, n1 * 2.0)));   // 柔和的岩層
-  rock *= detailMul(triDetail(wp, N, layer, sc), mix(0.35, 0.85, near), 1.35);
+  rock *= detailMul(triDetail(wp, N, layer, sc), mix(0.10, 0.80, near), 1.35);
   float h = triHeight(wp, N, layer, sc);
   N = normalize(mix(N, bumpN(dFdx(wp), dFdy(wp), N, dFdx(h), dFdy(h), BUMP * 1.6 * near), cliff));
   // 平地的微細節:很輕,只給近景一點質地

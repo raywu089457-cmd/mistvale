@@ -1,4 +1,6 @@
 // hd2d-full/glutil.js — WebGL2 小工具:批次編譯、uniform location 快取、FBO、Frame UBO、GPU 計時。
+import { PG_LAYOUT, PG_FLOATS, PG_BLOCK_NAME } from './params.js';
+
 export function compileBatch(gl, defs) {
   const items = defs.map(([name, vs, fs]) => {
     const mk = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
@@ -22,6 +24,8 @@ export function compileBatch(gl, defs) {
     }
     const bi = gl.getUniformBlockIndex(p, 'Frame');
     if (bi !== gl.INVALID_INDEX) gl.uniformBlockBinding(p, bi, 0);
+    const pi = gl.getUniformBlockIndex(p, PG_BLOCK_NAME);
+    if (pi !== gl.INVALID_INDEX) gl.uniformBlockBinding(p, pi, PG_BIND);
     // 貼圖單元自動分配(uTex、uNrm 兩個陣列排最前面,sprite 分批要用);之後一律用 bindTex(prog, 名稱, 貼圖)
     const smp = [];
     for (let i = 0; i < n; i++) { const info = gl.getActiveUniform(p, i), T = info && SAMPLER_TARGET(gl, info.type); if (T) smp.push({ key: info.name.replace(/\[0\]$/, ''), size: info.size, target: T }); }
@@ -69,7 +73,7 @@ export function freeTarget(gl, t) { if (!t) return; gl.deleteTexture(t.tex); gl.
 
 // ── Frame UBO ──────────────────────────────────────────────────────────
 // 全場共用的每幀參數。每一欄都是 vec4 的倍數(std140 不會有對齊陷阱)。
-// 掛點:params.js 的 PG 參數之後可以併進來(加欄位,或另開一個 binding=1 的 UBO)。
+// params.js 的 PG 參數另外放在 binding 1(createPgBlock),著色器裡直接用 pg_xxx。
 export const MAX_LIGHTS = 24;
 const LAYOUT = [
   ['uCamPos', 1], ['uCamR', 1], ['uCamU', 1], ['uCamB', 1], ['uView', 1], ['uTimeP', 1],
@@ -94,15 +98,31 @@ export function createFrameBlock(gl) {
   };
 }
 
+// PG UBO:params.js 的全域參數(T22)。欄位由 PG_LAYOUT 決定,state 可以是緩動過的副本
+export const PG_BIND = 1;
+export function createPgBlock(gl) {
+  const data = new Float32Array(PG_FLOATS);
+  let buf = null;
+  return {
+    init() { buf = gl.createBuffer(); gl.bindBuffer(gl.UNIFORM_BUFFER, buf); gl.bufferData(gl.UNIFORM_BUFFER, data.byteLength, gl.DYNAMIC_DRAW); gl.bindBufferBase(gl.UNIFORM_BUFFER, PG_BIND, buf); },
+    upload(st) {
+      for (const f of PG_LAYOUT) { const v = st[f.name]; if (f.size === 1) data[f.offset] = v; else for (let i = 0; i < f.size; i++) data[f.offset + i] = v[i]; }
+      gl.bindBuffer(gl.UNIFORM_BUFFER, buf); gl.bufferSubData(gl.UNIFORM_BUFFER, 0, data); gl.bindBufferBase(gl.UNIFORM_BUFFER, PG_BIND, buf);
+    },
+  };
+}
+
 // ── GPU 計時(有 EXT_disjoint_timer_query_webgl2 才有數字)─────────────────
 export function createGpuTimer(gl) {
   const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
   const free = [], pending = [], ms = {};
-  let cur = null, on = false;
+  let cur = null, on = false, detail = false;
   return {
     get ok() { return !!ext; }, ms,
     enable(v) { on = !!v && !!ext; return on; },
-    begin(name) { if (!on) return; if (cur) this.end(); const q = free.pop() || gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, q); cur = { q, name }; },
+    // detail 關:整幀只用一個查詢(給調節器);開:每個 pass 各一個(?hd2dtimer=1)
+    setDetail(v) { detail = !!v; for (const k in ms) delete ms[k]; },
+    begin(name) { if (!on || (!detail && cur)) return; if (!detail) name = 'frame'; if (cur) this.end(); const q = free.pop() || gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, q); cur = { q, name }; },
     end() { if (!cur) return; gl.endQuery(ext.TIME_ELAPSED_EXT); pending.push(cur); cur = null; },
     poll() {
       if (!on) return;
