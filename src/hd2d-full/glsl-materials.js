@@ -62,6 +62,12 @@ vec3 groundAlbedo(vec3 wp, vec4 bw) {
   }
   return col;
 }
+vec3 groundBlur(vec3 wp, vec3 colLin) {
+  if (uHas.x < 0.5) return pow(colLin, vec3(1.0 / 2.2));
+  vec2 g = (vec2((wp.x - wp.z) * 9.0, (wp.x + wp.z) * 4.5) - uGroundBox.xy) / uGroundBox.zw;
+  vec2 e = smoothstep(vec2(0.0), vec2(0.06), g) * smoothstep(vec2(0.0), vec2(0.06), 1.0 - g);
+  return mix(pow(colLin, vec3(1.0 / 2.2)), textureLod(uGround, clamp(g, 0.0, 1.0), 4.5).rgb, e.x * e.y);
+}
 // 掛點 T28:三軸投影(懸崖、岩石)
 vec4 triDetail(vec3 wp, vec3 N, float layer, float s) {
   vec3 w = pow(abs(N), vec3(5.0)); w /= w.x + w.y + w.z;
@@ -83,10 +89,11 @@ Surf shadeGround(vec3 wp, vec3 N, float ao, vec2 texel, float dist) {
   rock = mix(rock, mix(vec3(0.40, 0.235, 0.115), vec3(0.56, 0.36, 0.18), n1), bw.y);
   rock = mix(rock, mix(vec3(0.27, 0.32, 0.42), vec3(0.40, 0.46, 0.56), n1), snowLand);
   rock = mix(rock, vec3(0.315, 0.275, 0.235), bw.x);
+  rock = mix(rock, toLin(groundBlur(wp, col)) * 0.92, 0.88 * (1.0 - bw.x) * (1.0 - bw.w) * smoothstep(0.50, 0.78, gN.y) * smoothstep(7.0, 4.0, wp.y));   // 緩坡用周圍地面的平均色＋三軸細節:不會突然變灰,也沒有拉長的紋理
   rock *= 0.90 + 0.20 * smoothstep(0.35, 0.65, vnoise(vec2(wp.y * 1.5 + n2 * 0.5, n1 * 2.0)));   // 柔和的岩層
-  rock *= detailMul(triDetail(wp, N, layer, sc), mix(0.10, 0.80, near), 1.35);
+  rock *= detailMul(triDetail(wp, N, layer, sc), 0.80 * smoothstep(105.0, 40.0, dist), 1.35);
   float h = triHeight(wp, N, layer, sc);
-  N = normalize(mix(N, bumpN(dFdx(wp), dFdy(wp), N, dFdx(h), dFdy(h), BUMP * 1.6 * near), cliff));
+  N = normalize(mix(N, bumpN(dFdx(wp), dFdy(wp), N, dFdx(h), dFdy(h), BUMP * 1.6 * smoothstep(105.0, 40.0, dist)), cliff));
   // 平地的微細節:很輕,只給近景一點質地
   vec4 d = texture(uCwA, vec3(wp.xz * (bw.x > 0.5 ? 0.46 : 0.32), bw.x > 0.5 ? float(${L_COBBLE}) : float(${L_DIRT})));
   col *= detailMul(d, (bw.x > 0.5 ? 0.16 : 0.12) * near, 1.2);
@@ -133,15 +140,17 @@ Surf shadeMesh(vec3 wp, vec3 N, vec3 col, vec4 surf, vec2 uv, int mat, vec2 texe
   Surf s; vec3 gN = N;
   float layer = floor(surf.x * (255.0 / 16.0) + 0.5), near = smoothstep(120.0, 40.0, dist);
   vec4 d = texture(uCwA, vec3(uv, layer));
-  s.alb = toLin(col) * detailMul(d, mix(0.45, 0.80, near), 1.25);
+  s.alb = toLin(col) * detailMul(d, mix(0.35, 0.62, near), 1.1);
   s.rough = clamp(surf.y * (1.15 - 0.30 * d.a), 0.12, 1.0);
   float hC = texture(uCwH, vec3(uv, layer)).a;
-  N = bumpN(dFdx(wp), dFdy(wp), N, dFdx(hC), dFdy(hC), BUMP * near);
+  N = bumpN(dFdx(wp), dFdy(wp), N, dFdx(hC), dFdy(hC), BUMP * 0.55 * near);
   if (mat != 1 && mat != 3) biomeCover(s.alb, s.rough, N, gN, wp, biomeAtXZ(texel), surf.w);
   s.N = N; s.emis = 0.0; s.wet = 0.0;
   s.ao = mix(0.62, 1.0, smoothstep(-0.1, 1.3, wp.y - h0)) * mix(0.86, 1.0, smoothstep(-0.6, 0.2, gN.y));
-  if (mat == 1) { s.emis = (1.15 + surf.w * 4.8) * windowGain(wp); s.ao = 1.0; }
-  else if (mat == 2) { s.emis = surf.w * 4.2; s.rough = min(s.rough, 0.25); }
+  if (mat == 1) { float wn = smoothstep(0.10, 0.55, uNight.x), mx = max(s.alb.r, max(s.alb.g, s.alb.b));
+    s.alb = mix(s.alb, mx * vec3(1.0, 0.40, 0.085), wn * smoothstep(-0.12, 0.04, s.alb.r - s.alb.b) * 0.92);   // 無色的玻璃點燈後是燭黃色
+    s.emis = (0.62 + surf.w * 0.45) * windowGain(wp); s.ao = 1.0; }
+  else if (mat == 2) { s.emis = surf.w * 2.4; s.rough = min(s.rough, 0.25); }
   return s;
 }`;
 

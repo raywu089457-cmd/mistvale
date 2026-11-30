@@ -253,6 +253,9 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
 
   // ── 夜間與燈光 ─────────────────────────────────────────────────────────
   function lampGain() { const n = clamp01(nightT), k = 0.62 + (LAMP_MAX - 0.62) * clamp01(nightBright); return 0.62 + (k - 0.62) * n; }
+  // 陰影圖用的主光方向:太陽慢慢走時不必每幀重畫,差超過約 0.4 度才跟上
+  const sdir = [0, 1, 0];
+  function shadowDir() { const k = st.keyDir; if (k[0] * sdir[0] + k[1] * sdir[1] + k[2] * sdir[2] < 0.999975) { sdir[0] = k[0]; sdir[1] = k[1]; sdir[2] = k[2]; } return sdir; }
   function setNightBright(v) { nightBright = Number.isFinite(v) ? clamp01(v) : 0.35; PG.setLampBrightness(nightBright); return nightBright; }
   // 時間軸 p 與 pixel-ui 的 nightPhaseNow() 同軸。沒有人餵 p 的時候,由 setNightAmount 的夜色值反推
   function setTimeOfDay(p) { if (Number.isFinite(p)) { hasPhase = true; PG.setTimeOfDay(p); } }
@@ -341,7 +344,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     FB.set('uNight', night, nightBright, 0, 0);
     FB.set('uFx', strength, 0, 0, 0);
     const f = focusOverride;
-    FB.set('uFocus', f?.dist ?? c.dist, f?.range ?? 0.13, f?.tilt ?? 0.55, (f?.k ?? 16) * dof * (0.25 + 0.75 * k));
+    FB.set('uFocus', f?.dist ?? c.dist, f?.range ?? 0.17, f?.tilt ?? 0.50, (f?.k ?? 12) * dof * (0.25 + 0.75 * k));
     FB.set3('uSun', st.keyDir, 0);
     const n = fillLights(), kc = st.keyColor, ki = st.keyIntensity;
     FB.set('uSunCol', kc[0] * ki, kc[1] * ki, kc[2] * ki, n);
@@ -363,7 +366,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     // 1. 陰影
     timed('shadow');
     const halfW = cam.cssW / (2 * WORLD_TO_LOGICAL * cam.scale), halfH = cam.cssH / (2 * WORLD_TO_LOGICAL * cam.scale * Math.max(0.3, Math.sin(cam.pitch())));
-    shadows.update(st.keyDir, tgt.x, cam.targetY, tgt.z, Math.min(75, Math.hypot(halfW, halfH)), terrain.version + ':' + meshes.version);
+    shadows.update(shadowDir(), tgt.x, cam.targetY, tgt.z, Math.min(75, Math.hypot(halfW, halfH)), terrain.version + ':' + meshes.version);
     gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.clearDepth(1); gl.disable(gl.CULL_FACE);
     gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2);
     passDraws.shadowCascades = shadows.renderStatic(drawShadowStatic);
@@ -470,14 +473,14 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     bindTex(gl, P.grade, 'uLutA', lutCur.tex[ia]); bindTex(gl, P.grade, 'uLutB', lutCur.tex[ib]);
     bindTex(gl, P.grade, 'uLutC', prev.tex[ia]); bindTex(gl, P.grade, 'uLutD', prev.tex[ib]);
     gl.uniform4f(u.uLutP, st.gradeMix, ls.t, LUT_N, lutPrev ? 1 - sstep(0, 1, lutFade) : 0);
-    gl.uniform4f(u.uPost, st.exposure * EXPOSURE * opt.exposure, bloomK, st.vignette * opt.vignette, opt.sat); tri();
+    gl.uniform4f(u.uPost, st.exposure * EXPOSURE * opt.exposure, bloomK, st.vignette * opt.vignette, 1.08 * opt.sat); tri();
     timed('aa');
     let out = T.ldr;
     if (tier.fxaa) { u = pass(P.fxaa, T.ldr2.fbo, iw, ih); bindTex(gl, P.fxaa, 'uTex', T.ldr.tex); gl.uniform2f(u.uPx, 1 / iw, 1 / ih); tri(); out = T.ldr2; }
     const scaled = !!T.up;
     if (scaled) { u = pass(P.easu, T.up.fbo, W, H); bindTex(gl, P.easu, 'uTex', out.tex); gl.uniform2f(u.uSrc, iw, ih); tri(); out = T.up; }
     u = pass(P.rcas, null, W, H);
-    bindTex(gl, P.rcas, 'uTex', out.tex); gl.uniform2f(u.uPx, 1 / out.w, 1 / out.h); gl.uniform1f(u.uSharp, scaled ? 0.80 : 0.22); gl.uniform3f(u.uRetro, ditherOn ? 1 : 0, Math.min(640, iw), Math.min(640, iw) * ih / iw); tri();
+    bindTex(gl, P.rcas, 'uTex', out.tex); gl.uniform2f(u.uPx, 1 / out.w, 1 / out.h); gl.uniform1f(u.uSharp, scaled ? 0.55 : 0.22); gl.uniform3f(u.uRetro, ditherOn ? 1 : 0, Math.min(640, iw), Math.min(640, iw) * ih / iw); tri();
     passDraws.post += 4;
     if (debugView) drawDebug();
     else {

@@ -70,33 +70,33 @@ export const PG_GLSL = `layout(std140) uniform ${PG_BLOCK_NAME} {\n${PG_LAYOUT.m
 // sun/moon：elevation（仰角度）、azimuth（0° = 鏡頭側 +z，90° = +x）。
 const SLOTS = {
   day: {
-    sunEl: 54, sunAz: 38, sunCol: '#fff0d4', sun: 1.05,
+    sunEl: 44, sunAz: 116, sunCol: '#ffe9c4', sun: 1.55,
     moonEl: 40, moonAz: -50, moonCol: '#9db8ff', moon: 0.0,
-    skyUp: '#a9cdf5', skyUpI: 0.58, skyDown: '#d9c7a4', skyDownI: 0.30,
+    skyUp: '#a4c8f6', skyUpI: 0.50, skyDown: '#cdb894', skyDownI: 0.24,
     fillCol: '#a8c8ff', fill: 0.10,
-    fogCol: '#cfe2ee', fog: 0.0030, fogH: 4.0,
+    fogCol: '#9fc6ea', fog: 0.0022, fogH: 4.0,
     exposure: 1.0, bloomTh: 1.05, cloud: 0.35, night: 0,
   },
   dusk: {
-    sunEl: 13, sunAz: 62, sunCol: '#ff9d5c', sun: 0.80,
+    sunEl: 19, sunAz: 122, sunCol: '#ff9a58', sun: 1.45,
     moonEl: 38, moonAz: -50, moonCol: '#9db8ff', moon: 0.06,
-    skyUp: '#8f84b8', skyUpI: 0.40, skyDown: '#8a5e52', skyDownI: 0.20,
+    skyUp: '#9488c4', skyUpI: 0.46, skyDown: '#8a5e52', skyDownI: 0.20,
     fillCol: '#8aa8e8', fill: 0.16,
-    fogCol: '#d29480', fog: 0.0046, fogH: 3.2,
+    fogCol: '#b98088', fog: 0.0034, fogH: 3.2,
     exposure: 1.06, bloomTh: 0.95, cloud: 0.5, night: 0.31,
   },
   night: {
-    sunEl: -12, sunAz: 62, sunCol: '#ff8a50', sun: 0.0,
-    moonEl: 42, moonAz: -48, moonCol: '#93b0ff', moon: 0.42,
-    skyUp: '#33447f', skyUpI: 0.32, skyDown: '#1a2248', skyDownI: 0.16,
+    sunEl: -12, sunAz: 128, sunCol: '#ff8a50', sun: 0.0,
+    moonEl: 42, moonAz: -20, moonCol: '#93b0ff', moon: 0.42,
+    skyUp: '#3a4c88', skyUpI: 0.50, skyDown: '#232c55', skyDownI: 0.30,
     fillCol: '#7f9ee8', fill: 0.22,
     fogCol: '#1f2b5a', fog: 0.0054, fogH: 2.8,
     exposure: 1.28, bloomTh: 0.80, cloud: 0.4, night: 0.84,
   },
   late: {
-    sunEl: -25, sunAz: 62, sunCol: '#ff8a50', sun: 0.0,
-    moonEl: 50, moonAz: -42, moonCol: '#a0b6ff', moon: 0.36,
-    skyUp: '#26356f', skyUpI: 0.26, skyDown: '#121a3b', skyDownI: 0.13,
+    sunEl: -25, sunAz: 128, sunCol: '#ff8a50', sun: 0.0,
+    moonEl: 50, moonAz: -26, moonCol: '#a0b6ff', moon: 0.36,
+    skyUp: '#2d3e7a', skyUpI: 0.44, skyDown: '#1a234a', skyDownI: 0.26,
     fillCol: '#7490e0', fill: 0.24,
     fogCol: '#151f4a', fog: 0.0060, fogH: 2.6,
     exposure: 1.38, bloomTh: 0.74, cloud: 0.3, night: 1.0,
@@ -165,8 +165,8 @@ const approach = (cur, tgt, dt, tauUp, tauDown) => {
 };
 
 // effectStrength e ∈ [0,1]：全部「線性」內插到中性。aoStrength/bloom/vignette/dof 以 e 縮放，調色用 gradeMix = e。
-// 基準值：AO 1、輝光 1、暗角 0.22、散景 1。e=0 → 全部 0（中性）。
-const BASE_AO = 1.0, BASE_BLOOM = 1.0, BASE_VIGNETTE = 0.22;
+// 基準值：AO 1、輝光 1、暗角 0.16、散景 1。e=0 → 全部 0（中性）。
+const BASE_AO = 1.0, BASE_BLOOM = 1.0, BASE_VIGNETTE = 0.16;
 export function effectScales(e) {
   e = clamp(e, 0, 1);
   return { aoStrength: BASE_AO * e, bloomStrength: BASE_BLOOM * e, vignette: BASE_VIGNETTE * e, gradeMix: e, dofStrength: e };

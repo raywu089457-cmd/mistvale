@@ -121,6 +121,7 @@ void main() {
   // T11:冷色前景補光,從鏡頭方向來,背光面不死黑
   float fill = max(0.0, dot(N, uCamB.xyz) * 0.75 + 0.25);
   vec3 lit = alb * (amb + uFill.rgb * fill * mix(1.0, ss, 0.6) + uSunCol.rgb * dif * vis);
+  lit = mix(lit, dot(lit, vec3(0.2126, 0.7152, 0.0722)) * vec3(0.72, 0.92, 1.30), 0.34 * uNight.x);   // 夜裡的月光偏藍、顏色收斂;燈光與窗光不受影響
   lit += uSunCol.rgb * ggx(N, V, uSun.xyz, rough) * max(ndl, 0.0) * vis * (sprite ? 0.0 : 0.55);
   if (id == 3) { float fr = pow(1.0 - max(dot(N, V), 0.0), 3.0); lit += skyBase(reflect(-V, N)) * (0.06 + 0.5 * fr); }
   lit += pointLights(P, N, V, alb, rough, sprite ? 0.5 : (plant ? 0.4 : 0.12), ss);

@@ -119,8 +119,8 @@ export function mixLUT(a, b, t, out = new Uint8Array(a.length)) {
 // ── 暮影村色調：四時段基底 × 十個地區偏移 ────────────────────────────────────
 // 基底：白天乾淨偏暖、黃昏橘紫、夜晚冷藍但燈火保留暖色、深夜更靜。陰影一律往藍紫偏（不往青綠偏，膚色才不會發綠）。
 const BASE = {
-  day: { temp: 0.20, tint: 0.00, sat: 1.07, vibrance: 0.10, contrast: 1.06, shadow: [0.004, 0.004, 0.016], mid: [0.004, 0.002, -0.002], high: [0.006, 0.003, -0.004], floor: 0.012, floorTint: [0.0, 0.0, 0.6], roll: 0.30 },
-  dusk: { temp: 0.34, tint: 0.10, sat: 1.12, vibrance: 0.10, contrast: 1.06, shadow: [0.012, 0.004, 0.030], mid: [0.010, 0.000, -0.006], high: [0.016, 0.006, -0.010], floor: 0.016, floorTint: [0.2, 0.0, 0.8], roll: 0.32 },
+  day: { temp: 0.05, tint: 0.00, sat: 1.07, vibrance: 0.10, contrast: 1.06, shadow: [0.004, 0.004, 0.016], mid: [0.004, 0.002, -0.002], high: [0.006, 0.003, -0.004], floor: 0.012, floorTint: [0.0, 0.0, 0.6], roll: 0.30 },
+  dusk: { temp: 0.22, tint: 0.08, sat: 1.08, vibrance: 0.10, contrast: 1.06, shadow: [0.012, 0.004, 0.030], mid: [0.010, 0.000, -0.006], high: [0.016, 0.006, -0.010], floor: 0.016, floorTint: [0.2, 0.0, 0.8], roll: 0.32 },
   night: { temp: -0.20, tint: 0.04, sat: 1.1, vibrance: 0.14, contrast: 1.05, shadow: [-0.004, 0.004, 0.034], mid: [-0.004, 0.000, 0.014], high: [0.010, 0.004, -0.006], floor: 0.016, floorTint: [0.0, 0.1, 0.9], roll: 0.30 },
   late: { temp: -0.26, tint: 0.06, sat: 1.04, vibrance: 0.12, contrast: 1.05, shadow: [-0.006, 0.002, 0.040], mid: [-0.006, 0.000, 0.018], high: [0.008, 0.002, -0.004], floor: 0.02, floorTint: [0.0, 0.1, 1.0], roll: 0.30 },
 };

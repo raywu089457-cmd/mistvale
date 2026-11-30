@@ -61,7 +61,11 @@ function bakeAttr(H) {
   for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; for (const r of [2, 5, 11]) dirs.push([Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r), r * TEXEL_WORLD]); }
   for (let z = 0; z < R; z++) for (let x = 0; x < R; x++) {
     const i = z * R + x, h = H[i];
-    let nx = at(x - 1, z) - at(x + 1, z), nz = at(x, z - 1) - at(x, z + 1);
+    // Sobel(3×3);高處再混一個半徑 3 的大尺度坡度,遠山才不會看到高度圖的格子
+    let nx = ((at(x - 1, z - 1) - at(x + 1, z - 1)) + 2 * (at(x - 1, z) - at(x + 1, z)) + (at(x - 1, z + 1) - at(x + 1, z + 1))) / 4;
+    let nz = ((at(x - 1, z - 1) - at(x - 1, z + 1)) + 2 * (at(x, z - 1) - at(x, z + 1)) + (at(x + 1, z - 1) - at(x + 1, z + 1))) / 4;
+    const big = Math.max(0, Math.min(0.75, (h - 6) / 8));
+    if (big > 0) { nx += ((at(x - 3, z) - at(x + 3, z)) / 3 - nx) * big; nz += ((at(x, z - 3) - at(x, z + 3)) / 3 - nz) * big; }
     const l = Math.hypot(nx, 4 * TEXEL_WORLD * 0.5, nz) || 1;
     let occ = 0;
     if (h > -4) { for (let k = 0; k < dirs.length; k++) { const d = dirs[k], s = (at(x + d[0], z + d[1]) - h) / d[2]; if (s > 0) occ += Math.min(1, s * 0.75); } occ /= dirs.length; }

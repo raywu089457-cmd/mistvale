@@ -45,7 +45,11 @@ const samplerGlsl = (name, fn, n, body) => `uniform sampler2D ${name}[${n}];\nve
 const SPR_SAMPLE = `
 vec4 sprTex(sampler2D t, vec2 uv) {   // 銳利雙線性,夾在來源格子裡,不會取到隔壁格
   vec2 size = vec2(textureSize(t, 0)), h = 0.5 / size;
-  return textureLod(t, clamp(sharpUv(uv, size), vRect.xy + h, vRect.zw - h), 0.0);
+  vec2 lo = vRect.xy + h, hi = vRect.zw - h, dx = dFdx(uv), dy = dFdy(uv);
+  if (max(length(dx * size), length(dy * size)) < 1.3) return textureLod(t, clamp(sharpUv(uv, size), lo, hi), 0.0);
+  // 縮小時(手機低檔、拉遠)用旋轉網格四點平均,像素角色不會碎掉
+  return (textureLod(t, clamp(uv + dx * 0.125 + dy * 0.375, lo, hi), 0.0) + textureLod(t, clamp(uv - dx * 0.125 - dy * 0.375, lo, hi), 0.0)
+        + textureLod(t, clamp(uv + dx * 0.375 - dy * 0.125, lo, hi), 0.0) + textureLod(t, clamp(uv - dx * 0.375 + dy * 0.125, lo, hi), 0.0)) * 0.25;
 }`;
 const LIT_FS = FS_HEAD + GOUT_GLSL + SHARP_GLSL + MAT_SPRITE + FS_IN + SPR_SAMPLE
   + samplerGlsl('uTex', 'tex', LIT_UNITS, s => `sprTex(${s}, uv)`)
