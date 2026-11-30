@@ -121,8 +121,8 @@ export function mixLUT(a, b, t, out = new Uint8Array(a.length)) {
 const BASE = {
   day: { temp: 0.20, tint: 0.00, sat: 1.07, vibrance: 0.10, contrast: 1.06, shadow: [0.004, 0.004, 0.016], mid: [0.004, 0.002, -0.002], high: [0.006, 0.003, -0.004], floor: 0.012, floorTint: [0.0, 0.0, 0.6], roll: 0.30 },
   dusk: { temp: 0.34, tint: 0.10, sat: 1.12, vibrance: 0.10, contrast: 1.06, shadow: [0.012, 0.004, 0.030], mid: [0.010, 0.000, -0.006], high: [0.016, 0.006, -0.010], floor: 0.016, floorTint: [0.2, 0.0, 0.8], roll: 0.32 },
-  night: { temp: -0.34, tint: 0.04, sat: 0.92, vibrance: 0.06, contrast: 1.02, shadow: [-0.004, 0.004, 0.034], mid: [-0.004, 0.000, 0.014], high: [0.010, 0.004, -0.006], floor: 0.022, floorTint: [0.0, 0.1, 0.9], roll: 0.30 },
-  late: { temp: -0.42, tint: 0.06, sat: 0.86, vibrance: 0.04, contrast: 1.01, shadow: [-0.006, 0.002, 0.040], mid: [-0.006, 0.000, 0.018], high: [0.008, 0.002, -0.004], floor: 0.026, floorTint: [0.0, 0.1, 1.0], roll: 0.30 },
+  night: { temp: -0.20, tint: 0.04, sat: 1.1, vibrance: 0.14, contrast: 1.05, shadow: [-0.004, 0.004, 0.034], mid: [-0.004, 0.000, 0.014], high: [0.010, 0.004, -0.006], floor: 0.016, floorTint: [0.0, 0.1, 0.9], roll: 0.30 },
+  late: { temp: -0.26, tint: 0.06, sat: 1.04, vibrance: 0.12, contrast: 1.05, shadow: [-0.006, 0.002, 0.040], mid: [-0.006, 0.000, 0.018], high: [0.008, 0.002, -0.004], floor: 0.02, floorTint: [0.0, 0.1, 1.0], roll: 0.30 },
 };
 // 地區偏移：加在基底上（數值欄位相加，陣列逐項相加，sat/contrast 相乘）
 const BIOME_DELTA = {

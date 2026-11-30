@@ -16,13 +16,13 @@ export const WEATHER_PASS = 'pre-dof';
 export const WEATHER_KIND_ID = Object.freeze({ rain: 0, snow: 1, leaf: 2, firefly: 3, ash: 4 });
 
 // count：[低, 中, 高] 品質的粒子數。vel 世界單位/秒（y 負 = 下落）。size [min,max] 世界單位。
-// color = [r,g,b, lit]：lit 是吃環境色的比例（0 = 自發光加色）。alpha = [基礎, 閃爍頻率Hz(0=不閃), 條帶拉長係數]。yRange = 盒子高度範圍。
+// color = [r,g,b, lit]：lit 是吃環境色的比例（0 = 自發光加色）。alpha = [基礎, 閃爍頻率Hz(0=不閃), 雨絲拖尾秒數]。yRange = 盒子高度範圍。
 export const WEATHER_PARAMS = Object.freeze({
-  rain: { count: [1400, 3200, 6000], vel: [1.5, -16, 0.8], size: [0.012, 0.02], sway: [0.0, 0.0], color: [0.78, 0.86, 1.0, 0.6], alpha: [0.55, 0, 0.11], yRange: [0, 16], add: 0 },
+  rain: { count: [1400, 3200, 6000], vel: [1.5, -16, 0.8], size: [0.014, 0.024], sway: [0.0, 0.0], color: [0.78, 0.86, 1.0, 0.6], alpha: [0.6, 0, 0.05], yRange: [0, 16], add: 0 },
   snow: { count: [900, 2000, 3600], vel: [0.5, -1.4, 0.3], size: [0.045, 0.1], sway: [0.35, 1.1], color: [1.0, 1.02, 1.08, 0.85], alpha: [0.85, 0, 0], yRange: [0, 14], add: 0 },
   leaf: { count: [90, 180, 320], vel: [0.7, -0.55, 0.35], size: [0.07, 0.12], sway: [0.7, 1.4], color: [0.86, 0.62, 0.24, 0.9], alpha: [0.95, 0, 0], yRange: [0, 9], add: 0 },
-  firefly: { count: [60, 120, 220], vel: [0.05, 0.03, 0.04], size: [0.06, 0.1], sway: [0.9, 0.6], color: [1.9, 2.1, 0.5, 0.0], alpha: [0.9, 1.4, 0], yRange: [0.3, 5], add: 1 },
-  ash: { count: [260, 520, 900], vel: [0.25, 0.5, 0.15], size: [0.03, 0.06], sway: [0.5, 0.9], color: [1.0, 0.45, 0.2, 0.2], alpha: [0.8, 0.8, 0], yRange: [0, 10], add: 1 },
+  firefly: { count: [60, 120, 220], vel: [0.05, 0.03, 0.04], size: [0.09, 0.15], sway: [0.9, 0.6], color: [1.9, 2.1, 0.5, 0.0], alpha: [0.9, 1.4, 0], yRange: [0.3, 5], add: 1 },
+  ash: { count: [260, 520, 900], vel: [0.25, 0.5, 0.15], size: [0.045, 0.085], sway: [0.5, 0.9], color: [1.0, 0.45, 0.2, 0.2], alpha: [0.8, 0.8, 0], yRange: [0, 10], add: 1 },
 });
 
 // 種子：決定性、分層抖動（比純隨機均勻，不會成團）
@@ -94,7 +94,7 @@ void main() {
     vec3 axis = normalize(vel);
     vec3 toCam = normalize(uCamPos - p);
     vec3 side = normalize(cross(axis, toCam));
-    off = side * corner.x * size + axis * corner.y * size * uAlpha.z * length(vel) * 0.5;
+    off = side * corner.x * size + axis * corner.y * uAlpha.z * length(vel) * 0.5;   // uAlpha.z = 條帶拖尾秒數
   } else {            // 其他：面向鏡頭、旋轉的面片
     float ang = (uKind == 2 ? uTime * (0.8 + r1 * 1.6) : 0.0) + r2 * 6.2831;
     float c = cos(ang), s = sin(ang);

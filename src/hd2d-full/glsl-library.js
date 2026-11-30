@@ -288,9 +288,10 @@ vec3 rippleNormal(vec2 xz, float time, float rain) {
   return vec3(acc * 0.35 * rain, 0.0);
 }
 float applyWetness(inout vec3 albedo, inout float rough, inout vec3 n, vec3 worldPos, float wetness, float rain, float time, float porosity) {
-  float up = smoothstep(0.55, 0.9, n.y);
+  float up = smoothstep(0.3, 0.75, n.y);
   float field = hdFbm(worldPos.xz * 0.42 + 3.1);
-  float mask = smoothstep(1.0 - wetness * 0.75, 1.02 - wetness * 0.55, field) * up * smoothstep(0.1, 0.45, wetness);
+  float th = 1.0 - 0.5 * wetness;   // 濕度越高，積水覆蓋越廣（0.9 → 約三成）
+  float mask = smoothstep(th - 0.06, th + 0.06, field) * up * smoothstep(0.1, 0.45, wetness);
   float wetAmt = wetness * porosity;
   albedo *= mix(1.0, 0.62, wetAmt) * mix(1.0, 0.8, mask);
   rough = mix(rough, rough * 0.55, wetness);
@@ -351,7 +352,7 @@ vec3 hdProcWaterNormal(vec2 p, float time) {
   float h0 = hdNoise(p * 1.7 + time * 0.25) + 0.5 * hdNoise(p * 3.9 - time * 0.4);
   float hx = hdNoise((p + vec2(e, 0.0)) * 1.7 + time * 0.25) + 0.5 * hdNoise((p + vec2(e, 0.0)) * 3.9 - time * 0.4);
   float hz = hdNoise((p + vec2(0.0, e)) * 1.7 + time * 0.25) + 0.5 * hdNoise((p + vec2(0.0, e)) * 3.9 - time * 0.4);
-  return normalize(vec3(-(hx - h0) / e * 0.12, 1.0, -(hz - h0) / e * 0.12));
+  return normalize(vec3(-(hx - h0) / e * 0.22, 1.0, -(hz - h0) / e * 0.22));
 }
 // 程序版（沒有法線貼圖）：xz 世界座標、flow 為 -1..1、speed 世界單位/秒
 vec3 flowNormalProc(vec2 xz, vec2 flow, float time, float speed) {
