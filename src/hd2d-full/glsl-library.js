@@ -250,27 +250,34 @@ export function windOffsetJS(pos, weight, time, wind) {
 }
 
 // ── T34 閃砂（沙地／雪地）──────────────────────────────────────────────────
-// 螢幕穩定：亮點由「世界格子」的雜湊決定（不隨時間、不隨畫面像素隨機），視角相依項用很寬的 smoothstep，鏡頭小幅移動只會漸變、不會爆閃。
-// 小於一個螢幕像素的顆粒（fwidth 過大）淡出，改由平均光澤補，避免遠處閃爍。twinkle 預設 0（靜止時完全不動）。
+// 不是顆粒：每個亮點是「世界格子」裡的一顆圓形柔邊光斑（不隨時間、不隨螢幕像素隨機），只有零星幾顆（density 建議 ≈0.05）。
+// 亮度隨視角用很寬的 smoothstep 緩慢明滅（鏡頭小幅移動只會漸變、不爆閃）；光斑小於約半個像素時（fwidth 足跡）整個淡出，
+// 只留極微弱的平均光澤，遠處不會變成閃爍的雜點。twinkle 預設 0（靜止時完全不動）；> 0 時是很慢的呼吸（弧度/秒）。
 export const SPARKLE_GLSL = `
 float sandSparkle(vec3 worldPos, vec3 N, vec3 V, vec3 L, float cellsPerUnit, float density, float twinkle, float time) {
   vec2 g = worldPos.xz * cellsPerUnit;
   vec2 cell = floor(g);
   float present = step(hdHash12(cell), density);
-  vec2 r = hdHash22(cell + 7.31) - 0.5;
-  vec3 gn = normalize(N + vec3(r.x, 0.0, r.y) * 1.6);
+  vec2 jit = (hdHash22(cell + 7.31) - 0.5) * 0.44;                 // 光斑中心在格內抖動
+  float d = length(fract(g) - 0.5 - jit);
+  float disc = 1.0 - smoothstep(0.0, 0.36, d); disc *= disc;       // 圓形柔邊（中心亮、平滑衰減到 0）
+  vec2 r = hdHash22(cell + 13.7) - 0.5;
+  vec3 gn = normalize(N + vec3(r.x, 0.0, r.y) * 1.1);
   vec3 H = normalize(L + V);
-  float s = smoothstep(0.88, 0.995, dot(gn, H));
-  float grain = fwidth(g.x) + fwidth(g.y);
-  float aa = 1.0 - smoothstep(0.5, 1.0, grain);
-  float tw = twinkle > 0.0 ? 0.65 + 0.35 * sin(time * twinkle + hdHash12(cell + 3.7) * HD_TAU) : 1.0;
-  float avg = density * 0.04 * smoothstep(0.5, 1.0, grain);   // 遠處改用平均光澤
-  return (present * s * aa * tw * (0.5 + 0.5 * hdHash12(cell + 1.3)) + avg) * step(0.0, dot(N, L));
+  float view = smoothstep(0.62, 0.99, dot(gn, H));                 // 寬斜坡：視角變化時亮度緩慢漸變
+  float grain = fwidth(g.x) + fwidth(g.y);                         // 每像素跨幾個格子
+  float aa = 1.0 - smoothstep(0.22, 0.6, grain);                   // 光斑直徑 < 約 1 像素 → 淡出
+  float tw = twinkle > 0.0 ? 0.75 + 0.25 * sin(time * twinkle + hdHash12(cell + 3.7) * HD_TAU) : 1.0;
+  float avg = density * 0.015 * smoothstep(0.22, 0.6, grain);      // 遠處只剩極淡的平均光澤
+  return (present * disc * view * aa * tw * (0.6 + 0.4 * hdHash12(cell + 1.3)) + avg) * step(0.0, dot(N, L));
 }
 `;
 
 // ── T35 雨天濕潤 ──────────────────────────────────────────────────────────
-// 反照率變暗、粗糙度下降、積水（低處遮罩）、漣漪法線。applyWetness 回傳積水遮罩 0..1（可用來混天空/環境反射）。
+// 反照率乘性變暗（pow：暗處（石縫）變得更暗，亮處只略暗 → 對比保留、不變平灰）、粗糙度下降、漣漪法線。
+// 積水只出現在「高度圖的谷」（height 0..1，石縫／低窪），且只在有水塘的區塊（低頻遮罩）內；水面法線拉平朝上、粗糙度趨近 0，
+// 所以呼叫端的高光／天空反射有清楚的方向性。濕度越高水位越高（谷被淹得越多），石面頂部永遠是乾的濕石。
+// applyWetness 回傳積水遮罩 0..1（可用來混天空/環境反射）。height 沒有高度圖時傳 0.5。
 export const WET_GLSL = `
 vec3 rippleNormal(vec2 xz, float time, float rain) {
   vec2 acc = vec2(0.0);
@@ -287,17 +294,19 @@ vec3 rippleNormal(vec2 xz, float time, float rain) {
   }
   return vec3(acc * 0.35 * rain, 0.0);
 }
-float applyWetness(inout vec3 albedo, inout float rough, inout vec3 n, vec3 worldPos, float wetness, float rain, float time, float porosity) {
+float applyWetness(inout vec3 albedo, inout float rough, inout vec3 n, vec3 worldPos, float height, float wetness, float rain, float time, float porosity) {
   float up = smoothstep(0.3, 0.75, n.y);
-  float field = hdFbm(worldPos.xz * 0.42 + 3.1);
-  float th = 1.0 - 0.5 * wetness;   // 濕度越高，積水覆蓋越廣（0.9 → 約三成）
-  float mask = smoothstep(th - 0.06, th + 0.06, field) * up * smoothstep(0.1, 0.45, wetness);
   float wetAmt = wetness * porosity;
-  albedo *= mix(1.0, 0.62, wetAmt) * mix(1.0, 0.8, mask);
-  rough = mix(rough, rough * 0.55, wetness);
-  rough = mix(rough, 0.06, mask);
+  albedo = pow(max(albedo, vec3(0.0)), vec3(1.0 + 0.8 * wetAmt));           // 乘性（pow）變暗，保留明暗對比
+  rough = mix(rough, rough * 0.6, wetAmt);
+  float level = 0.50 * smoothstep(0.25, 1.0, wetness);                        // 水位：濕度越高越高
+  float valley = 1.0 - smoothstep(level - 0.07, level + 0.03, height);        // 只有低於水位的谷
+  float pond = smoothstep(0.44, 0.60, hdFbm(worldPos.xz * 0.55 + 3.1));       // 只在水塘區塊
+  float mask = valley * pond * up * smoothstep(0.2, 0.5, wetness);
+  albedo *= mix(1.0, 0.8, mask);                                              // 水下略暗（乘性）
+  rough = mix(rough, 0.04, mask);
   vec3 rip = rippleNormal(worldPos.xz, time, rain) * mask;
-  n = normalize(mix(n, vec3(0.0, 1.0, 0.0), mask * 0.85) + rip);
+  n = normalize(mix(n, vec3(0.0, 1.0, 0.0), mask * 0.95) + rip);              // 水面拉平，乾濕石面的凹凸保留
   return mask;
 }
 `;
@@ -347,19 +356,28 @@ vec2 refractOffset(vec3 nWater, float depth, float strength) {
 // 兩相位流動混合（相位差半個週期，權重三角波）：沒有重置跳動。flow 由 flow-map.js 的 RG8 解碼。
 export const FLOW_GLSL = `
 vec2 decodeFlow(vec2 rg) { return (rg * 255.0 - 127.5) / 127.5; }
-vec3 hdProcWaterNormal(vec2 p, float time) {
-  float e = 0.05;
-  float h0 = hdNoise(p * 1.7 + time * 0.25) + 0.5 * hdNoise(p * 3.9 - time * 0.4);
-  float hx = hdNoise((p + vec2(e, 0.0)) * 1.7 + time * 0.25) + 0.5 * hdNoise((p + vec2(e, 0.0)) * 3.9 - time * 0.4);
-  float hz = hdNoise((p + vec2(0.0, e)) * 1.7 + time * 0.25) + 0.5 * hdNoise((p + vec2(0.0, e)) * 3.9 - time * 0.4);
-  return normalize(vec3(-(hx - h0) / e * 0.22, 1.0, -(hz - h0) / e * 0.22));
+// 順流向拉長的高度場：沿流向頻率低、橫向頻率高 → 高光是順流的柔長條，不是方塊。dir = 正規化流向。
+float hdStreakH(vec2 a_c, float time) {
+  return hdNoise(a_c * vec2(0.4, 1.25) + vec2(-time * 0.3, 0.0)) + 0.5 * hdNoise(a_c * vec2(0.8, 2.7) + vec2(-time * 0.5, 7.7));
+}
+vec3 hdProcWaterNormal(vec2 p, vec2 dir, float time) {
+  vec2 perp = vec2(-dir.y, dir.x);
+  vec2 ac = vec2(dot(p, dir), dot(p, perp));
+  float e = 0.06;
+  float h0 = hdStreakH(ac, time);
+  float ga = (hdStreakH(ac + vec2(e, 0.0), time) - h0) / e;
+  float gc = (hdStreakH(ac + vec2(0.0, e), time) - h0) / e;
+  vec2 g = (dir * ga + perp * gc) * 0.28;
+  return normalize(vec3(-g.x, 1.0, -g.y));
 }
 // 程序版（沒有法線貼圖）：xz 世界座標、flow 為 -1..1、speed 世界單位/秒
 vec3 flowNormalProc(vec2 xz, vec2 flow, float time, float speed) {
+  float fl = length(flow);
+  vec2 dir = fl > 1e-3 ? flow / fl : vec2(1.0, 0.0);
   float t0 = fract(time * 0.5), t1 = fract(time * 0.5 + 0.5);
   float w = abs(1.0 - 2.0 * t0);
-  vec3 n0 = hdProcWaterNormal(xz - flow * speed * (t0 - 0.5) * 2.0, time);
-  vec3 n1 = hdProcWaterNormal(xz - flow * speed * (t1 - 0.5) * 2.0 + 5.3, time);
+  vec3 n0 = hdProcWaterNormal(xz - flow * speed * (t0 - 0.5) * 2.0, dir, time);
+  vec3 n1 = hdProcWaterNormal(xz - flow * speed * (t1 - 0.5) * 2.0 + 5.3, dir, time);
   return normalize(mix(n1, n0, w));
 }
 // 貼圖版：nrm = 切線空間水面法線貼圖（rgb 編碼）

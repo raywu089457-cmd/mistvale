@@ -252,6 +252,38 @@ const stats = {};
     jag = Math.max(jag, Math.acos(Math.min(1, na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2]))); jn++;
   }
   assert.ok(jag < 0.7, 'adjacent normals differ at most ' + jag.toFixed(2) + ' rad'); stats.maxAdjacentNormalAngle = jag;
+  // 內部無中脊硬線：體積項（detail:0）下，離邊 ≥4px 的內部相鄰像素法線夾角 ≤ 0.15 rad。
+  // 形狀刻意有距離場中軸會折的地方：兩圓相疊（頭身交界）、十字（樹人）、缺口。
+  {
+    const shapes = {
+      twoCircles: mk(96, 80, (x, y) => (((x - 34) ** 2 + (y - 42) ** 2 < 26 * 26) || ((x - 62) ** 2 + (y - 38) ** 2 < 20 * 20) ? [180, 140, 100] : null)),
+      cross: mk(96, 96, (x, y) => ((x > 36 && x < 60 && y > 6 && y < 90) || (x > 10 && x < 86 && y > 34 && y < 58) ? [90, 140, 70] : null)),
+      notch: mk(96, 80, (x, y) => (x > 8 && x < 88 && y > 8 && y < 72 && !(x > 40 && x < 56 && y < 40) ? [160, 160, 160] : null)),
+    };
+    let worst = 0, cnt = 0;
+    for (const [name, px] of Object.entries(shapes)) {
+      const w = name === 'cross' ? 96 : 96, h = px.length / 4 / w;
+      const o = SN.buildSpriteNormal(px, w, h, { detail: 0 });
+      const deep = (x, y) => {
+        for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+          if (dx * dx + dy * dy > 16) continue;
+          const xx = x + dx, yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= w || yy >= h || !px[(yy * w + xx) * 4 + 3]) return false;
+        }
+        return true;
+      };
+      const ang = (a, b) => { const na = SN.decodeNormal(o, a), nb = SN.decodeNormal(o, b); return Math.acos(Math.min(1, (na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2]) / Math.hypot(...na) / Math.hypot(...nb))); };  // 8-bit 量化的長度誤差不算夾角
+      for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) {
+        if (!deep(x, y)) continue;
+        const a = (y * w + x) * 4;
+        if (deep(x + 1, y)) { worst = Math.max(worst, ang(a, a + 4)); cnt++; }
+        if (deep(x, y + 1)) { worst = Math.max(worst, ang(a, a + w * 4)); cnt++; }
+      }
+    }
+    assert.ok(cnt > 2000, 'interior pairs ' + cnt);
+    assert.ok(worst <= 0.15, 'interior adjacent normal angle ' + worst.toFixed(3) + ' rad (ridge line?)');
+    stats.interiorMaxAngle = +worst.toFixed(3);
+  }
   // atlas：格子隔離。兩格 32×32；改第二格不影響第一格；格邊貼齊的 sprite 在格外視為透明（邊緣法線朝外）
   const AW = 64, AH = 32, atlas = mk(AW, AH, (x, y) => ((x < 32 ? x > 3 : x < 60) && y > 3 && y < 29 ? [210, 160, 120] : null));
   const a1 = SN.buildSpriteNormal(atlas, AW, AH, { cell: 32 });

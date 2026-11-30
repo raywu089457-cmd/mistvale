@@ -5,8 +5,8 @@
 //   座標系：x 朝畫面右、**y 朝畫面上**（影像列號向下為 −y，所以圖面往上凸的邊 n.y>0）、z 朝觀看者。
 //   解碼：n = rgb/255·2−1。平地（透明處以外的平面）= (0,0,1)。
 //
-// 做法：alpha（門檻 ≥128）→ 精確距離場（Felzenszwalb EDT）→ 圓潤邊（bevel）＋大尺度圓頂（volume）→
-//   輕微 [1 2 1] 平滑（消除階梯邊的 90°/0° 交錯，法線才不會刺眼）→ 加上明度高頻（細節，輪廓線變凹槽）→ 中央差分求法線。
+// 做法：alpha（門檻 ≥128）→ 三個半徑的近似高斯模糊（3 次盒狀）疊加成高度場：小半徑 = 外輪廓圓邊（bevel）、中大半徑 = 體積圓頂（volume）。
+//   高度場處處 C1 平滑（沒有距離場中軸的折線，側光不會把身體切成兩半）→ 加上明度高頻（細節，輪廓線變凹槽）→ 中央差分求法線。
 //   顏色從不被取樣混合：像素圖保持銳利，法線只是低頻資訊。
 //   透明邊外擴 1px：緊鄰 sprite 的透明像素複製最近的內側法線（A=0），雙線性取樣不會從 (0.5,0.5,1) 滲色。
 //
@@ -15,55 +15,34 @@
 //
 // 效能：256×256 一張約 3–6 ms（Node，單格）。大 atlas 用 opts.region 只重算一部分（{x,y,w,h}，須對齊格子）。
 
-const MAXN = 4096;
-const INF = 1e20;
-const v1 = new Int32Array(MAXN), z1 = new Float64Array(MAXN + 2);
+const MAXN = 4096; void MAXN;
 // 暫存緩衝（同尺寸重複利用，避免每張圖配置/GC）
 const pool = new Map();
 function buf(name, Type, len) { const k = name; let b = pool.get(k); if (!b || b.length < len) { b = new Type(len); pool.set(k, b); } return b.subarray(0, len); }
 
-// 一維平方距離轉換（Felzenszwalb）。in/out 皆長度 n 的 Float64 視圖
-function edt1d(g, n, d) {
-  const inter = (q, p) => ((g[q] + q * q) - (g[p] + p * p)) / (2 * q - 2 * p);
-  let k = 0;
-  v1[0] = 0; z1[0] = -INF; z1[1] = INF;
-  for (let q = 1; q < n; q++) {
-    let s = inter(q, v1[k]);
-    while (s <= z1[k]) { k--; s = inter(q, v1[k]); }
-    k++; v1[k] = q; z1[k] = s; z1[k + 1] = INF;
-  }
-  k = 0;
-  for (let q = 0; q < n; q++) {
-    while (z1[k + 1] < q) k++;
-    const p = v1[k];
-    d[q] = (q - p) * (q - p) + g[p];
+// 近似高斯（3 次盒狀模糊，可分離，格外視為 0）。dst 可與 src 同為不同緩衝；tmp 為同尺寸暫存
+function boxPass(src, dst, cw, ch, r, horiz) {
+  const inv = 1 / (2 * r + 1);
+  const n = horiz ? cw : ch, lines = horiz ? ch : cw, step = horiz ? 1 : cw, lstep = horiz ? cw : 1;
+  for (let l = 0; l < lines; l++) {
+    const base = l * lstep;
+    let sum = 0;
+    for (let k = 0; k <= r && k < n; k++) sum += src[base + k * step];
+    for (let i = 0; i < n; i++) {
+      dst[base + i * step] = sum * inv;
+      const add = i + r + 1, sub = i - r;
+      if (add < n) sum += src[base + add * step];
+      if (sub >= 0) sum -= src[base + sub * step];
+    }
   }
 }
-
-// 單一格：in mask（Uint8，格內座標），回傳每像素到最近「外部」的距離（外部 = 透明或格外）
-function distanceInside(mask, cw, ch, out) {
-  // 加 1px 外框，讓貼著格邊的 sprite 也當成有邊（格外視為透明）
-  const W = cw + 2, H = ch + 2;
-  const g = buf('edtG', Float64Array, W * H), tmp = buf('edtT', Float64Array, W * H);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const inside = x > 0 && y > 0 && x <= cw && y <= ch && mask[(y - 1) * cw + (x - 1)];
-    g[y * W + x] = inside ? INF : 0;
-  }
-  // 欄
-  const colIn = buf('edtCi', Float64Array, Math.max(W, H)), colOut = buf('edtCo', Float64Array, Math.max(W, H));
-  for (let x = 0; x < W; x++) {
-    for (let y = 0; y < H; y++) colIn[y] = g[y * W + x];
-    edt1d(colIn, H, colOut);
-    for (let y = 0; y < H; y++) tmp[y * W + x] = colOut[y];
-  }
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) colIn[x] = tmp[y * W + x];
-    edt1d(colIn, W, colOut);
-    for (let x = 0; x < W; x++) tmp[y * W + x] = colOut[x];
-  }
-  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
-    out[y * cw + x] = mask[y * cw + x] ? Math.sqrt(tmp[(y + 1) * W + (x + 1)]) : 0;
-  }
+function gaussBlur(src, cw, ch, sigma, dst) {
+  const w = Math.round(Math.sqrt(4 * sigma * sigma + 1));
+  const r = Math.max(1, Math.floor((w - 1) / 2));
+  const t = buf('gbT', Float32Array, cw * ch);
+  boxPass(src, dst, cw, ch, r, true); boxPass(dst, t, cw, ch, r, true); boxPass(t, dst, cw, ch, r, true);
+  boxPass(dst, t, cw, ch, r, false); boxPass(t, dst, cw, ch, r, false); boxPass(dst, t, cw, ch, r, false);
+  for (let i = 0; i < cw * ch; i++) dst[i] = t[i];
 }
 
 function blur121(src, cw, ch, dst, weightMask) {
@@ -103,22 +82,18 @@ function processCell(rgba, W, x0, y0, cw, ch, o, out) {
   if (!count) return;
   const size = Math.max(maxx - minx + 1, maxy - miny + 1);
   const R = o.bevel > 0 ? o.bevel : Math.max(2, Math.min(6, Math.round(size * 0.07)));
-  const R2 = Math.max(R * 2, size * 0.32);   // 圓頂尺度
-  const d = buf('d', Float32Array, N);
-  distanceInside(mask, cw, ch, d);
-  // 高度：bevel 圓弧 + 圓頂
-  const hgt = buf('hgt', Float32Array, N); hgt.fill(0);
-  for (let i = 0; i < N; i++) {
-    if (!mask[i]) continue;
-    const dd = d[i];                                       // 邊緣像素 d=1
-    const u = Math.min(dd - 0.5, R) / R;                  // 0 在邊、1 在內側
-    const bev = R * Math.sqrt(Math.max(0, 1 - (1 - Math.max(u, 0)) * (1 - Math.max(u, 0))));
-    const dome = Math.sqrt(Math.min(dd, R2) / R2) * R2 * 0.5;
-    hgt[i] = bev + o.volume * dome;
-  }
-  // 平滑（階梯邊）：先對高度做 [1 2 1]；格外與透明視為 0 高度（邊緣自然收尾）
+  // 高度 = 多半徑模糊 alpha 的疊加（處處平滑，沒有距離場中軸的折線）：
+  //   B1（小半徑）→ 外輪廓圓邊；B2、B3（中、大半徑）→ 體積圓頂。高度在整個格內都有定義（不遮罩），梯度才連續。
+  const m = buf('maskF', Float32Array, N);
+  for (let i = 0; i < N; i++) m[i] = mask[i];
+  const b1 = buf('b1', Float32Array, N), b2 = buf('b2', Float32Array, N), b3 = buf('b3', Float32Array, N);
+  gaussBlur(m, cw, ch, Math.max(1, R * 0.8), b1);
   const hs = buf('hs', Float32Array, N);
-  blur121(hgt, cw, ch, hs);
+  const k1 = R * 1.3, k2 = o.volume * size * 0.10, k3 = o.volume * size * 0.16;
+  const hnorm = k1 + k2 + k3;
+  if (k2 > 0) gaussBlur(m, cw, ch, Math.max(2, size * 0.06), b2); else b2.fill(0);
+  if (k3 > 0) gaussBlur(m, cw, ch, Math.max(4, size * 0.16), b3); else b3.fill(0);
+  for (let i = 0; i < N; i++) hs[i] = k1 * b1[i] + k2 * b2[i] + k3 * b3[i];
   // 明度高頻：L − blur(L)，以 alpha 正規化，避免輪廓外的 0 把邊緣拉暗
   const Lm = buf('Lm', Float32Array, N), Wm = buf('Wm', Float32Array, N), Lb = buf('Lb', Float32Array, N), Wb = buf('Wb', Float32Array, N);
   for (let i = 0; i < N; i++) { Lm[i] = L[i]; Wm[i] = mask[i]; }
@@ -147,7 +122,7 @@ function processCell(rgba, W, x0, y0, cw, ch, o, out) {
     out[p] = Math.round((nx * 0.5 + 0.5) * 255);
     out[p + 1] = Math.round((ny * 0.5 + 0.5) * 255);
     out[p + 2] = Math.round((nz * 0.5 + 0.5) * 255);
-    out[p + 3] = Math.max(1, Math.min(255, Math.round(hs[i] / (R * 1.6) * 255)));
+    out[p + 3] = Math.max(1, Math.min(255, Math.round(hs[i] / hnorm * 255)));
   }
   // 透明邊外擴 1px（4 鄰域，格內），A 維持 0
   for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
