@@ -368,9 +368,10 @@ try {
     rep(dof0 < 0.05 && Math.abs((await hd(page, 'getDof')) - 1) < 0.05, `景深拉桿 0 → ${num(dof0)}, 100 → ${num(await hd(page, 'getDof'))}`);
     await page.evaluate(() => { const el = document.querySelector('#cam-night'); if (el) { el.value = '80'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); } });   // 真拖曳會連發 input 與 change(change 才寫進偏好) await page.waitForTimeout(300);
     rep(Math.abs((await hd(page, 'getNightBright')) - 0.8) < 0.05, `亮度拉桿 → ${num(await hd(page, 'getNightBright'))}`);
+    await slotClick(page, 'day'); await page.waitForTimeout(800);   // 起點固定成白天:不然「夜色」起點跟真實時鐘走(晚上八點跑就是 .55),n1 > n0 + 0.5 會因時間而誤判
     const n0 = await hd(page, 'getNightAmount'); await slotClick(page, 'late'); await page.waitForTimeout(800);
     const n1 = await hd(page, 'getNightAmount'); await slotClick(page, 'day'); await page.waitForTimeout(800);
-    rep(n1 > n0 + 0.5 && (await hd(page, 'getNightAmount')) < 0.2, `白昏夜深鈕有效 (夜色 ${num(n0)} → ${num(n1)} → 白天回 ${num(await hd(page, 'getNightAmount'))})`);
+    rep(n0 < 0.2 && n1 > n0 + 0.5 && (await hd(page, 'getNightAmount')) < 0.2, `白昏夜深鈕有效 (夜色 ${num(n0)} → ${num(n1)} → 白天回 ${num(await hd(page, 'getNightAmount'))})`);
     // 像素顆粒(復古抖動):設定頁的開關已移除,API(setDither / setCwOptions.quant)在新管線仍要有效
     await hd(page, 'setDither', true); await page.waitForTimeout(500);
     rep((await hd(page, 'isDitherOn')) === true && (await hd(page, 'cwStats')).quant === true, '像素顆粒 API 在新管線有效 (setDither)');
