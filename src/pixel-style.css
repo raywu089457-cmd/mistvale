@@ -1675,6 +1675,8 @@ html{font-variant-numeric:tabular-nums;font-feature-settings:'tnum' 1}
     linear-gradient(180deg, rgba(255,206,140,.06) 0%, rgba(255,206,140,0) 22%, rgba(0,0,0,0) 66%, rgba(0,0,0,.22) 100%);}
 }
 @media(prefers-contrast:more){#screen-grade{display:none}}
+/* 新管線(hd2d-full)把畫面色調與雨濕氣算進調色 pass:瀏覽器會替 CSS 漸層加固定在螢幕格的 dither(靜止畫面的 2×2/4×4 網點),所以 DOM 這兩層讓位 */
+html.hd2d-grade #screen-grade,html.hd2d-grade #rain-tint{display:none!important}
 
 /* ===== T121：首次開局入門嚮導（沒有存檔、且不是 ?preview=1 才會出現） ===== */
 #modal[data-type="welcome"] .encounter-banner.mb.welcome i{color:var(--gold-bright)}

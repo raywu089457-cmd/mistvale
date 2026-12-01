@@ -130,6 +130,10 @@ try {
     await L.boot(page, base); await page.waitForTimeout(1500);
     const isFull = await hd(page, 'isFull');
     rep(!!isFull, `${vname}: 預設用新管線 (isFull)`);
+    {   // 畫面色調/雨濕氣疊層改在調色 pass 內算:DOM 的 CSS 漸層會被瀏覽器加固定在螢幕格的 ordered dither(手機上 2×2/4×4 網點的來源)
+      const ov = await page.evaluate(() => ({ cls: document.documentElement.classList.contains('hd2d-grade'), sg: getComputedStyle(document.querySelector('#screen-grade')).display, rt: getComputedStyle(document.querySelector('#rain-tint')).display }));
+      rep(ov.cls && ov.sg === 'none' && ov.rt === 'none', `${vname}: DOM 漸層疊層(#screen-grade/#rain-tint)讓位給調色 pass (class ${ov.cls}, ${ov.sg}/${ov.rt})`);
+    }
     const means = {}, dith = {};
     for (const s of SLOTS) {
       await slotClick(page, s); await page.waitForTimeout(vname === 'desktop' ? 2800 : 2200);

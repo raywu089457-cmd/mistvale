@@ -805,6 +805,22 @@ const stats = {};
   stats.specTable = 'ok';
 }
 
+// 畫面色調/雨濕氣疊層改在調色 pass 內算(DOM 的 CSS 漸層被瀏覽器加固定在螢幕格的 dither → 手機靜止畫面有 2×2/4×4 網點):
+// 色標要跟 CSS 原稿(pixel-style.css #screen-grade、pixel-world.js #rain-tint)一致,CSS 只剩 display:none 讓位
+{
+  const { GRADE_FS } = await import('./src/hd2d-full/glsl-post.js');
+  const css = fs.readFileSync(path.join(ROOT, 'src/pixel-style.css'), 'utf8'), pw = fs.readFileSync(path.join(ROOT, 'src/pixel-world.js'), 'utf8');
+  const sg = css.slice(css.indexOf('#screen-grade{position:fixed'), css.indexOf('prefers-contrast:more){#screen-grade'));
+  const nums = re => [...sg.matchAll(re)].map(m => m[1]);
+  // 桌機組 / 手機組的 alpha 色標:radial 的 .20/.50(.18/.44)與 linear 的 .07/.26(.06/.22)
+  for (const a of ['0.20', '0.50', '0.07', '0.26', '0.18', '0.44', '0.06', '0.22']) assert.ok(GRADE_FS.includes(a), '調色 pass 缺 screen-grade alpha ' + a);
+  assert.ok(sg.includes('rgba(12,8,3,.20)') && sg.includes('rgba(6,4,2,.50)') && sg.includes('rgba(12,8,3,.18)') && sg.includes('rgba(6,4,2,.44)'), 'CSS 原稿色標變了:同步更新 GRADE_FS 的 screenOverlay');
+  assert.ok(pw.includes('rgba(122,152,176,.10),rgba(78,100,122,.17)') && GRADE_FS.includes('122.0, 152.0, 176.0') && GRADE_FS.includes('78.0, 100.0, 122.0'), '雨濕氣色標要跟 pixel-world.js 一致');
+  assert.ok(css.includes('html.hd2d-grade #screen-grade,html.hd2d-grade #rain-tint{display:none!important}'), 'CSS 缺新管線讓位規則');
+  assert.ok(/uniform vec4 uScr/.test(GRADE_FS) && /screenOverlay\(c, vec2\(vUV\.x, 1\.0 - vUV\.y\)\)/.test(GRADE_FS));
+  stats.screenOverlay = 'ok';
+}
+
 console.log(`PASS: hd2d-full modules — params(PG ${PARAMS.PG_FLOATS} floats, time sweep step ${stats.timeStep.toFixed(3)}), LUT ×40 (${stats.lutBuildMs.toFixed(1)} ms each, skin hue ${stats.skinHue.map(v => v.toFixed(1)).join('..')}°), `
   + `sprite normals 256² ${stats.normalMs256.toFixed(1)} ms (mirror diff ${stats.mirrorAsym}, max adjacent angle ${stats.maxAdjacentNormalAngle.toFixed(2)} rad), `
   + `fov desktop ${stats.fov.desktop.toFixed(1)}° portrait v ${stats.fov.portrait.toFixed(1)}°, bake ${stats.bakeVerts} verts ${stats.bakeMs.toFixed(0)} ms, governor flips ${stats.governorFlips}, fx ${stats.fxCount} ids.`);

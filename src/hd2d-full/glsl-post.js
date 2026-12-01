@@ -103,6 +103,7 @@ export const GRADE_FS = FS_HEAD + `
 in vec2 vUV; out vec4 o;
 uniform sampler2D uTex; uniform sampler2D uBloom; uniform sampler2D uG2;
 uniform vec4 uPost;   // (曝光, 輝光, 暗角, 飽和)
+uniform vec4 uScr;    // (手機組 0/1, 雨濕氣 0..1, 畫面色調開 0/1, 保留)
 uniform sampler3D uLutA; uniform sampler3D uLutB; uniform sampler3D uLutC; uniform sampler3D uLutD; uniform vec4 uLutP;   // x = 強度, y = A→B 混合, z = 格數, w = 上一個地區(C、D)的份量
 vec3 aces(vec3 c) {
   const mat3 I = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
@@ -112,6 +113,29 @@ vec3 aces(vec3 c) {
 }
 vec3 toSrgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-5)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
 vec3 lut(sampler3D t, vec3 c) { return textureLod(t, c * ((uLutP.z - 1.0) / uLutP.z) + 0.5 / uLutP.z, 0.0).rgb; }
+// 畫面色調疊層(原本是 DOM 的 CSS 漸層 #screen-grade 與 #rain-tint;瀏覽器會替 CSS 漸層加一層固定在螢幕格的 ordered dither,
+// 靜止畫面會多出 ±0.5 階的 2×2/4×4 網點)。改在這裡用同樣的色標、同樣的預乘 alpha 內插算,最後只剩輸出端那一層 TPDF。
+vec4 pmA(vec3 rgb, float a) { return vec4(rgb / 255.0 * a, a); }
+vec3 screenOverlay(vec3 c, vec2 top) {     // top = 左上為原點的 0..1 座標
+  bool mob = uScr.x > 0.5; float y = top.y;
+  if (uScr.z > 0.5) {
+    vec4 Ly = y < 0.22 ? mix(pmA(vec3(255.0, 206.0, 140.0), mob ? 0.06 : 0.07), vec4(0.0), y / 0.22)
+            : y < (mob ? 0.66 : 0.64) ? vec4(0.0)
+            : mix(vec4(0.0), vec4(0.0, 0.0, 0.0, mob ? 0.22 : 0.26), (y - (mob ? 0.66 : 0.64)) / (1.0 - (mob ? 0.66 : 0.64)));
+    c = Ly.rgb + c * (1.0 - Ly.a);
+    vec2 rr = mob ? vec2(1.04, 0.82) : vec2(0.96, 0.78);
+    float d = length(vec2((top.x - 0.5) / rr.x, (y - 0.44) / rr.y));
+    float s0 = mob ? 0.42 : 0.38, s1 = mob ? 0.74 : 0.70;
+    vec4 m1 = pmA(vec3(12.0, 8.0, 3.0), mob ? 0.18 : 0.20), m2 = pmA(vec3(6.0, 4.0, 2.0), mob ? 0.44 : 0.50);
+    vec4 Rd = d < s0 ? vec4(0.0) : d < s1 ? mix(vec4(0.0), m1, (d - s0) / (s1 - s0)) : d < 1.0 ? mix(m1, m2, (d - s1) / (1.0 - s1)) : m2;
+    c = Rd.rgb + c * (1.0 - Rd.a);
+  }
+  if (uScr.y > 0.002) {
+    vec4 Tt = mix(pmA(vec3(122.0, 152.0, 176.0), 0.10), pmA(vec3(78.0, 100.0, 122.0), 0.17), y) * uScr.y;
+    c = Tt.rgb + c * (1.0 - Tt.a);
+  }
+  return c;
+}
 void main() {
   vec3 c = texture(uTex, vUV).rgb + texture(uBloom, vUV).rgb * uPost.y;
   vec2 q = (vUV - 0.5) * vec2(min(uView.x / uView.y, 1.6), 1.0);
@@ -125,6 +149,7 @@ void main() {
     c = mix(c, t, uLutP.x);
   }
   c *= 1.0 - uPost.z * smoothstep(0.35, 1.05, length(q));
+  c = screenOverlay(c, vec2(vUV.x, 1.0 - vUV.y));
   o = vec4(c, (int(texture(uG2, vUV).a * 255.0 + 0.5) & 1) != 0 ? 0.0 : 1.0);   // alpha = FXAA 可不可以動這個像素
 }`;
 
@@ -188,7 +213,7 @@ void main() {
   o = vec4(clamp(s / tw, mn, mxc), 1.0);
 }`;
 export const RCAS_FS = FS_BARE + NOISE_GLSL + `
-in vec2 vUV; out vec4 o; uniform sampler2D uTex; uniform vec2 uPx; uniform float uSharp; uniform vec3 uRetro;   // retro: x = 開, yz = 內部解析度
+in vec2 vUV; out vec4 o; uniform sampler2D uTex; uniform vec2 uPx; uniform float uSharp; uniform float uNoTpdf; uniform vec3 uRetro;   // retro: x = 開, yz = 內部解析度
 void main() {
   vec3 e = texture(uTex, vUV).rgb, r = e;
   if (uSharp > 0.001) {
@@ -204,7 +229,7 @@ void main() {
   }
   // 8-bit 輸出前的 TPDF ±0.5 LSB 去色帶(肉眼看不見)
   float t = hash12(gl_FragCoord.xy) + hash12(gl_FragCoord.xy + 61.7) - 1.0;
-  o = vec4(r + t * 0.5 / 255.0, 1.0);
+  o = vec4(r + t * 0.5 / 255.0 * (1.0 - uNoTpdf), 1.0);
 }`;
 
 // ── 除錯檢視 ───────────────────────────────────────────────────────────

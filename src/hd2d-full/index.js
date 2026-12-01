@@ -76,8 +76,14 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
   let groundTex = null, villageTex = null, hasGround = false, hasVillage = false, groundBox = [0, 0, 1, 1], villageBox = [0, 0, 1, 1];
   let cloudTex = null, flowTex = null, pxTex = null, black = null;
   // 開/關對照截圖:?hd2doff=pom,tex … 或 setFeaturesOff(['pom'])
+  // 後處理逐項開/關對照(找靜止畫面網點來源用):?hd2dpost=fxaa,rcas,tpdf 或 setPostOff(['fxaa'])
+  let postOff = new Set(qsVal('hd2dpost').split(',').filter(Boolean));
   let offBits = qsVal('hd2doff').split(',').reduce((a, k) => a | (FEATURE_BITS[k] || 0), 0);
   let debugView = Math.max(0, DEBUG_VIEWS.indexOf(qsVal('hd2dview')));
+  // 畫面色調疊層(原 DOM 的 #screen-grade / #rain-tint)改在調色 pass 內算:瀏覽器的 CSS 漸層 dither 會在靜止畫面留下固定在螢幕格的網點
+  const scrMql = globalThis.matchMedia ? { mob: matchMedia('(max-width:760px)'), hc: matchMedia('(prefers-contrast:more)') } : null;
+  let rainTarget = 0, rainTint = 0;
+  const setScrClass = on => { try { document.documentElement.classList.toggle('hd2d-grade', !!on); } catch { /* 無 DOM */ } };
   const passDraws = {}, opt = { exposure: 1, sat: 1, vignette: 1, ao: 1, mist: 1, bloom: 1, bump: 1 };
   const pinned = /[?&]cw=[01]\b/.test(QS);
   let pts = [], avgMs = 0, wet = 0;
@@ -403,6 +409,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     const t0 = performance.now(), now = t0, dt = Math.min(0.25, lastT ? (now - lastT) / 1000 : 0.016);
     lastT = now;
     stepState(dt); stepLut(dt); governorStep(dt);
+    rainTint += (rainTarget - rainTint) * (1 - Math.exp(-dt / 0.4));
     for (const k of ['shadow', 'proxy', 'gbuffer', 'sprites', 'light', 'fx', 'post', 'ui']) passDraws[k] = 0;
     timer.poll();
     const L = lookAt(night), tgt = cam.targetXZ();
@@ -525,14 +532,15 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     bindTex(gl, P.grade, 'uLutA', lutCur.tex[ia]); bindTex(gl, P.grade, 'uLutB', lutCur.tex[ib]);
     bindTex(gl, P.grade, 'uLutC', prev.tex[ia]); bindTex(gl, P.grade, 'uLutD', prev.tex[ib]);
     gl.uniform4f(u.uLutP, st.gradeMix, ls.t, LUT_N, lutPrev ? 1 - sstep(0, 1, lutFade) : 0);
-    gl.uniform4f(u.uPost, st.exposure * EXPOSURE * opt.exposure, bloomK, st.vignette * opt.vignette, 1.13 * opt.sat); tri();
+    gl.uniform4f(u.uPost, st.exposure * EXPOSURE * opt.exposure, bloomK, st.vignette * opt.vignette, 1.13 * opt.sat);
+    gl.uniform4f(u.uScr, scrMql?.mob.matches ? 1 : 0, postOff.has('scr') ? 0 : rainTint, scrMql?.hc.matches || postOff.has('scr') ? 0 : 1, 0); tri();
     timed('aa');
     let out = T.ldr;
-    if (tier.fxaa) { u = pass(P.fxaa, T.ldr2.fbo, iw, ih); bindTex(gl, P.fxaa, 'uTex', T.ldr.tex); gl.uniform2f(u.uPx, 1 / iw, 1 / ih); tri(); out = T.ldr2; }
+    if (tier.fxaa && !postOff.has('fxaa')) { u = pass(P.fxaa, T.ldr2.fbo, iw, ih); bindTex(gl, P.fxaa, 'uTex', T.ldr.tex); gl.uniform2f(u.uPx, 1 / iw, 1 / ih); tri(); out = T.ldr2; }
     const scaled = !!T.up;
     if (scaled) { u = pass(P.easu, T.up.fbo, W, H); bindTex(gl, P.easu, 'uTex', out.tex); gl.uniform2f(u.uSrc, iw, ih); tri(); out = T.up; }
     u = pass(P.rcas, null, W, H);
-    bindTex(gl, P.rcas, 'uTex', out.tex); gl.uniform2f(u.uPx, 1 / out.w, 1 / out.h); gl.uniform1f(u.uSharp, scaled ? 0.80 : 0.25); gl.uniform3f(u.uRetro, ditherOn ? 1 : 0, Math.min(640, iw), Math.min(640, iw) * ih / iw); tri();
+    bindTex(gl, P.rcas, 'uTex', out.tex); gl.uniform2f(u.uPx, 1 / out.w, 1 / out.h); gl.uniform1f(u.uSharp, postOff.has('rcas') ? 0 : scaled ? 0.80 : 0.25); gl.uniform1f(u.uNoTpdf, postOff.has('tpdf') ? 1 : 0); gl.uniform3f(u.uRetro, ditherOn ? 1 : 0, Math.min(640, iw), Math.min(640, iw) * ih / iw); tri();
     passDraws.post += 4;
     if (debugView) drawDebug();
     else {
@@ -590,16 +598,16 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
 
   canvas.addEventListener('webglcontextlost', e => {
     if (dead) return;
-    e.preventDefault(); lost = true; hasGround = hasVillage = false; sprites.lose(); meshes.lose(); flares.lose();
+    setScrClass(false); e.preventDefault(); lost = true; hasGround = hasVillage = false; sprites.lose(); meshes.lose(); flares.lose();
     try { onLost(); } catch (err) { console.error(err); }
   });
   canvas.addEventListener('webglcontextrestored', () => {
     if (dead) return;
     T = null;
-    try { init(); lost = false; onRestored(); } catch (err) { console.error('[hd2d-full]', err); }
+    try { init(); lost = false; setScrClass(true); onRestored(); } catch (err) { console.error('[hd2d-full]', err); }
   });
   let dead = false;
-  try { init(); } catch (err) { dead = true; console.error('[hd2d-full]', err); try { freeTargets(); } catch { /* 已失效 */ } return null; }
+  try { init(); setScrClass(true); } catch (err) { dead = true; console.error('[hd2d-full]', err); try { freeTargets(); } catch { /* 已失效 */ } return null; }
 
   // ── API(與 hd2d-webgl2 同名同義)────────────────────────────────────────
   function setCwStrength(s, { fromSettings = false, userIntent = false } = {}) {
@@ -635,7 +643,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     isCinderwatchOn: () => !lost,
     isCwWeatherOn: () => !lost && weather.on && highQ && !weather.reduced,
     isCwPinned: () => pinned, setCwOptions, cwStats,
-    setWeatherState: (b, r, red = false) => { weather.setState(b, r, red); PG.setWeather({ biome: REGION_OF[b] || b, rain: r ? 1 : 0, snow: b === 'snow' ? 0.5 : 0, wind: r ? 0.6 : 0.3 }); },
+    setWeatherState: (b, r, red = false) => { weather.setState(b, r, red); rainTarget = r ? 1 : 0; PG.setWeather({ biome: REGION_OF[b] || b, rain: r ? 1 : 0, snow: b === 'snow' ? 0.5 : 0, wind: r ? 0.6 : 0.3 }); },
     setTimeOfDay, params: PG,                                          // T22/T23:params.js
     setNightAmount, getNightAmount: () => nightT, setNightBright, getNightBright: () => nightBright,
     get has3D() { return meshes.live; },
@@ -673,6 +681,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     setTier: name => { wantTier = TIERS[name] ? name : 'auto'; return pickTier(); },   // T40:governor.js(begin() 會重配目標)
     getTier: () => tier.name,
     setDebugView: name => { debugView = Math.max(0, DEBUG_VIEWS.indexOf(name || '')); return DEBUG_VIEWS[debugView]; },
+    setPostOff: names => { postOff = new Set(names || []); return [...postOff]; },
     setFeaturesOff: names => { offBits = (names || []).reduce((a, k) => a | (FEATURE_BITS[k] || 0), 0); return offBits; },   // 開/關對照
     setGpuTimer: on => timer.setDetail(on),
     stats: () => {
