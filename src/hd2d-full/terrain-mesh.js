@@ -1,4 +1,4 @@
-// hd2d-full/terrain-mesh.js — 光柵化地形(T02):256×256 世界單位切成 16×16 塊,每塊依距離選 LOD(間距 .25/.5/1/2/4),
+// hd2d-full/terrain-mesh.js — 光柵化地形(T02):256×256 世界單位切成 16×16 塊,每塊依距離選 LOD(間距 .125/.25/.5/1/2/4),
 // 塊邊有裙邊遮住 LOD 交界的細縫。高度取自 R32F 高度圖(跟 terrainHeight() 同一份資料、同樣的雙線性)。
 import { MAP_RES, MAP_WORLD, TEXEL_WORLD, MAP_MIN_X, MAP_MIN_Z } from '../hd2d-webgl2.js';
 import { VS_HEAD, FS_HEAD, GOUT_GLSL } from './glsl-common.js';
@@ -6,7 +6,10 @@ import { MAT_COMMON, MAT_GROUND } from './glsl-materials.js';
 import { mkTex2D } from './glutil.js';
 
 export const CHUNKS = 16, CHUNK_W = MAP_WORLD / CHUNKS;
-const LODS = [0.25, 0.5, 1, 2, 4], TEX_PER_CHUNK = CHUNK_W / TEXEL_WORLD;
+export const LODS = [0.125, 0.25, 0.5, 1, 2, 4], LOD_HALF = 2;   // LOD_HALF:間距 .5(= 高度圖的格距)那一級
+const TEX_PER_CHUNK = CHUNK_W / TEXEL_WORLD;
+// 裙邊深度:要蓋得住鄰塊換成別級 LOD 時的高度差(海崖那一格落差可達 25)
+export const skirtDepth = (spacing, relief) => 1.0 + spacing * 0.8 + relief;
 // 格點對齊高度圖的 texel 中心,間距 0.5 時頂點高度是精確值
 const ORG_X = MAP_MIN_X + TEXEL_WORLD * 0.5, ORG_Z = MAP_MIN_Z + TEXEL_WORLD * 0.5;
 
@@ -119,19 +122,19 @@ export function createTerrain(gl) {
     codeTex = mkTex2D(gl, MAP_RES, MAP_RES, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, { data: world.terrainRGBA });
     chunks.length = 0;
     for (let cz = 0; cz < CHUNKS; cz++) for (let cx = 0; cx < CHUNKS; cx++) {
-      let mn = Infinity, mx = -Infinity, twist = 0;
+      let mn = Infinity, mx = -Infinity, twist = 0;   // twist = 一格裡雙線性曲面跟平面差多少;三角形內插的最大誤差 = twist/4(間距 .5)、/16(.25)、/64(.125)
       const x0 = cx * TEX_PER_CHUNK, z0 = cz * TEX_PER_CHUNK;
       for (let z = z0; z <= Math.min(MAP_RES - 1, z0 + TEX_PER_CHUNK); z++) for (let x = x0; x <= Math.min(MAP_RES - 1, x0 + TEX_PER_CHUNK); x++) {
         const h = H[z * MAP_RES + x];
         if (h < mn) mn = h; if (h > mx) mx = h;
-        if (x < MAP_RES - 1 && z < MAP_RES - 1) { const t = Math.abs(h + H[(z + 1) * MAP_RES + x + 1] - H[z * MAP_RES + x + 1] - H[(z + 1) * MAP_RES + x]); if (t > twist) twist = t; }
+        if (x < MAP_RES - 1 && z < MAP_RES - 1 && Math.max(h, H[z * MAP_RES + x + 1], H[(z + 1) * MAP_RES + x], H[(z + 1) * MAP_RES + x + 1]) > 0) { const t = Math.abs(h + H[(z + 1) * MAP_RES + x + 1] - H[z * MAP_RES + x + 1] - H[(z + 1) * MAP_RES + x]); if (t > twist) twist = t; }
       }
-      chunks.push({ x: ORG_X + cx * CHUNK_W, z: ORG_Z + cz * CHUNK_W, mn, mx, fine: twist > 0.35, skip: mx < -5 });
+      chunks.push({ x: ORG_X + cx * CHUNK_W, z: ORG_Z + cz * CHUNK_W, mn, mx, twist, need: twist <= 0.2 ? LOD_HALF : twist <= 0.8 ? 1 : 0, skip: mx < -5 });
     }
     version++;
   }
   // 選 LOD、視錐剔除,寫實例資料。cull(x,y,z,r) 回傳 false = 不畫
-  function fill(lodOf, cull) {
+  function fill(lodOf, cull, minLod = LODS.length) {
     counts.fill(0);
     let total = 0;
     for (let i = 0; i < chunks.length; i++) {
@@ -141,13 +144,13 @@ export function createTerrain(gl) {
       const cx = c.x + CHUNK_W / 2, cz = c.z + CHUNK_W / 2, cy = (c.mn + c.mx) / 2, r = Math.hypot(CHUNK_W * 0.71, (c.mx - c.mn) / 2 + 1);
       if (cull && !cull(cx, cy, cz, r)) continue;
       let l = lodOf(cx, cy, cz, r);
-      if (c.fine && l === 1) l = 0;
+      if (l <= LOD_HALF) l = Math.min(l, minLod >= LODS.length ? l : Math.max(c.need, minLod));   // 陡的塊(村莊台基、出村坡道)局部加密,高度誤差 < .05
       pick[i] = l; counts[l]++; total++;
     }
     let o = 0;
     for (let l = 0; l < LODS.length; l++) {
       starts[l] = o;
-      for (let i = 0; i < chunks.length; i++) if (pick[i] === l) { const c = chunks[i]; ring[o * 4] = c.x; ring[o * 4 + 1] = c.z; ring[o * 4 + 2] = 1.0 + LODS[l] * 0.8; ring[o * 4 + 3] = LODS[l]; o++; }
+      for (let i = 0; i < chunks.length; i++) if (pick[i] === l) { const c = chunks[i]; ring[o * 4] = c.x; ring[o * 4 + 1] = c.z; ring[o * 4 + 2] = skirtDepth(LODS[l], c.twist > 0.8 ? c.mx - c.mn : 0); ring[o * 4 + 3] = LODS[l]; o++; }
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
     gl.bufferData(gl.ARRAY_BUFFER, ring, gl.STREAM_DRAW, 0, Math.max(4, o * 4));

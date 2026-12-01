@@ -78,8 +78,8 @@ const BIOMES = [
   /* 3 白樺 */ ['GRASS', [140, 148, 76], 'LITTER', [168, 138, 86], [140, 126, 110], 0.40],
   /* 4 密林 */ ['GRASS', [88, 114, 66], 'LITTER', [112, 94, 70], [112, 104, 92], 0.34],
   /* 5 針林 */ ['GRASS', [92, 112, 86], 'LITTER', [108, 92, 74], [118, 112, 108], 0.50],
-  /* 6 沙漠 */ ['SAND', [222, 178, 112], 'SAND', [204, 152, 92], [188, 128, 78], 0.40],
-  /* 7 雪原 */ ['SNOW', [220, 230, 242], 'SNOW', [196, 212, 234], [126, 138, 160], 0.35],
+  /* 6 沙漠 */ ['SAND', [214, 168, 102], 'SAND', [196, 144, 86], [188, 128, 78], 0.40],
+  /* 7 雪原 */ ['SNOW', [196, 208, 226], 'SNOW', [176, 194, 222], [126, 138, 160], 0.35],
   /* 8 高山 */ ['GRASS', [112, 122, 88], 'ROCK', [132, 126, 120], [128, 120, 116], 0.55],
   /* 9 池塘 */ ['GRASS', [92, 126, 62], 'LITTER', [112, 98, 72], [120, 110, 96], 0.40],
   /* 10 外島 */ ['GRASS', [104, 122, 84], 'ROCK', [128, 124, 118], [124, 118, 114], 0.50],
@@ -192,7 +192,7 @@ Surf shadeGround(vec3 wp, vec3 N, float ao, vec2 texel, float dist) {
   if (off(1)) { if (!village) { int c0 = codeAt(ivec2(texel)); s.alb = toLin(BA[c0 == 1 ? 2 : c0].rgb); } s.N = N; }
   // 村莊台基的石砌擋土牆:沿牆面攤平的石磚,不做三軸混合
   bool bastion = dv > -0.03 && dv < 1.35 && lat > ${f(EXIT_GAP + 0.9)} && gN.y < 0.94;
-  float cliff = village ? 0.0 : smoothstep(0.86, 0.66, gN.y + (hTop - 0.5) * 0.14);
+  float cliff = village ? 0.0 : smoothstep(0.80, 0.67, gN.y + (hTop - 0.5) * 0.14);
   if (bastion) {
     bool bx = dv2.x > dv2.y; Tap bt = tapD(vec2(bx ? wp.z : wp.x, -wp.y * 1.15) * PXD, vec2(bx ? dX.z : dX.x, -dX.y * 1.15) * PXD, vec2(bx ? dY.z : dY.x, -dY.y * 1.15) * PXD); vec4 m = pxTap(bt, float(${PX.MASON}));
     vec3 oN = dv2.x > dv2.y ? vec3(wp.x > ${f((VB.minX + VB.maxX) / 2)} ? 1.0 : -1.0, 0.0, 0.0) : vec3(0.0, 0.0, wp.z > ${f((VB.minZ + VB.maxZ) / 2)} ? 1.0 : -1.0);
@@ -210,10 +210,10 @@ Surf shadeGround(vec3 wp, vec3 N, float ao, vec2 texel, float dist) {
   }
   if (cliff > 0.003) {
     float hR; vec4 r = triRock(wp, dX, dY, gN, float(${PX.ROCK}), PXD, hR);
-    if (far > 0.0 || outer > 0.01 || wp.y > 6.0) { float h2; vec4 r2 = triRock(wp, dX, dY, gN, float(${PX.ROCK}), PXD * 0.21, h2); r = mix(r, r * 0.5 + r2 * 0.5 * (0.5 + r.r), smoothstep(5.0, 9.0, wp.y) * 0.9); hR = mix(hR, h2, 0.5); }
+    if (far > 0.0 || outer > 0.01 || wp.y > 6.0) { float h2; vec4 r2 = triRock(wp, dX, dY, gN, float(${PX.ROCK}), PXD * 0.21, h2); r2 = mix(vec4(0.5), r2, 0.62); r = mix(r, r * 0.55 + r2 * 0.45 * (0.5 + r.r), smoothstep(5.0, 9.0, wp.y) * 0.9); hR = mix(hR, h2, 0.5); }
     vec3 rc = off(1) ? toLin(rk.rgb) : toLin(rk.rgb) * texMul(r);
     rc = mix(rc, rc * vec3(0.92, 1.06, 0.80), smoothstep(0.45, 0.8, vnoise(ns * 0.7 + 4.0)) * (1.0 - g.sand) * (1.0 - g.snow) * 0.7);   // 苔
-    float k = off(8) ? cliff : heightBlend(hTop * 0.6, hR * 0.6, cliff, 0.20);
+    float k = off(8) ? cliff : smoothstep(0.28, 0.72, heightBlend(hTop * 0.6, hR * 0.6, cliff, 0.20));   // 再收緊一次:遠處高度被 mip 抹平,不收會剩半透明的灰塊
     s.alb = mix(s.alb, rc, k); s.rough = mix(s.rough, 0.86, k); s.N = normalize(mix(s.N, gN, k));
     if (!off(8192)) { vec3 an = abs(gN); bool ax = an.x > an.z; vec2 q = vec2(ax ? wp.z : wp.x, -wp.y) * PXD;
       Tap ct = tapD(q, vec2(ax ? dX.z : dX.x, -dX.y) * PXD, vec2(ax ? dY.z : dY.x, -dY.y) * PXD);
@@ -223,7 +223,7 @@ Surf shadeGround(vec3 wp, vec3 N, float ao, vec2 texel, float dist) {
   // 高山積雪:邊緣沿貼圖高度咬合
   float n1 = vnoise(ns * 0.4 + 3.0), line = mix(9.6, 5.0, g.snow) + (n1 - 0.5) * 2.6;
   float sn = smoothstep(-0.4, 1.6, wp.y - line) * smoothstep(0.46, 0.66, gN.y) * clamp(outer + g.snow + step(7.5, wp.y), 0.0, 1.0);
-  if (sn > 0.003) { vec4 m = pxTap(t, float(${PX.SNOW})); float k = off(8) ? sn : heightBlend(hTop * 0.7, m.a * 0.7, sn, 0.2); s.alb = mix(s.alb, toLin(vec3(0.86, 0.90, 0.95)) * texMul(m), k); s.rough = mix(s.rough, 0.7, k); g.snow = max(g.snow, k); }
+  if (sn > 0.003) { vec4 m = pxTap(t, float(${PX.SNOW})); float k = off(8) ? sn : heightBlend(hTop * 0.7, m.a * 0.7, sn, 0.2); s.alb = mix(s.alb, toLin(vec3(0.80, 0.85, 0.92)) * texMul(m), k); s.rough = mix(s.rough, 0.7, k); g.snow = max(g.snow, k); }
   // 海灘:水線以上一小段換成沙,再往下是濕沙
   if (!village && wp.y < 1.4 && g.snow < 0.9) {
     vec4 m = pxTap(t, float(${PX.SAND})); float b = smoothstep(1.05, 0.25, wp.y + (vnoise(ns * 1.3) - 0.5) * 0.7), k = off(8) ? b : heightBlend(hTop * 0.7, m.a * 0.7, b * (1.0 - g.snow), 0.22) * (1.0 - cliff);
@@ -254,7 +254,7 @@ float winHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.545
 // 夜間窗光(T38):白天壓到 10%,入夜才亮;約三成的窗不點燈。亮度拉桿 = uNight.y
 float windowGain(vec3 wp) {
   float wn = smoothstep(0.10, 0.55, uNight.x);
-  float litOn = mix(2.70, 5.60, uNight.y), litOff = mix(0.72, 1.20, uNight.y) * 0.35;
+  float litOn = mix(1.60, 4.00, uNight.y), litOff = mix(0.72, 1.20, uNight.y) * 0.35;
   float lit = mix(litOff, litOn, step(0.30, winHash(floor(wp.xz * 1.1 + 0.5))));
   float fl = 0.95 + 0.05 * sin(uTimeP.x * 4.5 + wp.x * 2.1 + wp.z * 1.7);
   return mix(0.10, lit, wn) * fl;
@@ -290,7 +290,8 @@ Surf shadeMesh(vec3 wp, vec3 rest, vec3 N, vec3 col, vec4 surf, vec4 bake, int m
     s.N = pxNormal(t, fl, N, T, B, off(8192) ? 0.0 : BUMP * lp.y);
   }
   s.alb = toLin(col) * mix(vec3(1.0), texMul(d), plain ? 0.0 : lp.x);
-  if (layer == ${PX.THATCH}) { float l = dot(s.alb, vec3(0.3, 0.59, 0.11)); s.alb = mix(vec3(l), s.alb, 0.80) * vec3(0.98, 0.94, 0.96); }   // 茅草別太螢光
+  if (layer == ${PX.MASON} || layer == ${PX.COBBLE} || layer == ${PX.SLATE}) { float l = dot(s.alb, vec3(0.3, 0.59, 0.11)); s.alb = mix(vec3(l) * vec3(1.06, 1.0, 0.92), s.alb, layer == ${PX.SLATE} ? 0.75 : 0.35); }   // 灰藍石在月光下不要變成寶藍
+  if (layer == ${PX.THATCH}) { float l = dot(s.alb, vec3(0.3, 0.59, 0.11)); s.alb = mix(vec3(l), s.alb, 0.88) * vec3(0.90, 0.83, 0.80); }   // 茅草別太螢光
   s.rough = clamp(surf.y * (1.15 - 0.30 * hh), 0.12, 1.0);
   if (!plain) biomeCover(s, gN, wp, floor(rest * PXD + 0.5) / PXD, t, biomeAtXZ(texel), hh);
   s.emis = 0.0; s.wet = 0.0;
@@ -305,7 +306,7 @@ Surf shadeMesh(vec3 wp, vec3 rest, vec3 N, vec3 col, vec4 surf, vec4 bake, int m
     s.rough = mix(s.rough, 0.34, up * pg_wetness * 0.7); s.wet = up * pg_wetness * (surf.z > 0.05 ? 0.10 : 0.30) * mix(0.6, 1.0, hh);   // 屋頂、台階的水膜反光
   }
   if (mat == 1) { float wn = smoothstep(0.10, 0.55, uNight.x), mx = max(s.alb.r, max(s.alb.g, s.alb.b));
-    s.alb = mix(s.alb, mx * vec3(1.0, 0.40, 0.085), wn * smoothstep(-0.12, 0.04, s.alb.r - s.alb.b) * 0.92);   // 無色的玻璃點燈後是燭黃色
+    s.alb = mix(s.alb, mx * vec3(1.0, 0.31, 0.050), wn * smoothstep(-0.12, 0.04, s.alb.r - s.alb.b) * 0.92);   // 無色的玻璃點燈後是燭黃色
     s.emis = (0.62 + surf.w * 0.45) * windowGain(wp); s.ao = 1.0; }
   else if (mat == 2) { s.emis = surf.w * 2.4; s.rough = min(s.rough, 0.25); }
   return s;

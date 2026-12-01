@@ -15,7 +15,7 @@ import { lookAt } from './atmosphere.js';
 import { createParams, SLOT_NAMES } from './params.js';
 import { lutFor } from './lut.js';
 import { createGovernor } from './governor.js';
-import { createTerrain, TERRAIN_PROGRAMS } from './terrain-mesh.js';
+import { createTerrain, TERRAIN_PROGRAMS, LOD_HALF } from './terrain-mesh.js';
 import { createMeshes, MESH_PROGRAMS } from './meshes3d.js';
 import { createShadows, SHADOW_PROGRAMS } from './shadows.js';
 import { createSprites, SPRITE_PROGRAMS } from './sprites.js';
@@ -324,8 +324,8 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
   function lodCam(x, y, z, r) {
     const d = Math.max(2, Math.hypot(x - cam.pos[0], y - cam.pos[1], z - cam.pos[2]) - r), ppu = cam.focalPx / d * (ih / cam.cssH);
     // 有人走動的島面固定用 .5 格(拉近時 .25)，高度誤差才不會讓腳底浮空或陷下去；遠山、海岸外圍才降 LOD
-    const play = Math.hypot(x + 15, z) < 62, top = play ? 1 : terrain.LODS.length - 1;
-    let l = tier === TIERS.high && 0.5 * ppu > 16 ? 0 : 1;
+    const play = Math.hypot(x + 15, z) < 62, top = play ? LOD_HALF : terrain.LODS.length - 1;
+    let l = tier === TIERS.high && 0.5 * ppu > 16 ? LOD_HALF - 1 : LOD_HALF;
     while (l < top && l < terrain.LODS.length - 1 && terrain.LODS[l + 1] * ppu < tier.lodPx) l++;
     return l;
   }
@@ -345,7 +345,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
   function drawShadowStatic(mat, cull, texel, whole) {
     const pt = P.terrainShadow;
     gl.useProgram(pt.p); gl.uniformMatrix4fv(pt.u.uLight, false, mat); bindTex(gl, pt, 'uHeight', terrain.heightTex);
-    terrain.fill(() => (texel < 0.05 ? 1 : texel < 0.12 ? 2 : 3), cull);
+    terrain.fill(() => LOD_HALF + (texel < 0.05 ? 0 : texel < 0.12 ? 1 : 2), cull);
     let d = terrain.drawLods();
     const pm = P.meshShadow;
     gl.useProgram(pm.p); gl.uniformMatrix4fv(pm.u.uLight, false, mat); gl.uniform1f(pm.u.uSway, 0);
@@ -425,7 +425,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     bindTex(gl, pt, 'uHeight', terrain.heightTex); bindTex(gl, pt, 'uAttr', terrain.attrTex); bindTex(gl, pt, 'uCodes', terrain.codeTex); bindTex(gl, pt, 'uPx', pxTex);
     bindTex(gl, pt, 'uVillage', hasVillage ? villageTex : black);
     gl.uniform4fv(pt.u.uVillageBox, villageBox); gl.uniform2f(pt.u.uHas, hasGround ? 1 : 0, hasVillage ? 1 : 0);
-    terrain.fill(lodCam, cullCam);
+    terrain.fill(lodCam, cullCam, tier === TIERS.low ? 1 : 0);   // 低級最細到 .25(誤差 < .1)
     passDraws.gbuffer += terrain.drawLods();
     // sprite:直立平面。俯角很大時平面微微後仰,看起來不會被壓扁進地面
     timed('sprites');
@@ -495,7 +495,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     }
     // 9. 輝光
     timed('bloom');
-    const bloomK = 0.052 * (1 + 1.3 * night) * st.bloomStrength * opt.bloom, levels = Math.min(tier.bloom, T.bloom.length);
+    const bloomK = 0.052 * (1 + 3.6 * night) * st.bloomStrength * opt.bloom, levels = Math.min(tier.bloom, T.bloom.length);
     if (bloomK > 0.001) {
       u = pass(P.bloomPre, T.bloom[0].fbo, T.bloom[0].w, T.bloom[0].h);
       bindTex(gl, P.bloomPre, 'uTex', hdr.tex); gl.uniform2f(u.uPx, 1 / iw, 1 / ih); gl.uniform2f(u.uThr, st.bloomThreshold, 0.35); tri();

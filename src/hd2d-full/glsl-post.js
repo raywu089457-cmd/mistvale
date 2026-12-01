@@ -222,7 +222,7 @@ void main() {
   else if (uMode == 7) { float k = cocAt(vUV, sceneVz(vUV)) / (uDofP.y * uDofP.x); c = k > 0.0 ? vec3(0.1, 0.3, 1.0) * k : vec3(1.0, 0.35, 0.1) * -k; }
   else if (uMode == 8 || uMode == 11) c = texture(uTex, vUV).rgb;
   else if (uMode == 9) c = vec3(texture(uG2, vUV).r);
-  else { int f = int(texture(uG2, vUV).a * 255.0 + 0.5); c = vec3((f & 1) != 0, (f & 2) != 0, (f & 4) != 0); }
+  else { int f = int(texture(uG2, vUV).a * 255.0 + 0.5); vec3 wp = worldAt(vUV, depthToVz(texture(uDepth, vUV).r)); c = vec3((f & 1) != 0, (f & 2) != 0, (f & 4) != 0 ? (wp.y > -0.02 ? 1.0 : 0.5) : 0.0); }
   o = vec4(c, 1.0);
 }`;
 

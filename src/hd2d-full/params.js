@@ -87,19 +87,19 @@ const SLOTS = {
   },
   night: {
     sunEl: -12, sunAz: 128, sunCol: '#ff8a50', sun: 0.0,
-    moonEl: 42, moonAz: -20, moonCol: '#93b0ff', moon: 0.42,
-    skyUp: '#3f5290', skyUpI: 0.58, skyDown: '#2b3460', skyDownI: 0.38,
-    fillCol: '#7f9ee8', fill: 0.22,
+    moonEl: 42, moonAz: -20, moonCol: '#a4b4ea', moon: 0.42,
+    skyUp: '#465585', skyUpI: 0.58, skyDown: '#343a5c', skyDownI: 0.38,
+    fillCol: '#8c9fd8', fill: 0.22,
     fogCol: '#1f2b5a', fog: 0.0054, fogH: 2.8,
-    exposure: 1.28, bloomTh: 0.62, cloud: 0.4, night: 0.84,
+    exposure: 1.28, bloomTh: 0.50, cloud: 0.4, night: 0.84,
   },
   late: {
     sunEl: -25, sunAz: 128, sunCol: '#ff8a50', sun: 0.0,
-    moonEl: 50, moonAz: -26, moonCol: '#a0b6ff', moon: 0.36,
-    skyUp: '#324482', skyUpI: 0.52, skyDown: '#212a54', skyDownI: 0.34,
-    fillCol: '#7490e0', fill: 0.24,
+    moonEl: 50, moonAz: -26, moonCol: '#a8b6ee', moon: 0.36,
+    skyUp: '#394978', skyUpI: 0.52, skyDown: '#2a3050', skyDownI: 0.34,
+    fillCol: '#8294cc', fill: 0.24,
     fogCol: '#151f4a', fog: 0.0060, fogH: 2.6,
-    exposure: 1.38, bloomTh: 0.58, cloud: 0.3, night: 1.0,
+    exposure: 1.38, bloomTh: 0.46, cloud: 0.3, night: 1.0,
   },
 };
 export const SLOT_NAMES = ['day', 'dusk', 'night', 'late'];

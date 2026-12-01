@@ -16,6 +16,11 @@ import { buildFlowMap, decodeFlow } from './src/hd2d-full/flow-map.js';
 import * as GL from './src/hd2d-full/glsl-library.js';
 import * as WX from './src/hd2d-full/weather-particles.js';
 import * as FX from './src/hd2d-full/fx-table.js';
+import * as PIX from './src/hd2d-full/pixel-tex.js';
+import { packMesh, pxLayer } from './src/hd2d-full/meshes3d.js';
+import { weatherLayers } from './src/hd2d-full/weather.js';
+import { skirtDepth } from './src/hd2d-full/terrain-mesh.js';
+import { interleaveMesh, MESH_STRIDE } from './src/hd2d-webgl2.js';
 import { buildModel, BUILDING_KINDS, MESH_DECOR, MeshBuilder } from './src/hd2d-meshes.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -589,6 +594,41 @@ const stats = {};
   for (const t of types) if (t !== 'livefx' && t !== 'dot') assert.ok(FX.FX_TYPE_PASS[t], 'effect type listed: ' + t);
   assert.ok(FX.FX_TYPE_PASS.dot);
   stats.fxCount = files.length;
+}
+
+// ───────────────────────── 像素貼圖、網格打包、天氣分層 ─────────────────────────
+{
+  const T = PIX.makePixelTextures(), data = T.data || T, N = PIX.PX_N, per = N * N * 4;
+  assert.equal(data.length, per * PIX.PX_LAYERS.length);
+  for (let l = 0; l < PIX.PX_LAYERS.length; l++) {
+    let sum = 0, mn = 255, mx = 0, hs = new Set(), edge = 0, inner = 0;
+    for (let i = 0; i < N * N; i++) { const o = l * per + i * 4, v = data[o + 1]; sum += v; mn = Math.min(mn, v); mx = Math.max(mx, v); hs.add(data[o + 3]); }
+    const mean = sum / (N * N) / 127.5;
+    assert.ok(mean > 0.8 && mean < 1.2, `${PIX.PX_LAYERS[l]} 平均倍率 ${mean.toFixed(3)} 偏離 1`);
+    assert.ok(mx - mn > 20, `${PIX.PX_LAYERS[l]} 沒有像素紋理`);
+    assert.ok(hs.size > 1, `${PIX.PX_LAYERS[l]} 沒有高度`);
+    // 可無縫平鋪:接縫處相鄰像素的差不比內部大太多
+    const g = (x, y) => data[l * per + (y * N + x) * 4 + 1];
+    for (let k = 0; k < N; k++) { edge += Math.abs(g(N - 1, k) - g(0, k)) + Math.abs(g(k, N - 1) - g(k, 0)); for (let x = 0; x < N - 1; x++) inner += (Math.abs(g(x, k) - g(x + 1, k)) + Math.abs(g(k, x) - g(k, x + 1))) / (N - 1); }
+    assert.ok(edge < inner * 3.5 + N * 6, `${PIX.PX_LAYERS[l]} 接縫 ${(edge / N).toFixed(1)} / 內部 ${(inner / N).toFixed(1)}`);
+  }
+  // T07:packMesh 不丟三角形,前段全是不擺的、後段每個三角形都有會擺的頂點
+  for (const kind of ['oak', 'pine', 'home', 'inn', 'boulders']) {
+    const m = buildModel(kind); if (!m) continue;
+    const src = interleaveMesh(m, kind), n = src.byteLength / MESH_STRIDE, [o8, bake, ns] = packMesh(src, bakeVertexGradient(m).ao, [{ kind, first: 0, count: m.count }]);
+    assert.equal(o8.length, n * MESH_STRIDE); assert.equal(bake.length, n * 4); assert.equal(ns % 3, 0);
+    for (let t = 0; t < n; t += 3) { const s = [0, 1, 2].some(k => o8[(t + k) * MESH_STRIDE + 22] > 0); assert.equal(s, t >= ns, `${kind} 第 ${t} 頂點分錯段`); }
+    if (kind === 'oak') assert.ok(ns < n, '樹冠要會擺');
+    if (kind === 'boulders') assert.equal(ns, n, '石頭不擺');
+  }
+  for (let c = 0; c <= 10; c++) for (const k of ['oak', 'home', 'boulders']) { const l = pxLayer(c, k, 0); assert.ok(l >= 0 && l < PIX.PX_LAYERS.length); }
+  // 天氣:雪原與高山永遠是雪;沙漠與天界不下雨;螢火蟲只標在夜裡
+  const kinds = (b, r) => weatherLayers(b, r).map(l => l[0]);
+  assert.deepEqual(kinds('snow', true), ['snow']); assert.ok(!kinds('desert', true).includes('rain')); assert.ok(kinds('village', true).includes('rain')); assert.ok(!kinds('village', false).includes('rain'));
+  for (const b of ['village', 'forest', 'birch', 'taiga', 'meadow']) for (const l of weatherLayers(b, false)) if (l[0] === 'firefly') assert.equal(l[3].night, true);
+  for (const b of ['snow', 'peak', 'hell', 'desert', 'heaven', 'forest', 'sea', 'village']) for (const r of [true, false]) for (const l of weatherLayers(b, r)) assert.ok(WX.WEATHER_PARAMS[l[1]], l[1]);
+  // 裙邊至少蓋得住一格落差
+  assert.ok(skirtDepth(4, 25) > 25); assert.ok(skirtDepth(0.5, 0) >= 1);
 }
 
 console.log(`PASS: hd2d-full modules — params(PG ${PARAMS.PG_FLOATS} floats, time sweep step ${stats.timeStep.toFixed(3)}), LUT ×40 (${stats.lutBuildMs.toFixed(1)} ms each, skin hue ${stats.skinHue.map(v => v.toFixed(1)).join('..')}°), `
