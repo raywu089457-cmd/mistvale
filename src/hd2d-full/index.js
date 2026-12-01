@@ -677,7 +677,8 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     paintIndoorTone: (ctx, w, h) => paintIndoorTone(ctx, w, h, strength),   // T23:地下城條(另一張 2D canvas)的室內色調
     directorState: () => director.state(), flareStats: () => flares.stats(),
     probeAt: (sx, sy) => (T && !lost ? probe.read(P, T.G, sx / cam.cssW, 1 - sy / cam.cssH, emptyVao) : null),   // 驗收用:讀回該螢幕點上一幀實際畫出來的表面(視深 vz、材質 id)
-    setFrameTarget: ms => { if (ms > 4) frameTarget = ms; }, governor: () => ({ tier: gov.tier(), scale: gov.scale(), avg: +gov.avgMs().toFixed(2) }),   // T40
+    setFrameTarget: ms => { if (ms > 4) frameTarget = ms; }, governor: () => ({ tier: gov.tier(), scale: gov.scale(), avg: +gov.avgMs().toFixed(2) }), setGovTier: i => { gov.reset(i); return gov.scale(); },   // 驗收用(搭配 ?hd2dtier= 固定,governor 不再自己動)
+      // T40
     setTier: name => { wantTier = TIERS[name] ? name : 'auto'; return pickTier(); },   // T40:governor.js(begin() 會重配目標)
     getTier: () => tier.name,
     setDebugView: name => { debugView = Math.max(0, DEBUG_VIEWS.indexOf(name || '')); return DEBUG_VIEWS[debugView]; },

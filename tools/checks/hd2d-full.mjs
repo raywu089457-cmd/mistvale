@@ -35,6 +35,7 @@ const ANALYZE = async ([b64, ops]) => {
     else if (op.type === 'dither') {   // 平坦區塊的 2×2 / 4×4 週期高頻棋盤能量(中位數,孤立的 sprite 邊緣不算)
       const e2 = [], e4 = [], c2 = [], c4 = [], B = 16; const gs = new Float64Array(16), gn = new Float64Array(16), hs = new Float64Array(16), hn = new Float64Array(16), G = op.grid;
       for (let by = r.y0; by + B + 2 < r.y1; by += B) for (let bx = r.x0; bx + B + 2 < r.x1; bx += B) {
+        if (op.mask && op.mask.some(m => bx - 2 < m[2] && bx + B + 4 > m[0] && by - 2 < m[3] && by + B + 4 > m[1])) continue;   // 壓在 DOM 介面(任務鈕、面板)上的區塊不算:量的是世界畫面,不是 HUD
         let a = 0, b = 0, n = 0, gm = 0, sa = 0, sb = 0; const cs = new Float64Array(16), cn = new Float64Array(16), rs = new Float64Array(16), rn = new Float64Array(16); let tot = 0;
         // 先擬合整塊的平面(平均 + x/y 斜率)再扣掉:天空/海面的緩慢漸層不是網點,不能算進相位偏差(網點是零均值的週期圖樣,不受扣平面影響)
         let pm = 0, px = 0, py = 0; for (let y = by; y < by + B; y++) for (let x = bx; x < bx + B; x++) { const v = lum[y * W + x]; pm += v; px += (x - bx - 7.5) * v; py += (y - by - 7.5) * v; }
@@ -93,13 +94,13 @@ const ANALYZE = async ([b64, ops]) => {
       }
       out[name] = res;
     } else if (op.type === 'holes') {   // 地形裂縫:albedo 檢視裡,四周都有內容、自己卻是純黑的孤立像素
-      let cnt = 0;
+      let cnt = 0; const pts = [];
       for (let y = r.y0 + 3; y < r.y1 - 3; y += 1) for (let x = r.x0 + 3; x < r.x1 - 3; x += 1) {
         if (lum[y * W + x] > 3) continue;
         const nb = [lum[y * W + x - 3], lum[y * W + x + 3], lum[(y - 3) * W + x], lum[(y + 3) * W + x]];
-        if (nb.every(v => v > 24)) cnt++;
+        if (nb.every(v => v > 24)) { cnt++; if (pts.length < 20000) pts.push(y * W + x); }
       }
-      out[name] = { holes: cnt };
+      out[name] = { holes: cnt, pts };
     }
   }
   return out;
@@ -115,6 +116,16 @@ function watch(page, store) {
 const slotClick = (page, slot) => page.evaluate(s => document.querySelector(`#hd2d-cam [data-action=nightSlot][data-slot=${s}]`)?.click(), slot);
 const retroGrid = async page => { const [iw, ih] = await hd(page, 'stats').then(x => x.sceneRes); const wi = Math.min(640, iw); return [wi, wi * ih / iw]; };
 const hd = (page, fn, ...a) => page.evaluate(([fn, a]) => { const h = __mistvaleView.hd2dRenderer(), v = h?.[fn]; return typeof v === 'function' ? v.apply(h, a) : v; }, [fn, a]);
+// 內容區裡被 DOM 介面蓋住的範圍(任務鈕、面板、按鈕…):在區域內取樣,最上層元素不是世界畫布就記下它的外框。
+// 橫向小視窗(844×390)裡 #hv-quest 比 20% 寬,會伸進內容區;它是 DOM 面板(有自己的漸層底),不是 HD-2D 渲染的輸出
+const hudMask = (page, r) => page.evaluate(([x0, y0, x1, y1]) => {
+  const seen = new Map(), cv = document.querySelector('canvas#world');
+  for (let y = y0; y < y1; y += 6) for (let x = x0; x < x1; x += 6) {
+    const e = document.elementFromPoint(x, y); if (!e || e === cv || e === document.body || e === document.documentElement || e.tagName === 'CANVAS') continue;
+    const b = e.getBoundingClientRect(); seen.set(e, [b.left, b.top, b.right, b.bottom]);
+  }
+  return [...seen.values()];
+}, r);
 const SLOTS = ['day', 'dusk', 'night', 'late'];
 const VIEW_LIST = QUICK ? { desktop: L.VIEWS.desktop } : { desktop: L.VIEWS.desktop, phone: L.VIEWS.phone, land: L.VIEWS.land };
 // 內容區(排掉左上資源、右上按鈕、底欄):用比例算,各視窗通用
@@ -138,17 +149,19 @@ try {
     for (const s of SLOTS) {
       await slotClick(page, s); await page.waitForTimeout(vname === 'desktop' ? 2800 : 2200);
       const buf = await shot(page, `${s}-${vname}`); const grid = await retroGrid(page);
-      const r = await an(page, buf, { all: { type: 'mean', rect: content(v.w, v.h) }, d: { type: 'dither', rect: content(v.w, v.h), grid } });
+      const mask = await hudMask(page, content(v.w, v.h));
+      const r = await an(page, buf, { all: { type: 'mean', rect: content(v.w, v.h) }, d: { type: 'dither', rect: content(v.w, v.h), grid, mask } });
       means[s] = r.all.mean; dith[s] = r.d;
       rep(r.all.std > 6, `${vname}/${s}: 非空白 (亮度標準差 ${num(r.all.std)})`);
-      rep(r.d.blocks >= 4 ? r.d.ph < 0.9 && r.d.phR < 0.3 : true, `${vname}/${s}: 靜止畫面無 2×2/4×4 網點 (4×4 全域相位偏差 螢幕格 ${num(r.d.ph)} / 內部格 ${num(r.d.phR)}; c2 ${num(r.d.c2)}, c4 ${num(r.d.c4)}; 能量 e2 ${num(r.d.e2)}, e4 ${num(r.d.e4)}, ${r.d.blocks} 平坦區塊)`);
+      const dg = await page.evaluate(() => { const h = __mistvaleView.hd2dRenderer(), g = h.governor?.(); return `${h.isFull ? 'full' : 'old'} gov${g ? g.tier : '?'} ${h.stats().sceneRes.join('x')} ${h.cwStats().rainOn ? 'rain' : 'clear'} ${document.documentElement.classList.contains('hd2d-grade') ? 'grade-in-shader' : 'DOM-overlay'}`; });   // 失敗時要看得出是不是降級/掉 context/雨
+      rep(r.d.blocks >= 4 ? r.d.ph < 0.9 && r.d.phR < 0.3 : true, `${vname}/${s}: 靜止畫面無 2×2/4×4 網點 (4×4 全域相位偏差 螢幕格 ${num(r.d.ph)} / 內部格 ${num(r.d.phR)}; c2 ${num(r.d.c2)}, c4 ${num(r.d.c4)}; 能量 e2 ${num(r.d.e2)}, e4 ${num(r.d.e4)}, ${r.d.blocks} 平坦區塊; ${dg})`);
     }
     rep(means.day > means.night + 12 && means.dusk > means.late && means.day > means.dusk, `${vname}: 時段亮度 白 ${num(means.day)} > 昏 ${num(means.dusk)}, 夜 ${num(means.night)} / 深 ${num(means.late)}`);
     if (vname === 'desktop') {
       // 正對照:「像素顆粒」(quant)開啟時,同一個偵測器要抓得到
       await slotClick(page, 'day'); await page.waitForTimeout(1500);
       await page.evaluate(() => __mistvaleView.hd2dRenderer().setCwOptions({ quant: true })); await page.waitForTimeout(1200);
-      const on = await an(page, await shot(page, 'quant-on-desktop'), { d: { type: 'dither', rect: content(v.w, v.h), grid: await retroGrid(page) } });
+      const on = await an(page, await shot(page, 'quant-on-desktop'), { d: { type: 'dither', rect: content(v.w, v.h), grid: await retroGrid(page), mask: await hudMask(page, content(v.w, v.h)) } });
       await page.evaluate(() => __mistvaleView.hd2dRenderer().setCwOptions({ quant: false })); await page.waitForTimeout(800);
       rep(on.d.phR > 3 * dith.day.phR + 0.6, `desktop: 像素顆粒開啟時偵測器有反應 (內部格相位偏差 開 ${num(on.d.phR)} vs 關 ${num(dith.day.phR)})`);
       base0.dither = dith;
@@ -251,8 +264,12 @@ try {
       for (const pitch of [13, 32, 68]) for (const where of ['village', 'meadow']) {
         await page.evaluate(([p, w]) => { const v = __mistvaleView; v.setPitchDeg(p, true); v.focus(w === 'village' ? 'hall' : 'forge'); if (w === 'meadow') v.zoomTo(1.2); }, [pitch, where]);
         await page.waitForTimeout(1800);
-        const r = await an(page, await shot(page, `terrain-${pitch}-${where}`), { h: { type: 'holes', rect: [380, 130, 1240, 780] } });
-        rep(r.h.holes <= 6, `地形無裂縫 俯角 ${pitch}° ${where}: 孤立黑洞 ${r.h.holes}`);
+        // 地形裂縫是靜止的,會在兩張相隔 0.7 秒的畫面裡出現在同一格;走動的魔物/單位身上的純黑細節(眼睛、輪廓點)會跟著移動,不算
+        const r1 = await an(page, await shot(page, `terrain-${pitch}-${where}`), { h: { type: 'holes', rect: [380, 130, 1240, 780] } });
+        await page.waitForTimeout(700);
+        const r2 = await an(page, await shot(page, `terrain-${pitch}-${where}-b`), { h: { type: 'holes', rect: [380, 130, 1240, 780] } });
+        const first = new Set(r1.h.pts), still = r2.h.pts.filter(q => first.has(q)).length;
+        rep(still <= 6, `地形無裂縫 俯角 ${pitch}° ${where}: 孤立黑洞 ${still} (兩張都在同一格;單張 ${r1.h.holes}/${r2.h.holes})`);
       }
       await hd(page, 'setDebugView', '');
       // 與 terrainHeight 的誤差由單元測試與 core 報告把關;這裡只看畫面
