@@ -334,13 +334,16 @@ const CW_STRENGTH_KEY='mistvale-cw-strength';
 const HD2D_TIER_KEY='mistvale-hd2d-tier',HD2D_FOCUS_KEY='mistvale-hd2d-focus';
 function hd2dTierPref(){try{const v=localStorage.getItem(HD2D_TIER_KEY);return ['auto','high','mid','low'].includes(v)?v:'auto';}catch{return 'auto';}}
 function hd2dFocusPref(){try{return localStorage.getItem(HD2D_FOCUS_KEY)!=='0';}catch{return true;}}
-function cwStrengthPct(){try{const raw=localStorage.getItem(CW_STRENGTH_KEY);if(raw!==null){const v=Number(raw);if(Number.isFinite(v))return Math.round(Math.max(0,Math.min(100,v)));}}catch{}
-  
+// 2026-12-01 新渲染器(isFull)的效果強度用自己的 key、預設 100%(使用者要全部技術都套用);舊 Cinderwatch 的 mistvale-cw-strength(預設 30)與舊渲染器完全不動
+const HD2D_STRENGTH_KEY='mistvale-hd2d-strength';
+const cwKey=()=>world?.hd2dRenderer?.()?.isFull?HD2D_STRENGTH_KEY:CW_STRENGTH_KEY;
+function cwStrengthPct(){const full=!!world?.hd2dRenderer?.()?.isFull;try{const raw=localStorage.getItem(full?HD2D_STRENGTH_KEY:CW_STRENGTH_KEY);if(raw!==null){const v=Number(raw);if(Number.isFinite(v))return Math.round(Math.max(0,Math.min(100,v)));}}catch{}
+  if(full)return 100;
   return (game?.state?.settings?.cwMode===false)?0:30;}   // 舊存檔只有開/關:關過的全部當 0，開著的給 70%(看得出來又不夸張)
 document.addEventListener('input',e=>{const el=e.target?.closest?.('[data-cw-slider]');if(!el)return;const v=Number(el.value);
   world?.hd2dRenderer?.()?.setCwStrength?.(v/100,{userIntent:true});
   el.setAttribute('aria-valuetext',v+'%');const out=el.parentElement?.querySelector('output');if(out)out.textContent=v+'%';});
-document.addEventListener('change',e=>{const el=e.target?.closest?.('[data-cw-slider]');if(!el)return;try{localStorage.setItem(CW_STRENGTH_KEY,String(Number(el.value)));}catch{}});
+document.addEventListener('change',e=>{const el=e.target?.closest?.('[data-cw-slider]');if(!el)return;try{localStorage.setItem(cwKey(),String(Number(el.value)));}catch{}});
 function camSlidersSync(force){const pr=document.querySelector('#cam-pitch'),dr=document.querySelector('#cam-dof'),nr=document.querySelector('#cam-night'),hd=world?.hd2dRenderer?.();if(!pr||!dr)return;const o=game?.state?.settings||{};
   const set=(el,v,txt)=>{if(document.activeElement===el&&!force)return;el.value=String(v);el.setAttribute('aria-valuetext',txt);const out=el.parentElement?.querySelector('output');if(out)out.textContent=el===pr?v+'°':v+'%';};
   if(hd){const deg=hd.pitch()*180/Math.PI;set(pr,Math.round(deg),Math.round(deg)+' 度');

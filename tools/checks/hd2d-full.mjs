@@ -331,7 +331,7 @@ try {
     }
     await page.evaluate(() => { const el = document.querySelector('#modal-content #cw-strength'); el.value = '40'; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); });
     await page.waitForTimeout(300);
-    rep(Math.abs((await hd(page, 'getCwStrength')) - 0.4) < 0.001 && (await page.evaluate(() => localStorage.getItem('mistvale-cw-strength'))) === '40', '效果強度滑桿 → 40');
+    rep(Math.abs((await hd(page, 'getCwStrength')) - 0.4) < 0.001 && (await page.evaluate(() => localStorage.getItem('mistvale-hd2d-strength'))) === '40', '效果強度滑桿 → 40');
     await page.evaluate(() => document.querySelector('#modal-content [data-key=hd2dFocus][data-value="0"]')?.click()); await page.waitForTimeout(400);
     rep((await page.evaluate(() => localStorage.getItem('mistvale-hd2d-focus'))) === '0', '對焦演出開關存起來');
     await page.evaluate(() => document.querySelector('#modal-content [data-key=hd2dFocus][data-value="1"]')?.click());

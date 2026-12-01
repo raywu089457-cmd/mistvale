@@ -70,7 +70,7 @@ async function dragTo(page, v) {
   b.pinned === false ? ok('沒有網址 pin(pinned=false)') : fix(`不該 pinned:${JSON.stringify(b)}`);
   const off = await dragTo(page, 0);
   isOff(off.st) ? ok('一般網址拉到 0 生效') : fix('拉到 0 無效');
-  const stored0 = await page.evaluate(() => localStorage.getItem('mistvale-cw-strength'));
+  const stored0 = await page.evaluate(() => localStorage.getItem(__mistvaleView.hd2dRenderer()?.isFull ? 'mistvale-hd2d-strength' : 'mistvale-cw-strength'));
   stored0 === '0' ? ok('放開(change)才寫進 localStorage') : fix(`沒存:${stored0}`);
   const mid = await dragTo(page, 60);
   Math.abs((mid.st.strength ?? -1) - 0.6) < 0.01 ? ok('拉到 60 → strength=0.6') : fix(`60 的 strength=${mid.st?.strength}`);
@@ -80,6 +80,26 @@ async function dragTo(page, v) {
   const after = await page.evaluate(() => globalThis.__mistvaleCW?.());
   Math.abs((after.strength ?? -1) - 0.6) < 0.01 ? ok('重新載入後強度仍是 60') : fix(`重載後 strength=${after.strength}`);
   await page.close();
+}
+// ── E. 預設強度:新渲染器 100%(自己的 key),舊渲染器(?renderer=hd2d1)30%(舊 key,完全不動);舊 key 有值時新渲染器仍是 100% ──
+{
+  const strengthOf = page => page.evaluate(() => { const h = __mistvaleView.hd2dRenderer?.(); return h ? { full: !!h.isFull, s: h.getCwStrength() } : null; });
+  const fresh = async qs => { const page = await open(qs); const r = await strengthOf(page); return { page, r }; };
+  { const { page, r } = await fresh(''); r?.full && Math.abs(r.s - 1) < 1e-6 ? ok('乾淨 localStorage 開機:新渲染器強度 = 1') : fix(`新渲染器預設強度不是 1:${JSON.stringify(r)}`); await page.close(); }
+  { const { page, r } = await fresh('&renderer=hd2d1'); r && !r.full && Math.abs(r.s - 0.3) < 1e-6 ? ok('乾淨 localStorage 開機:舊渲染器(hd2d1)強度 = 0.3,沒被動到') : fix(`舊渲染器預設強度不是 0.3:${JSON.stringify(r)}`); await page.close(); }
+  { // 舊 key 有值(30、0)時,新渲染器仍是 100%;新 key 有值時照新 key
+    const page = await open('');
+    for (const old of ['30', '0']) {
+      await page.evaluate(v => localStorage.setItem('mistvale-cw-strength', v), old);
+      await page.reload({ waitUntil: 'commit' }); await page.waitForFunction(() => globalThis.__mistvaleGame, null, { timeout: 90000 }); await page.waitForTimeout(1500);
+      const r = await strengthOf(page); r?.full && Math.abs(r.s - 1) < 1e-6 ? ok(`舊 key mistvale-cw-strength=${old} 時新渲染器仍是 1`) : fix(`舊 key ${old} 壓到新渲染器:${JSON.stringify(r)}`);
+    }
+    await page.evaluate(() => { localStorage.setItem('mistvale-hd2d-strength', '55'); });
+    await page.reload({ waitUntil: 'commit' }); await page.waitForFunction(() => globalThis.__mistvaleGame, null, { timeout: 90000 }); await page.waitForTimeout(1500);
+    const r2 = await strengthOf(page); r2?.full && Math.abs(r2.s - 0.55) < 1e-6 ? ok('新 key mistvale-hd2d-strength=55 → 0.55') : fix(`新 key 沒生效:${JSON.stringify(r2)}`);
+    const keep = await page.evaluate(() => localStorage.getItem('mistvale-cw-strength')); keep === '0' ? ok('新渲染器不改寫舊 key') : fix(`舊 key 被改寫:${keep}`);
+    await page.close();
+  }
 }
 // ── D. 拉到 0 與拉到 100 的畫面真的不同(不是「看起來差不多」) ──
 {

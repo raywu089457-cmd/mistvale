@@ -55,9 +55,10 @@ for (const [label, view] of [['desktop', L.VIEWS.desktop], ['phone', L.VIEWS.pho
   +night.z < +(night.hudZ || 10) ? ok(`${label}: 夜色層(z${night.z})在 HUD(z${night.hudZ})之下，HUD 不會跟著變暗`) : fix(`${label}: 夜色層蓋住 HUD(z${night.z} vs ${night.hudZ})`);
 
   // 畫面真的變暗:中午 vs 午夜的平均亮度
-  await setPhase(12); const dayShot = await page.screenshot();
-  await setPhase(0); const nightShot = await page.screenshot();
-  const bDay = await brightness(page, dayShot), bNight = await brightness(page, nightShot);
+  // 新管線的色調/天空參數是指數趨近(幾秒才到位),固定等 650 ms 會量到過渡中的畫面:改成亮度連續兩次差 < 1.5 才算到位(最多 8 秒);門檻 0.80 不變
+  const settled = async h => { await setPhase(h); let prev = -1e9, shot, b; for (let i = 0; i < 16; i++) { shot = await page.screenshot(); b = await brightness(page, shot); if (Math.abs(b - prev) < 1.5) break; prev = b; await page.waitForTimeout(500); } return { shot, b }; };
+  const dayS = await settled(12), nightS = await settled(0);
+  const bDay = dayS.b, bNight = nightS.b;
   bNight < bDay * 0.80 ? ok(`${label}: 夜裡畫面真的變暗(平均亮度 ${bDay} → ${bNight})`) : fix(`${label}: 夜色沒讓畫面變暗(${bDay} → ${bNight})`);
 
   // 2026-11-29 使用者:「在 3d 左下角按鈕區裡面做滑桿調整亮度 最大值用允許最大值」
