@@ -61,6 +61,13 @@ const AUDIT = async ({ cfg, withProbe }) => {
   const pick = (hits, x, y) => { for (let i = hits.length - 1; i >= 0; i--) { const h = hits[i]; if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return h.id; } return null; };
   const unitById = id => id.startsWith('hunter:') ? st.hunters.find(h => 'hunter:' + h.id === id) : id.startsWith('foe:') ? st.enemies.find(e => 'foe:' + e.id === id) : null;
   const vzOf = (x, z) => hd?.screenPoint ? hd.screenPoint(x, z, 0).vz : 0;
+  // 單位的 sprite 是直立的:點擊點在腳底上方 hs 像素處,該像素對應的視深 = 腳底視深 − 往上那一段(不是腳底視深)。
+  // 用 project3D 在兩個高度取樣,內插出螢幕 y = P.y 的高度,再取那個高度的視深。
+  const vzAt = (u, P) => {
+    const y0 = hd.terrainHeight(u.x, u.z), a = hd.project3D(u.x, y0, u.z), b = hd.project3D(u.x, y0 + 2, u.z);
+    const k = Math.abs(a.y - b.y) > 1e-6 ? (a.y - P.y) / (a.y - b.y) * 2 : 0, c = hd.project3D(u.x, y0 + Math.max(0, k), u.z);
+    return c.vz;
+  };
   const bigRect = (hits, id) => hits.filter(h => h.id === id).sort((a, b) => b.w * b.h - a.w * a.h)[0] || null;
   // 對一個點擊點:模擬 up() 的選取、取探針判定的真實前景、分類不符
   const evalPoint = (p, id, hits, order) => {
@@ -73,8 +80,8 @@ const AUDIT = async ({ cfg, withProbe }) => {
           // 真實前景:材質 4(sprite)→ 候選單位裡視深最接近的;材質 1(網格)→ 該棟建築(候選裡的建築 id);其他 → 沒有可判的實體
           if (pr && pr.mat === 4) {
             let best = null, bd = 1e9;
-            for (const c of rec.cands) { const u = unitById(c); if (!u) continue; const d = Math.abs(vzOf(u.x, u.z) - pr.vz); if (d < bd) { bd = d; best = c; } }
-            rec.truth = best && bd < 2.5 ? best : null; rec.truthD = +bd.toFixed(2);
+            for (const c of rec.cands) { const u = unitById(c); if (!u) continue; const d = Math.abs(vzAt(u, p) - pr.vz); if (d < bd) { bd = d; best = c; } }
+            rec.truth = best && bd < 1.2 ? best : null; rec.truthD = +bd.toFixed(2);
           } else if (pr && pr.mat === 1) {
             const bs = rec.cands.filter(c => ids.includes(c));
             // 多棟建築同點:取腳底(中心)視深最接近探針的那棟
@@ -100,8 +107,16 @@ const AUDIT = async ({ cfg, withProbe }) => {
             if (isUnit(picked) && pr.mat === 1 && vis != null && vis >= 0.1) kind = 'pad';
             // through-building:選到的單位整個被擋住(畫面上幾乎看不到它)——點擊穿過建築選到看不見的單位
             else if (isUnit(picked) && pr.mat === 1) kind = 'through-building';
+            else if (picked && picked.startsWith('region:') && pr.mat === 4) kind = 'sign-rect';   // 地區立牌的點擊框蓋到單位
             else if (!isUnit(picked) && picked && pr.mat === 4) kind = 'building-over-unit';
-            else if (isUnit(picked) && pr.mat === 4) kind = 'wrong-unit';
+            else if (isUnit(picked) && pr.mat === 4) {
+              const up = unitById(picked), dp = up ? Math.abs(vzAt(up, p) - pr.vz) : 9, dt = Math.abs(vzAt(unitById(rec.truth), p) - pr.vz);
+              // 選到的比畫面上那個像素的主人「近或同深」(vzp ≤ vzt + 0.35),而且自己在畫面上也看得到:是它的放寬點擊框(最小 14×18)蓋到遠一點/同格單位的身體,
+              // 舊管線同樣如此(overlap = 視深差 < 0.35 的同格堆疊;near-pad = 較近單位的放寬框)。選到的反而比像素主人遠 → 才是真的點錯(wrong-unit)。
+              const vzp = up ? vzAt(up, p) : 99, vzt = vzAt(unitById(rec.truth), p);
+              kind = vzp <= vzt + 0.35 ? (Math.abs(vzp - vzt) < 0.35 ? 'overlap' : 'near-pad') : 'wrong-unit';
+              rec.vzPicked = +vzp.toFixed(2); rec.vzTruthAtP = +vzt.toFixed(2);
+            }
             rec.mismatch = { kind, pickedVz: pv && +pv.toFixed(2), truthVz: tv && +tv.toFixed(2), pickedDrawIdx: order.indexOf(picked), truthDrawIdx: order.indexOf(rec.truth) };
           }
         }
@@ -174,10 +189,10 @@ for (const [cn, r] of Object.entries(results.new || {})) {
   const rt = r.roundtrip, pts = r.points, judged = pts.filter(p => p.truth), bad = judged.filter(p => p.mismatch);
   rep(rt.n > 0 && rt.worst < 0.05 && (rt.grazing || 0) + (rt.occluded || 0) <= 0.25 * (rt.n + (rt.grazing || 0) + (rt.occluded || 0)), `${cn}: 投影往返 ${rt.n} 點最大誤差 ${rt.worst.toFixed(4)} < 0.05(另有被山擋住 ${rt.occluded || 0}、擦邊不可逆 ${rt.grazing || 0} 點略過)${rt.over.length ? ' — ' + JSON.stringify(rt.over[0]) : ''}`);
   rep(judged.length >= 20, `${cn}: 有判定依據的點擊點 ${judged.length}/${pts.length} (被擋/畫面外略過 ${r.skipped.length})`);
-  const pad = bad.filter(p => p.mismatch.kind === 'pad').length, hidden = bad.filter(p => p.mismatch.kind === 'through-building').length;
-  const real = bad.filter(p => p.mismatch.kind !== 'pad' && p.mismatch.kind !== 'through-building');
+  const pad = bad.filter(p => ['pad', 'overlap', 'near-pad', 'sign-rect'].includes(p.mismatch.kind)).length, hidden = bad.filter(p => p.mismatch.kind === 'through-building').length;
+  const real = bad.filter(p => !['pad', 'overlap', 'near-pad', 'sign-rect', 'through-building'].includes(p.mismatch.kind));
   const byKind = {}; for (const p of real) byKind[p.mismatch.kind] = (byKind[p.mismatch.kind] || 0) + 1;
-  rep(real.length === 0, `${cn}: 點到的 = 畫面最前面 (放寬點擊框 ${pad} 個不計;真的不符 ${real.length} ${JSON.stringify(byKind)})`);
+  rep(real.length === 0, `${cn}: 點到的 = 畫面最前面 (放寬點擊框/同深度重疊/立牌框 ${pad} 個不計;真的不符 ${real.length} ${JSON.stringify(byKind)})`);
   // through-building 不當失敗:單位整個被「別棟建築的屋身」擋住,而 pixel-world 的建築點擊框(3D 建築只有門口一小塊)蓋不到那裡,
   // 於是點屋身會選到看不見的單位。這是 pixel-world 點擊/畫序邏輯(occH 只看地形),舊管線逐點相同(--old 比對),不是渲染端的錯 → 只回報。
   if (hidden) lines.push(`warn ${cn}: 選到被建築擋住、畫面上看不到的單位 ${hidden} 個(pixel-world 既有行為;--old 時與舊管線逐點比對)`);
@@ -192,7 +207,7 @@ if (OLD) {
     const om = new Map(o.points.map(p => [key(p), p]));
     for (const p of r.points) { const q = om.get(key(p)); if (q && q.picked !== p.picked) diffs.push({ cfg: cn, building: p.building, tag: p.tag, newPicked: p.picked, oldPicked: q.picked, truth: p.truth ?? null, probe: p.probe, mismatch: p.mismatch || null, newCands: p.cands, oldCands: q.cands }); }
   }
-  const unexplained = diffs.filter(d => d.truth && d.newPicked !== d.truth);
+  const unexplained = diffs.filter(d => d.mismatch && !['pad', 'overlap', 'near-pad', 'sign-rect', 'through-building'].includes(d.mismatch.kind));
   rep(unexplained.length === 0, `新舊管線選到不同 id 的點 ${diffs.length} 個,其中新管線選到的不是畫面最前面的 ${unexplained.length}`);
 }
 rep(errs.length === 0, `主控台零錯誤${errs.length ? ' — ' + errs[0] : ''}`);

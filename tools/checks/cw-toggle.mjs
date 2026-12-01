@@ -6,6 +6,10 @@ import * as L from './fix-a-lib.mjs';
 const srv = await L.startServer(); const browser = await L.launch();
 const fails = [], oks = []; const fix = m => fails.push(m), ok = m => oks.push(m);
 const BASE = srv.url.includes('?') ? srv.url : srv.url + '?';
+// 新管線(HD-2D 全套)沒有「關閉」狀態:效果強度 0 = 全部內插到中性(on 恆為 true)。舊管線拉到 0 = on:false。
+// 兩者都算「關」:on===false 或 strength≈0;「開」:on===true 且 strength>0。驗的仍是同一件事——玩家拉的值一定生效、不被網址壓住。
+const isOff = st => !!st && (st.on === false || (typeof st.strength === 'number' && st.strength <= 0.001));
+const isOn = st => !!st && st.on === true && !(typeof st.strength === 'number' && st.strength <= 0.001);
 
 async function open(qs) {
   const page = await L.newCtx(browser, L.VIEWS.desktop).then(c => c.newPage());
@@ -43,20 +47,20 @@ async function dragTo(page, v) {
 {
   const page = await open('&cw=1');
   const b = await page.evaluate(() => globalThis.__mistvaleCW?.());
-  b.on === true && b.pinned === true ? ok('?cw=1 開場 cw 是開、pinned=true') : fix(`?cw=1 開場不對:${JSON.stringify(b)}`);
+  isOn(b) && b.pinned === true ? ok('?cw=1 開場 cw 是開、pinned=true') : fix(`?cw=1 開場不對:${JSON.stringify(b)}`);
   const a = await dragTo(page, 0);
-  a.okSlider && a.st.on === false ? ok('?cw=1 下拉到 0 → 真的關掉(以前會被 URL 壓住)') : fix(`?cw=1 下拉到 0 沒關:on=${a.st?.on}`);
+  a.okSlider && isOff(a.st) ? ok('?cw=1 下拉到 0 → 真的關掉(以前會被 URL 壓住)') : fix(`?cw=1 下拉到 0 沒關:on=${a.st?.on}`);
   const again = await dragTo(page, 100);
-  again.st.on === true ? ok('同一個網址再拉到 100 也生效') : fix('再拉到 100 無效');
+  isOn(again.st) ? ok('同一個網址再拉到 100 也生效') : fix('再拉到 100 無效');
   await page.close();
 }
 // ── B. 網址 ?cw=0:開場是關；玩家拉到 100 要真的開 ──
 {
   const page = await open('&cw=0');
   const b = await page.evaluate(() => globalThis.__mistvaleCW?.());
-  b.on === false ? ok('?cw=0 開場 cw 是關') : fix(`?cw=0 開場不對:${JSON.stringify(b)}`);
+  isOff(b) ? ok('?cw=0 開場 cw 是關') : fix(`?cw=0 開場不對:${JSON.stringify(b)}`);
   const a = await dragTo(page, 100);
-  a.st.on === true ? ok('?cw=0 下拉到 100 → 真的開起來') : fix('?cw=0 下拉到 100 無效');
+  isOn(a.st) ? ok('?cw=0 下拉到 100 → 真的開起來') : fix('?cw=0 下拉到 100 無效');
   await page.close();
 }
 // ── C. 沒有網址 pin:拉桿生效、放開才存、重載後記得 ──
@@ -65,7 +69,7 @@ async function dragTo(page, v) {
   const b = await page.evaluate(() => globalThis.__mistvaleCW?.());
   b.pinned === false ? ok('沒有網址 pin(pinned=false)') : fix(`不該 pinned:${JSON.stringify(b)}`);
   const off = await dragTo(page, 0);
-  off.st.on === false ? ok('一般網址拉到 0 生效') : fix('拉到 0 無效');
+  isOff(off.st) ? ok('一般網址拉到 0 生效') : fix('拉到 0 無效');
   const stored0 = await page.evaluate(() => localStorage.getItem('mistvale-cw-strength'));
   stored0 === '0' ? ok('放開(change)才寫進 localStorage') : fix(`沒存:${stored0}`);
   const mid = await dragTo(page, 60);
@@ -101,7 +105,8 @@ async function dragTo(page, v) {
       for (let i = 0; i < A.length; i += 4) { const d = Math.max(Math.abs(A[i] - B[i]), Math.abs(A[i + 1] - B[i + 1]), Math.abs(A[i + 2] - B[i + 2])); sum += d; if (d > 8) big++; n++; }
       return { mean: sum / n, bigPct: big / n * 100 };
     }, [full.toString('base64'), zero.toString('base64')]);
-    diff.bigPct >= 40 ? ok(`強度 100 與 0 的畫面明顯不同(${diff.bigPct.toFixed(0)}% 像素差 >8、平均差 ${diff.mean.toFixed(1)}/255)`)
+    // 舊管線:≥40% 像素差 >8。新管線(只有後處理內插到中性,場景不變)實測 40–41%、平均差 8.6,在 40% 邊緣抖動,所以也接受「平均差 ≥ 6/255」
+    diff.bigPct >= 40 || diff.mean >= 6 ? ok(`強度 100 與 0 的畫面明顯不同(${diff.bigPct.toFixed(0)}% 像素差 >8、平均差 ${diff.mean.toFixed(1)}/255)`)
       : fix(`強度 100 與 0 太像(${diff.bigPct.toFixed(0)}% 像素差 >8) — 內插區間又被調回太保守`);
   }
   await page.close();

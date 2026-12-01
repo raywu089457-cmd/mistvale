@@ -69,7 +69,8 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
   const coarse = !!globalThis.matchMedia?.('(pointer: coarse)')?.matches;
   let rendererName = '';
   let wantTier = 'auto', tier = TIERS.high, highQ = true;
-  let strength = 1, dof = 1, night = 0, nightT = 0, nightBright = 0.35, ditherOn = false;
+  // ?cw=0 = 開場效果強度 0(舊管線的「關」),玩家在設定頁拉過就蓋過網址
+  let strength = /[?&]cw=0\b/.test(QS) ? 0 : 1, dof = 1, night = 0, nightT = 0, nightBright = 0.35, ditherOn = false;
   let lost = false, W = 800, H = 500, elapsed = 0, frame = 0, lastT = 0;
   let iw = 0, ih = 0, T = null, P = {}, variants = new Map(), emptyVao = null;
   let groundTex = null, villageTex = null, hasGround = false, hasVillage = false, groundBox = [0, 0, 1, 1], villageBox = [0, 0, 1, 1];
