@@ -16,6 +16,8 @@ import { createParams, SLOT_NAMES } from './params.js';
 import { lutFor } from './lut.js';
 import { createGovernor } from './governor.js';
 import { createSceneDirector } from './scene-director.js';
+import { paintIndoorTone } from './indoor-tone.js';
+import { createFlares, FLARE_PROGRAMS, flareIntensity, KIND as FLARE_KIND } from './flares.js';
 import { createTerrain, TERRAIN_PROGRAMS, LOD_HALF } from './terrain-mesh.js';
 import { createMeshes, MESH_PROGRAMS } from './meshes3d.js';
 import { createShadows, SHADOW_PROGRAMS } from './shadows.js';
@@ -59,6 +61,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
   const cam = createCamera(terrainHeight);
   const FB = createFrameBlock(gl), PGB = createPgBlock(gl), PG = createParams({ lampBrightness: 0.35 });
   let timer = null;
+  const flares = createFlares(gl);
   const terrain = createTerrain(gl), meshes = createMeshes(gl, cam, terrainHeight), shadows = createShadows(gl), weather = createWeather(gl);
   const sprites = createSprites(gl, cam, terrainHeight, { budgetMB, onProxy: (k, x, y, z, r, h) => shadows.addProxy(k, x, y, z, r, h) });
 
@@ -172,11 +175,11 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     emptyVao = gl.createVertexArray();
     FB.init(); PGB.init();
     variants = new Map(); T = null; iw = ih = 0;
-    P = compileBatch(gl, [...TERRAIN_PROGRAMS, ...MESH_PROGRAMS, ...SHADOW_PROGRAMS, ...SPRITE_PROGRAMS, ...WEATHER_PROGRAMS,
+    P = compileBatch(gl, [...TERRAIN_PROGRAMS, ...MESH_PROGRAMS, ...SHADOW_PROGRAMS, ...SPRITE_PROGRAMS, ...WEATHER_PROGRAMS, ...FLARE_PROGRAMS,
       ...LIGHT_PROGRAMS(tier.ao), ...POST_PROGRAMS(tier.dof)]);
     variants.set('ssao' + tier.ao, P.ssao); variants.set('dofGather' + tier.dof, P.dofGather);
     black = mkTex2D(gl, 1, 1, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, { data: new Uint8Array([0, 0, 0, 0]) });
-    terrain.init(); meshes.init(); shadows.setTier(tier.name); shadows.init(); sprites.init(); weather.init();
+    terrain.init(); meshes.init(); shadows.setTier(tier.name); shadows.init(); sprites.init(); weather.init(); flares.init();
     pxTex = pxArray(makePixelTextures());
     cloudTex = flowTex = null; uploadWorld();
     groundTex = villageTex = null; hasGround = hasVillage = false;
@@ -497,6 +500,9 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
       fwd('late', 1 / iw, 1 / ih, 0);
       gl.disable(gl.BLEND);
     }
+    // 8b. 光暈(T15,NotDOF):燈籠、爐火、水晶、街燈、太陽;自己查遮擋、緩動淡入淡出
+    timed('flares');
+    passDraws.fx += drawFlares(hdr, dt);
     // 9. 輝光
     timed('bloom');
     const bloomK = 0.052 * (1 + 4.6 * night) * st.bloomStrength * opt.bloom, levels = Math.min(tier.bloom, T.bloom.length);
@@ -540,6 +546,29 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     sprites.evict();
     avgMs = avgMs * 0.95 + (performance.now() - t0) * 0.05;
   }
+  // T15:光暈來源 = 點光源清單(爐火/燈籠/水晶/首領)+ 離鏡頭近的街燈 + 太陽。強度曲線在 flares.js:flareIntensity
+  const flarePick = [];
+  function drawFlares(hdr, dt) {
+    if (strength < 0.01 || debugView) return 0;
+    flares.begin();
+    const base = { night, wet, sunY: st.sunDir[1], strength };
+    for (const L of pts) {
+      const kind = L.cb > L.cr ? FLARE_KIND.crystal : L.cg < 0.7 && L.cb < 0.35 ? FLARE_KIND.fire : FLARE_KIND.lantern;
+      const m = kind === FLARE_KIND.fire ? 1.5 : kind === FLARE_KIND.crystal ? 1.3 : 1.1, y = terrainHeight(L.x, L.z) + (L.lift ?? 1.45);
+      flares.add({ key: 'p' + L.x.toFixed(1) + ',' + L.z.toFixed(1), x: L.x, y, z: L.z, r: L.cr ?? 1, g: L.cg ?? 0.78, b: L.cb ?? 0.42, intensity: flareIntensity(kind, base) * m,
+        kind, radius: kind === FLARE_KIND.fire ? 2.6 : 1.9, minPx: 14, maxPx: 120, tol: kind === FLARE_KIND.crystal ? 2.5 : 3.5 });
+    }
+    const c = cam.targetXZ(), lamps = meshes.lamps, lk = flareIntensity(FLARE_KIND.lamp, base);
+    if (lk > 0.002) {
+      flarePick.length = 0;
+      for (let i = 0; i < lamps.length; i++) { const l = lamps[i], d = (l.x - c.x) ** 2 + (l.z - c.z) ** 2; if (d < 45 * 45) { l._d = d; flarePick.push(l); } }
+      flarePick.sort((a, b) => a._d - b._d);
+      for (let i = 0; i < flarePick.length && i < 10; i++) { const l = flarePick[i]; flares.add({ key: 'l' + l.x.toFixed(1) + ',' + l.z.toFixed(1), x: l.x, y: l.y, z: l.z, r: 1.0, g: 0.74, b: 0.40, intensity: lk * 1.5, kind: FLARE_KIND.lamp, radius: 1.2, minPx: 9, maxPx: 80, tol: 1.0 }); }
+    }
+    const sk = flareIntensity(FLARE_KIND.sun, base), sd = st.sunDir, far = cam.far * 0.8;
+    if (sk > 0.002) flares.add({ key: 'sun', x: cam.pos[0] + sd[0] * far, y: cam.pos[1] + sd[1] * far, z: cam.pos[2] + sd[2] * far, r: 1.0, g: 0.86, b: 0.62, intensity: sk, kind: FLARE_KIND.sun, radius: 0, minPx: 240, maxPx: 240, tol: cam.far * 0.08 });
+    return flares.draw({ P, fbo: hdr.fbo, w: iw, h: ih, depth: T.G.depth, dt, strength: 1, time: elapsed, depthW: iw, depthH: ih, cssH: cam.cssH });
+  }
   function lightPass(mode, target) {
     const p = P.lighting, G = T.G, u = pass(p, target, iw, ih);
     bindTex(gl, p, 'uG0', G.g0); bindTex(gl, p, 'uG1', G.g1); bindTex(gl, p, 'uG2', G.g2); bindTex(gl, p, 'uDepth', G.depth);
@@ -559,7 +588,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
 
   canvas.addEventListener('webglcontextlost', e => {
     if (dead) return;
-    e.preventDefault(); lost = true; hasGround = hasVillage = false; sprites.lose(); meshes.lose();
+    e.preventDefault(); lost = true; hasGround = hasVillage = false; sprites.lose(); meshes.lose(); flares.lose();
     try { onLost(); } catch (err) { console.error(err); }
   });
   canvas.addEventListener('webglcontextrestored', () => {
@@ -632,7 +661,8 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     // 每幀在 updateCameraBasis 之前呼叫:snap = {selected, hunters, enemies, effects, buildingPos(id), terrainHeight}。只讀遊戲狀態
     observeScene: snap => { director.observe({ terrainHeight, ...snap }, performance.now() / 1000); cam.setFovMul(director.fovMul()); },
     setFocusDirector: on => { director.setEnabled(on !== false); if (!director.isEnabled()) cam.setFovMul(1); return director.isEnabled(); },
-    directorState: () => director.state(),
+    paintIndoorTone: (ctx, w, h) => paintIndoorTone(ctx, w, h, strength),   // T23:地下城條(另一張 2D canvas)的室內色調
+    directorState: () => director.state(), flareStats: () => flares.stats(),
     setFrameTarget: ms => { if (ms > 4) frameTarget = ms; }, governor: () => ({ tier: gov.tier(), scale: gov.scale(), avg: +gov.avgMs().toFixed(2) }),   // T40
     setTier: name => { wantTier = TIERS[name] ? name : 'auto'; return pickTier(); },   // T40:governor.js(begin() 會重配目標)
     getTier: () => tier.name,

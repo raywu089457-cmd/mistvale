@@ -2459,6 +2459,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
       for(const h of party){const p=pos.get(h.id);if(p)units.push({y:p.y,draw:()=>dgHero(h,p)});}
       for(const f of foes){const p=pos.get(f.id);if(p)units.push({y:p.y,draw:()=>dgFoe(f,p)});}
       units.sort((a,b)=>a.y-b.y).forEach(u=>u.draw());
+      hd2d?.paintIndoorTone?.(ctx,W,H);   // T23:地下城條走室內色調(同一組 LUT 擬合;文字之前,所以名字與傷害數字不吃色調)
       // 2026-11-18 名字最後畫:原本跟著各自的圖畫,後排兩人疊在一起時下面那位會蓋掉上面那位的名字(弓手名字整個不見)
       for(const h of party){const p=pos.get(h.id);if(p&&heroSheets[h.classId]?.meta?.actions)dgText(h.name,p.x,p.y+5*scale,{size:Math.round(10*dpr),color:'#f6e3b0'});}
       // 傷害與治療數字(不畫舊版飛行物／粒子特效)

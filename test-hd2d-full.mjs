@@ -23,6 +23,8 @@ import { skirtDepth } from './src/hd2d-full/terrain-mesh.js';
 import { interleaveMesh, MESH_STRIDE } from './src/hd2d-webgl2.js';
 import { createSceneDirector } from './src/hd2d-full/scene-director.js';
 import { createCamera } from './src/hd2d-full/camera.js';
+import * as FL from './src/hd2d-full/flares.js';
+import * as IT from './src/hd2d-full/indoor-tone.js';
 import { buildModel, BUILDING_KINDS, MESH_DECOR, MeshBuilder } from './src/hd2d-meshes.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -697,6 +699,60 @@ const stats = {};
   assert.ok(a1.focal > a0.focal && a2.focal < a0.focal && a1.yaw === a0.yaw);
   cam.setFovMul(5); assert.equal(cam.getFovMul(), 1.15); cam.setFovMul(0.1); assert.equal(cam.getFovMul(), 0.85);
   stats.sceneDirector = 'ok';
+}
+
+// ───────────────────────── flares（T15）─────────────────────────
+{
+  const day = { night: 0, wet: 0, sunY: 0.8 }, nite = { night: 1, wet: 0, sunY: -0.5 };
+  for (const k of [FL.KIND.lantern, FL.KIND.fire, FL.KIND.crystal]) {
+    assert.ok(FL.flareIntensity(k, day) <= 0.11 && FL.flareIntensity(k, nite) >= 0.99, 'day restrained, night strong');
+  }
+  assert.equal(FL.flareIntensity(FL.KIND.lamp, day), 0); assert.ok(FL.flareIntensity(FL.KIND.lamp, nite) > 0.99);
+  assert.equal(FL.flareIntensity(FL.KIND.sun, nite), 0); assert.ok(FL.flareIntensity(FL.KIND.sun, day) > 0.4);
+  assert.ok(FL.flareIntensity(FL.KIND.sun, { ...day, wet: 1 }) < 0.1, 'rain hides the sun');
+  assert.equal(FL.flareIntensity(FL.KIND.fire, { ...nite, strength: 0 }), 0, 'strength 0 = off');
+  // 強度對夜色連續（沒有跳段）
+  let prev = FL.flareIntensity(FL.KIND.fire, { night: 0 }), jump = 0;
+  for (let i = 1; i <= 200; i++) { const v = FL.flareIntensity(FL.KIND.fire, { night: i / 200 }); jump = Math.max(jump, Math.abs(v - prev)); prev = v; }
+  assert.ok(jump < 0.03, 'intensity continuous ' + jump);
+  // slot 穩定：同一個 key 永遠同一格；新 key 才標 fresh；超過上限丟掉多的
+  let a = FL.assignSlots(new Map(), ['a', 'b', 'c']); assert.equal(a.fresh.size, 3);
+  const b2 = FL.assignSlots(a.map, ['c', 'a', 'd', 'b']);
+  for (const k of ['a', 'b', 'c']) assert.equal(b2.map.get(k), a.map.get(k), 'stable slot ' + k);
+  assert.deepEqual([...b2.fresh], ['d']);
+  const many = FL.assignSlots(new Map(), Array.from({ length: 40 }, (_, i) => 'k' + i)); assert.equal(many.map.size, FL.MAX_FLARES);
+  assert.equal(new Set(many.map.values()).size, FL.MAX_FLARES);
+  // 可見度緩動：單調、逐步（沒有一幀跳到底），淡入比淡出慢
+  let v = 0, steps = 0; while (v < 0.9 && steps < 600) { v = FL.stepVis(v, 1, 1 / 60); steps++; }
+  let w = 1, st2 = 0; while (w > 0.1 && st2 < 600) { w = FL.stepVis(w, 0, 1 / 60); st2++; }
+  assert.ok(steps > 10 && steps < 40 && st2 > 5 && st2 < steps, `fade in ${steps} frames, out ${st2} frames`);
+  assert.ok(FL.FLARE_PROGRAMS.length === 2 && FL.FLARE_PROGRAMS.every(p => p[1].includes('#version 300 es') && p[2].includes('#version 300 es')));
+  stats.flares = 'ok';
+}
+
+// ───────────────────────── indoor-tone（T23）─────────────────────────
+{
+  const t = IT.fitIndoorTone();
+  assert.ok(t.mul.every(a => a > 0.5 && a <= 1) && t.add.every(b => b >= 0 && b < 0.2), 'fit in range ' + JSON.stringify(t));
+  assert.ok(t.mul[2] < t.mul[0], 'warm torch tone: blue gain below red');
+  // 擬合誤差：跟真的 LUT×dim 比（灰階與膚色附近）
+  const lut = LUT.lutFor('mountain', 'dusk', 17), o = [0, 0, 0]; let maxErr = 0;
+  for (const c of [[0.2, 0.2, 0.2], [0.5, 0.5, 0.5], [0.8, 0.8, 0.8], [0.8, 0.6, 0.5], [0.3, 0.5, 0.3], [0.9, 0.2, 0.2]]) {
+    LUT.sampleLUT(lut, 17, c[0], c[1], c[2], o);
+    for (let k = 0; k < 3; k++) maxErr = Math.max(maxErr, Math.abs(o[k] * IT.INDOOR_DIM[k] - (t.mul[k] * c[k] + t.add[k])));
+  }
+  assert.ok(maxErr < 0.09, 'fit error ' + maxErr);
+  // 強度 0 = 單位；連續
+  const z = IT.indoorToneAt(0); assert.deepEqual(z.mul, [1, 1, 1]); assert.deepEqual(z.add, [0, 0, 0]); assert.equal(z.vignette, 0);
+  let prevM = 1, jump = 0; for (let i = 1; i <= 100; i++) { const m = IT.indoorToneAt(i / 100).mul[2]; jump = Math.max(jump, Math.abs(m - prevM)); prevM = m; }
+  assert.ok(jump < 0.01, 'continuous in strength');
+  // paint：strength 0 不畫；否則 multiply → lighter → 暗角，且 save/restore 成對
+  const ops = []; const fake = new Proxy({}, { get: (_, k) => (k === 'createRadialGradient' ? () => ({ addColorStop() {} }) : (...a) => ops.push(k + (a.length ? '' : ''))), set: (_, k, v) => { ops.push(k + '=' + (typeof v === 'string' ? v : 'g')); return true; } });
+  assert.equal(IT.paintIndoorTone(fake, 300, 120, 0), false); assert.equal(ops.length, 0);
+  assert.equal(IT.paintIndoorTone(fake, 300, 120, 1), true);
+  assert.ok(ops.includes('globalCompositeOperation=multiply') && ops.includes('globalCompositeOperation=lighter'));
+  assert.equal(ops.filter(x => x === 'save').length, ops.filter(x => x === 'restore').length);
+  stats.indoorFitErr = +maxErr.toFixed(3);
 }
 
 console.log(`PASS: hd2d-full modules — params(PG ${PARAMS.PG_FLOATS} floats, time sweep step ${stats.timeStep.toFixed(3)}), LUT ×40 (${stats.lutBuildMs.toFixed(1)} ms each, skin hue ${stats.skinHue.map(v => v.toFixed(1)).join('..')}°), `
