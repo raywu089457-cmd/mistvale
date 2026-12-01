@@ -62,30 +62,9 @@ const AUDIT = async ({ cfg, withProbe }) => {
   const unitById = id => id.startsWith('hunter:') ? st.hunters.find(h => 'hunter:' + h.id === id) : id.startsWith('foe:') ? st.enemies.find(e => 'foe:' + e.id === id) : null;
   const vzOf = (x, z) => hd?.screenPoint ? hd.screenPoint(x, z, 0).vz : 0;
   const bigRect = (hits, id) => hits.filter(h => h.id === id).sort((a, b) => b.w * b.h - a.w * a.h)[0] || null;
-  for (const id of ids) {
-    const Lp = st.layout[id], B = __mistvaleBuildingSize(id);
-    V.lookAt(Lp.x, Lp.z, base0 * cfg.zoom); await settle();
-    rtCheck(Lp.x, Lp.z, id);
-    for (const scen of ['front', 'behind']) {
-      // 前=朝鏡頭、後=遠離鏡頭(沿鏡頭水平方向,不是格子對角線——任意 360° 鏡頭都對);各離建築佔地外緣 0.7 單位
-      const cf = hd.camForwardXZ(), n = Math.hypot(cf.toCamX, cf.toCamZ) || 1, tx = cf.toCamX / n, tz = cf.toCamZ / n;
-      const r = Math.abs(tx) * B.w / 2 + Math.abs(tz) * B.d / 2 + 0.7, o = scen === 'front' ? 1 : -1;
-      ha.x = Lp.x + o * tx * r; ha.z = Lp.z + o * tz * r;
-      hb.x = Lp.x - o * tx * r; hb.z = Lp.z - o * tz * r;
-      for (const h of [ha, hb]) { h.tx = h.x; h.tz = h.z; h.path = null; h.target = null; }
-      await settle();
-      rtCheck(ha.x, ha.z, 'ha'); rtCheck(hb.x, hb.z, 'hb');
-      const hits = __mistvaleHits(), order = __mistvaleOrder();
-      const pts = [];
-      for (const [tag, h] of [['a', ha], ['b', hb]]) {
-        const hit = hits.find(q => q.id === 'hunter:' + h.id), f = V.project(h.x, 0, h.z);
-        const hh = hit ? hit.h : 40 * (V.getScale() || 1);
-        pts.push({ tag: 'unit-' + tag + '-' + scen, owner: 'hunter:' + h.id, x: f.x, y: f.y - 0.3 * hh, hasRect: !!hit });
-      }
-      const br = bigRect(hits, id);
-      if (br) pts.push({ tag: 'center-' + scen, owner: id, x: br.x + br.w / 2, y: br.y + br.h / 2, hasRect: true });
-      for (const p of pts) {
-        if (p.x < 2 || p.y < 2 || p.x > innerWidth - 2 || p.y > innerHeight - 2) { out.skipped.push(`${id}/${p.tag}: 點在畫面外`); continue; }
+  // 對一個點擊點:模擬 up() 的選取、取探針判定的真實前景、分類不符
+  const evalPoint = (p, id, hits, order) => {
+        if (p.x < 2 || p.y < 2 || p.x > innerWidth - 2 || p.y > innerHeight - 2) { out.skipped.push(`${id}/${p.tag}: 點在畫面外`); return; }
         const picked = pick(hits, p.x, p.y);
         const cands = hits.filter(q => p.x >= q.x && p.x <= q.x + q.w && p.y >= q.y && p.y <= q.y + q.h).map(q => q.id);
         const rec = { building: id, tag: p.tag, x: +p.x.toFixed(1), y: +p.y.toFixed(1), picked, cands: [...new Set(cands)], hasRect: p.hasRect };
@@ -127,7 +106,38 @@ const AUDIT = async ({ cfg, withProbe }) => {
           }
         }
         out.points.push(rec);
+  };
+  // 原生狀態(沒擺位:剛開局的獵人與魔物原地):每棟建築中心點、以及畫面上每個單位身體的點。新舊管線用同一組鍵逐點比對
+  for (const id of ids) {
+    const Lp = st.layout[id];
+    V.lookAt(Lp.x, Lp.z, base0 * cfg.zoom); await settle();
+    const hits = __mistvaleHits(), order = __mistvaleOrder(), br = bigRect(hits, id);
+    if (br) evalPoint({ tag: 'nat-center', x: br.x + br.w / 2, y: br.y + br.h / 2, hasRect: true }, id, hits, order);
+    for (const q of hits.filter(h => h.id.startsWith('hunter:') || h.id.startsWith('foe:'))) evalPoint({ tag: 'nat-' + q.id, x: q.x + q.w / 2, y: q.y + q.h * 0.6, hasRect: true }, id, hits, order);
+  }
+  for (const id of ids) {
+    const Lp = st.layout[id], B = __mistvaleBuildingSize(id);
+    V.lookAt(Lp.x, Lp.z, base0 * cfg.zoom); await settle();
+    rtCheck(Lp.x, Lp.z, id);
+    for (const scen of ['front', 'behind']) {
+      // 前=朝鏡頭、後=遠離鏡頭(沿鏡頭水平方向,不是格子對角線——任意 360° 鏡頭都對);各離建築佔地外緣 0.7 單位
+      const cf = hd.camForwardXZ(), n = Math.hypot(cf.toCamX, cf.toCamZ) || 1, tx = cf.toCamX / n, tz = cf.toCamZ / n;
+      const r = Math.abs(tx) * B.w / 2 + Math.abs(tz) * B.d / 2 + 0.7, o = scen === 'front' ? 1 : -1;
+      ha.x = Lp.x + o * tx * r; ha.z = Lp.z + o * tz * r;
+      hb.x = Lp.x - o * tx * r; hb.z = Lp.z - o * tz * r;
+      for (const h of [ha, hb]) { h.tx = h.x; h.tz = h.z; h.path = null; h.target = null; }
+      await settle();
+      rtCheck(ha.x, ha.z, 'ha'); rtCheck(hb.x, hb.z, 'hb');
+      const hits = __mistvaleHits(), order = __mistvaleOrder();
+      const pts = [];
+      for (const [tag, h] of [['a', ha], ['b', hb]]) {
+        const hit = hits.find(q => q.id === 'hunter:' + h.id), f = V.project(h.x, 0, h.z);
+        const hh = hit ? hit.h : 40 * (V.getScale() || 1);
+        pts.push({ tag: 'unit-' + tag + '-' + scen, owner: 'hunter:' + h.id, x: f.x, y: f.y - 0.3 * hh, hasRect: !!hit });
       }
+      const br = bigRect(hits, id);
+      if (br) pts.push({ tag: 'center-' + scen, owner: id, x: br.x + br.w / 2, y: br.y + br.h / 2, hasRect: true });
+      for (const p of pts) evalPoint(p, id, hits, order);
     }
   }
   // 沒有擺位的原生狀態:所有單位/魔物的腳底往上 0.3 個框高
