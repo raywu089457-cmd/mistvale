@@ -52,6 +52,7 @@ export function weatherUniforms(kind, ctx) {
     uCenter: [snap(ctx.center[0]), p.yRange[0] + span / 2 + (ctx.center[1] || 0), snap(ctx.center[2])],
     uBox: ctx.box || [44, span, 44], uVel: p.vel, uSize: p.size, uSway: p.sway, uColor: p.color, uAlpha: p.alpha,
     uDensity: ctx.density ?? 1, uFade: ctx.fade ?? 1, uAmbient: ctx.ambient || [0.5, 0.5, 0.55], uWind: ctx.wind || [0, 0],
+    uNoSea: ctx.noSea ? 1 : 0, uSeaMap: ctx.seaMap || [0, 0, 1], uInvVP: ctx.invViewProj || [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
     uSoft: kind === 'rain' ? 0.25 : 0.6, uNearFar: ctx.nearFar || [0.1, 400], uInvSize: ctx.invSize || [1 / 1280, 1 / 720], uHasDepth: ctx.depthTex ? 1 : 0,
   };
 }
@@ -127,6 +128,11 @@ uniform sampler2D uDepth;       // 場景硬體深度（0..1，非線性）；uH
 uniform int uHasDepth;
 uniform vec2 uNearFar, uInvSize;
 uniform float uSoft;
+uniform sampler2D uFlow;        // flow-map 貼圖:B = 水面到岸的距離(0 = 陸地)
+uniform vec3 uSeaMap;           // (地圖最小 x, 最小 z, 1/地圖邊長)
+uniform mat4 uInvVP;            // viewProj 的反矩陣:由場景深度還原「這個像素背後的地面」在世界的位置
+uniform vec3 uCamPos;
+uniform float uNoSea;           // 1 = 這一層(晴天灰塵/落葉)背後是水面的像素不畫:靜止畫面的海上不會有一點一點的顆粒
 out vec4 o;
 float linearDepth(float d) { float n = uNearFar.x, f = uNearFar.y; return 2.0 * n * f / (f + n - (2.0 * d - 1.0) * (f - n)); }
 void main() {
@@ -141,6 +147,12 @@ void main() {
     vec2 suv = gl_FragCoord.xy * uInvSize;
     float scene = linearDepth(texture(uDepth, suv).r);
     a *= clamp((scene - vViewZ) / uSoft, 0.0, 1.0);   // 與地形/建築相交處淡出
+    if (uNoSea > 0.5) {
+      vec4 w = uInvVP * vec4(suv * 2.0 - 1.0, texture(uDepth, suv).r * 2.0 - 1.0, 1.0);
+      vec3 gp = w.xyz / w.w, rd = normalize(gp - uCamPos);
+      if (gp.y < 0.0 && rd.y < -1e-4) gp = uCamPos + rd * (-uCamPos.y / rd.y);   // 看到的是水下的地形:改取視線穿過水面(y=0)的那一點,岸邊的陡坡才不會把點帶到陸地底下
+      a *= 1.0 - smoothstep(0.0, 0.08, texture(uFlow, (gp.xz - uSeaMap.xy) * uSeaMap.z).b);   // 背後在水面上(B>0)就淡掉;天空(深度 1)在地圖外,夾邊後也是海
+    }
   }
   o = vec4(vCol.rgb * a, a * (1.0 - vAdd));   // 預乘；加色粒子 alpha = 0
 }`;

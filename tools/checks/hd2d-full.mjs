@@ -364,6 +364,37 @@ try {
     rep(ft.p95 < 400, `幀間隔 p50 ${num(ft.p50)} ms / p95 ${num(ft.p95)} ms (${ft.n} 幀); CPU ${st.cpuMs} ms; GPU ${st.gpu ? st.gpu.total : 'n/a'}; 內部解析度 ${st.sceneRes}; renderer ${String(st.renderer).slice(0, 40)}`);
     await ctx.close();
   }
+
+  // ═════ 11. 晴天粒子不上海面:沙漠海岸暫停(時鐘不動,畫面完全靜止),開/關天氣各拍一張,海面矩形的差 = 0,沙地矩形的差 > 0 ═════
+  if (sec(11)) {
+    const ctx = await L.newCtx(b, L.VIEWS.desktop), page = await ctx.newPage(), errs = []; watch(page, errs);
+    await L.boot(page, base); await page.waitForTimeout(1500);
+    const biome = await page.evaluate(async () => {
+      const V = __mistvaleView; __mistvaleGame.state.paused = true;
+      V.lookAt(-20, 40, V.getScale());   // 沙漠區南岸:右邊是沙地,左邊是一大片海
+      await new Promise(r => setTimeout(r, 1500));
+      V.hd2dRenderer().setFocusDirector(false);                // 鏡頭微調/對焦演出走真實時間,關掉
+      const t = performance.now(); performance.now = () => t;  // 其餘用 performance.now 的計時也凍住:畫面完全靜止才比得出粒子
+      await new Promise(r => setTimeout(r, 600));
+      return V.hd2dRenderer().cwStats().biome;
+    });
+    // A = 預設(粒子開、水面遮罩開);B = 新管線粒子全不畫;C = 粒子開、遮罩關。pixel-world 的 2D 後備天氣不受這三個開關影響,所以 A/B 的差只剩新管線粒子
+    const snap = async (name, o) => { await hd(page, 'setCwOptions', o); await page.waitForTimeout(700); return shot(page, `weather-sea-${name}`); };
+    const A = await snap('A-mask', { particles: true, seaMask: true }), B = await snap('B-none', { particles: false }), C = await snap('C-nomask', { particles: true, seaMask: false }), A2 = await snap('A2-mask', { particles: true, seaMask: true });
+    const diffIn = (X, Y, rects) => page.evaluate(async ([a, b, rects]) => {
+      const ld = async u => { const im = new Image(); im.src = 'data:image/png;base64,' + u; await im.decode(); const c = new OffscreenCanvas(im.naturalWidth, im.naturalHeight), x = c.getContext('2d'); x.drawImage(im, 0, 0); return { d: x.getImageData(0, 0, c.width, c.height).data, w: c.width }; };
+      const P = await ld(a), Q = await ld(b); return rects.map(r => { let n = 0; for (let y = r[1]; y < r[3]; y++) for (let x = r[0]; x < r[2]; x++) { const i = (y * P.w + x) * 4; if (Math.abs(P.d[i] - Q.d[i]) + Math.abs(P.d[i + 1] - Q.d[i + 1]) + Math.abs(P.d[i + 2] - Q.d[i + 2]) > 9) n++; } return n; });
+    }, [X.toString('base64'), Y.toString('base64'), rects]);
+    const SEA = [0, 170, 240, 560], LAND = [560, 330, 1000, 560];
+    const [seaA, landA] = await diffIn(A, B, [SEA, LAND]), [seaC] = await diffIn(C, B, [SEA, LAND]), [seaS, landS] = await diffIn(A, A2, [SEA, LAND]);
+    rep(biome === 'desert', `晴天海面粒子: 視角在沙漠區 (${biome})`);
+    rep(seaS <= 60 && landS <= 60, `晴天海面粒子: 計時凍住後畫面靜止(同設定兩張的差 海 ${seaS} / 沙 ${landS} 像素,底噪 <= 60)`);
+    rep(landA > 30, `晴天海面粒子: 沙地矩形有灰塵(粒子開/關差 ${landA} 像素,量測有效)`);
+    rep(seaC > 20, `晴天海面粒子: 關掉遮罩時海面矩形看得到灰塵(差 ${seaC} 像素,量測有效)`);
+    rep(seaA <= Math.max(8, seaS), `晴天海面粒子: 預設海面矩形粒子開/關差 ${seaA} 像素(底噪 ${seaS};灰塵不上海面)`);
+    rep(errs.length === 0, `晴天海面粒子: 主控台零錯誤${errs.length ? ' — ' + errs[0] : ''}`);
+    await ctx.close();
+  }
 } finally {
   await b.close(); srv.stop();
 }

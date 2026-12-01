@@ -473,8 +473,8 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     if (highQ && !(offBits & FEATURE_BITS.weather)) {
       const a = st.skyUp, kc = st.keyColor, ki = st.keyIntensity;
       passDraws.fx += weather.draw(P.weather, { dt, night, time: elapsed % 3600, center: [tgt.x, terrainHeight(tgt.x, tgt.z), tgt.z], camPos: cam.pos, camRight: cam.right, camUp: cam.up, viewProj: viewProj(),
-        ambient: [0, 1, 2].map(i => a[i] * 0.42 + kc[i] * ki * 0.10), wind: [st.windDir[0] * st.wind * 1.2, st.windDir[1] * st.wind * 1.2], nearFar: [cam.near, cam.far], invSize: [1 / iw, 1 / ih],
-        foot: cam.dist / cam.focalPx * (cam.cssH / ih), radius: Math.min(60, Math.hypot(halfW, halfH)), quality: tier === TIERS.high ? 2 : tier === TIERS.mid ? 1 : 0 }, () => bindTex(gl, P.weather, 'uDepth', G.depth));
+        ambient: [0, 1, 2].map(i => a[i] * 0.42 + kc[i] * ki * 0.10), wind: [st.windDir[0] * st.wind * 1.2, st.windDir[1] * st.wind * 1.2], nearFar: [cam.near, cam.far], invSize: [1 / iw, 1 / ih], seaMap: [MAP_MIN_X, MAP_MIN_Z, 1 / (MAP_RES * TEXEL_WORLD)],
+        foot: cam.dist / cam.focalPx * (cam.cssH / ih), radius: Math.min(60, Math.hypot(halfW, halfH)), quality: tier === TIERS.high ? 2 : tier === TIERS.mid ? 1 : 0 }, () => { bindTex(gl, P.weather, 'uDepth', G.depth); bindTex(gl, P.weather, 'uFlow', flowTex); });
     }
     gl.disable(gl.BLEND);
 
@@ -612,6 +612,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     if (!o || typeof o !== 'object') return cwStats();
     if (typeof o.quant === 'boolean') ditherOn = o.quant;
     if (typeof o.weather === 'boolean') weather.setOn(o.weather);
+    if (typeof o.particles === 'boolean' || typeof o.seaMask === 'boolean') weather.setDebug(o);   // 驗收用:只關新管線粒子 / 關水面遮罩
     const R = { exposure: [0.2, 2.5], sat: [0.4, 1.8], vignette: [0, 2.5], ao: [0, 2.5], mist: [0, 2.5], bloom: [0, 2.5], bump: [0, 2.5] };
     for (const key in R) if (Number.isFinite(o[key])) opt[key] = Math.max(R[key][0], Math.min(R[key][1], o[key]));
     return cwStats();

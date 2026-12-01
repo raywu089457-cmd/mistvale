@@ -18,7 +18,7 @@ import * as WX from './src/hd2d-full/weather-particles.js';
 import * as FX from './src/hd2d-full/fx-table.js';
 import * as PIX from './src/hd2d-full/pixel-tex.js';
 import { packMesh, pxLayer } from './src/hd2d-full/meshes3d.js';
-import { weatherLayers } from './src/hd2d-full/weather.js';
+import { weatherLayers, invert4 } from './src/hd2d-full/weather.js';
 import { skirtDepth } from './src/hd2d-full/terrain-mesh.js';
 import { interleaveMesh, MESH_STRIDE } from './src/hd2d-webgl2.js';
 import { createSceneDirector } from './src/hd2d-full/scene-director.js';
@@ -631,6 +631,23 @@ const stats = {};
   assert.deepEqual(kinds('snow', true), ['snow']); assert.ok(!kinds('desert', true).includes('rain')); assert.ok(kinds('village', true).includes('rain')); assert.ok(!kinds('village', false).includes('rain'));
   for (const b of ['village', 'forest', 'birch', 'taiga', 'meadow']) for (const l of weatherLayers(b, false)) if (l[0] === 'firefly') assert.equal(l[3].night, true);
   for (const b of ['snow', 'peak', 'hell', 'desert', 'heaven', 'forest', 'sea', 'village']) for (const r of [true, false]) for (const l of weatherLayers(b, r)) assert.ok(WX.WEATHER_PARAMS[l[1]], l[1]);
+  // 晴天粒子(灰塵、落葉)背後是水面就不畫:這兩種標 noSea;雨/雪/灰燼/螢火蟲不標(下雨下雪本來就會落在海上)
+  for (const b of ['village', 'meadow', 'forest', 'birch', 'taiga', 'desert']) for (const l of weatherLayers(b, false)) assert.equal(!!l[3].noSea, l[1] === 'leaf' || l[0] === 'dust', `${b}/${l[0]} noSea`);
+  for (const b of ['village', 'forest', 'snow']) for (const l of weatherLayers(b, true)) assert.ok(!l[3].noSea || l[1] === 'leaf', `${b}/rain/${l[0]}`);
+  assert.ok(weatherLayers('desert', false).some(l => l[0] === 'dust' && l[3].noSea));
+  // 反矩陣:跟 index.js 的 viewProj 同型態的矩陣乘回去是單位矩陣;奇異矩陣回 null
+  {
+    const cam = createCamera(() => 0); cam.update(1.2, 1280, 800, 1, 1);
+    const f = cam.focalPx, sx = 2 * f / cam.cssW, sy = 2 * f / cam.cssH, ox = 2 * cam.prinX / cam.cssW - 1, oy = 1 - 2 * cam.prinY / cam.cssH, n = cam.near, F = cam.far, zz = (F + n) / (F - n), zw = -2 * F * n / (F - n);
+    const m = new Float32Array(16), R = cam.right, U = cam.up, B = cam.back, p = cam.pos;
+    for (let i = 0; i < 4; i++) { const d = (a, s = 1) => s * (i < 3 ? a[i] : -(a[0] * p[0] + a[1] * p[1] + a[2] * p[2])), vz = d(B, -1); m[i * 4] = d(R) * sx + vz * ox; m[i * 4 + 1] = d(U) * sy + vz * oy; m[i * 4 + 2] = vz * zz + (i === 3 ? zw : 0); m[i * 4 + 3] = vz; }
+    const inv = invert4(m); assert.ok(inv, 'viewProj 可逆');
+    // 螢幕中心、深度 0.5 的點 → 世界 → 再投影回來,要回到同一個螢幕點
+    const ndc = [0.2, -0.3, 0.5 * 2 - 1, 1], W = [0, 1, 2, 3].map(r => inv[r] * ndc[0] + inv[4 + r] * ndc[1] + inv[8 + r] * ndc[2] + inv[12 + r] * ndc[3]).map((v, _, a) => v / a[3]);
+    const c = [0, 1, 2, 3].map(r => m[r] * W[0] + m[4 + r] * W[1] + m[8 + r] * W[2] + m[12 + r] * 1), back = [c[0] / c[3], c[1] / c[3], c[2] / c[3]];
+    near(back[0], 0.2, 1e-3, 'ndc x'); near(back[1], -0.3, 1e-3, 'ndc y'); near(back[2], 0, 2e-3, 'ndc z');
+    assert.equal(invert4(new Float32Array(16)), null);
+  }
   // 裙邊至少蓋得住一格落差
   assert.ok(skirtDepth(4, 25) > 25); assert.ok(skirtDepth(0.5, 0) >= 1);
 }

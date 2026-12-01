@@ -163,10 +163,11 @@ const AUDIT = async ({ cfg, withProbe }) => {
 
 const b = await L.launch();
 const results = {}; const errs = [];
-const runMode = async (mode) => {
+const runMode = async (mode, only = null) => {
   const url = mode === 'old' ? base + (base.includes('?') ? '&' : '?') + 'renderer=hd2d1' : base;
   results[mode] = {};
   for (const cfg of CONFIGS) {
+    if (only && !only.has(cfg.name)) continue;
     const ctx = await L.newCtx(b, cfg.view), page = await ctx.newPage();
     page.on('console', m => { if (m.type() === 'error' && !/AudioContext|favicon|ResizeObserver/i.test(m.text())) errs.push(`${mode}/${cfg.name}: ` + m.text().slice(0, 160)); });
     page.on('pageerror', e => errs.push(`${mode}/${cfg.name}: pageerror ${e.message.slice(0, 160)}`));
@@ -181,6 +182,11 @@ const runMode = async (mode) => {
 try {
   await runMode('new');
   if (OLD) await runMode('old');
+  else {   // 沒要求 --old:只有新管線出現「真的不符」的設定才補跑舊管線,用來分辨是 pixel-world 既有行為(舊的也一樣)還是新渲染端造成
+    const BENIGN = ['pad', 'overlap', 'near-pad', 'sign-rect', 'through-building'];
+    const need = new Set(Object.entries(results.new || {}).filter(([, r]) => r.points.some(p => p.truth && p.mismatch && !BENIGN.includes(p.mismatch.kind))).map(([cn]) => cn));
+    if (need.size) await runMode('old', need);
+  }
 } finally { await b.close(); srv.stop(); }
 
 // ── 判定與報告 ─────────────────────────────────────────────────────────
@@ -190,9 +196,14 @@ for (const [cn, r] of Object.entries(results.new || {})) {
   rep(rt.n > 0 && rt.worst < 0.05 && (rt.grazing || 0) + (rt.occluded || 0) <= 0.25 * (rt.n + (rt.grazing || 0) + (rt.occluded || 0)), `${cn}: 投影往返 ${rt.n} 點最大誤差 ${rt.worst.toFixed(4)} < 0.05(另有被山擋住 ${rt.occluded || 0}、擦邊不可逆 ${rt.grazing || 0} 點略過)${rt.over.length ? ' — ' + JSON.stringify(rt.over[0]) : ''}`);
   rep(judged.length >= 20, `${cn}: 有判定依據的點擊點 ${judged.length}/${pts.length} (被擋/畫面外略過 ${r.skipped.length})`);
   const pad = bad.filter(p => ['pad', 'overlap', 'near-pad', 'sign-rect'].includes(p.mismatch.kind)).length, hidden = bad.filter(p => p.mismatch.kind === 'through-building').length;
-  const real = bad.filter(p => !['pad', 'overlap', 'near-pad', 'sign-rect', 'through-building'].includes(p.mismatch.kind));
+  const realAll = bad.filter(p => !['pad', 'overlap', 'near-pad', 'sign-rect', 'through-building'].includes(p.mismatch.kind));
+  // 舊管線在同一個點(同建築、同鍵)選到同一個 id = pixel-world 點擊框本來就這樣(建築的寬點擊框蓋到旁邊的單位),不是新渲染端造成;只回報、不當失敗(--old 才比得出來)
+  const oldMap = results.old?.[cn] ? new Map(results.old[cn].points.map(q => [q.building + '|' + q.tag, q])) : null;
+  const same = p => oldMap && oldMap.get(p.building + '|' + p.tag)?.picked === p.picked;
+  const real = realAll.filter(p => !same(p)), inherited = realAll.filter(same);
   const byKind = {}; for (const p of real) byKind[p.mismatch.kind] = (byKind[p.mismatch.kind] || 0) + 1;
   rep(real.length === 0, `${cn}: 點到的 = 畫面最前面 (放寬點擊框/同深度重疊/立牌框 ${pad} 個不計;真的不符 ${real.length} ${JSON.stringify(byKind)})`);
+  if (inherited.length) lines.push(`warn ${cn}: ${inherited.length} 個點新舊管線選到同一個 id、且不是畫面最前面(pixel-world 建築點擊框寬於屋身,舊管線一樣): ` + inherited.map(p => `${p.building}/${p.tag} 選 ${p.picked} 實際 ${p.truth} @(${Math.round(p.x)},${Math.round(p.y)})`).join('; '));
   // through-building 不當失敗:單位整個被「別棟建築的屋身」擋住,而 pixel-world 的建築點擊框(3D 建築只有門口一小塊)蓋不到那裡,
   // 於是點屋身會選到看不見的單位。這是 pixel-world 點擊/畫序邏輯(occH 只看地形),舊管線逐點相同(--old 比對),不是渲染端的錯 → 只回報。
   if (hidden) lines.push(`warn ${cn}: 選到被建築擋住、畫面上看不到的單位 ${hidden} 個(pixel-world 既有行為;--old 時與舊管線逐點比對)`);
