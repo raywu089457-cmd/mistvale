@@ -53,6 +53,14 @@ const AUDIT = async ({ cfg, withProbe }) => {
     const q = hd.unproject(p.x, p.y), e = Math.hypot(q.x - x, q.z - z);
     // 射線先碰到比這個點更近的地形(山脊擋在前面):unproject 回那個點是對的,不算往返誤差
     if (e >= 0.05 && hd.screenPoint(q.x, q.z, 0).vz < p.vz - 0.1) { out.roundtrip.occluded = (out.roundtrip.occluded || 0) + 1; return; }
+    // 射線與地面夾角很小(切線):同一條視線上有兩個地表點,畫面上同一個像素、世界上差 0.5 單位以上。q 重投影回同一個像素(< 0.05 px)才算,
+    // 這時 unproject 的結果是對的(視線上的合法交點),只是這個像素本來就不可逆 → 計入 grazing,不計往返誤差。真的算錯的 unproject 重投影不會落回原像素。
+    if (e >= 0.05 && hd.camPos) {
+      const pq = hd.screenPoint(q.x, q.z, 0), cp = hd.camPos(), th = (a, b) => hd.terrainHeight(a, b), ey = 0.25;
+      const w = [x, th(x, z), z], rv = [w[0] - cp[0], w[1] - cp[1], w[2] - cp[2]], rl = Math.hypot(...rv), nv = [-(th(x + ey, z) - th(x - ey, z)) / (2 * ey), 1, -(th(x, z + ey) - th(x, z - ey)) / (2 * ey)], nl = Math.hypot(...nv);
+      const sinT = Math.abs((rv[0] * nv[0] + rv[1] * nv[1] + rv[2] * nv[2]) / (rl * nl));
+      if (Math.hypot(pq.x - p.x, pq.y - p.y) < 0.05 && sinT < 0.4) { out.roundtrip.grazing = (out.roundtrip.grazing || 0) + 1; return; }
+    }
     // 擦邊/稜線上的點:螢幕上差 2 px、落在地面上差超過 1.5 單位,這種點本來就不可逆(射線幾乎平行於地面或剛好擦過稜線),不算往返誤差
     if (e >= 0.05) { const a = hd.unproject(p.x, p.y - 1), c = hd.unproject(p.x, p.y + 1); if (Math.hypot(a.x - c.x, a.z - c.z) > 1.5) { out.roundtrip.grazing = (out.roundtrip.grazing || 0) + 1; return; } }
     out.roundtrip.n++; if (e > out.roundtrip.worst) out.roundtrip.worst = e;

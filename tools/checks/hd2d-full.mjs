@@ -36,8 +36,11 @@ const ANALYZE = async ([b64, ops]) => {
       const e2 = [], e4 = [], c2 = [], c4 = [], B = 16; const gs = new Float64Array(16), gn = new Float64Array(16), hs = new Float64Array(16), hn = new Float64Array(16), G = op.grid;
       for (let by = r.y0; by + B + 2 < r.y1; by += B) for (let bx = r.x0; bx + B + 2 < r.x1; bx += B) {
         let a = 0, b = 0, n = 0, gm = 0, sa = 0, sb = 0; const cs = new Float64Array(16), cn = new Float64Array(16), rs = new Float64Array(16), rn = new Float64Array(16); let tot = 0;
+        // 先擬合整塊的平面(平均 + x/y 斜率)再扣掉:天空/海面的緩慢漸層不是網點,不能算進相位偏差(網點是零均值的週期圖樣,不受扣平面影響)
+        let pm = 0, px = 0, py = 0; for (let y = by; y < by + B; y++) for (let x = bx; x < bx + B; x++) { const v = lum[y * W + x]; pm += v; px += (x - bx - 7.5) * v; py += (y - by - 7.5) * v; }
+        pm /= B * B; px /= B * B * 21.25; py /= B * B * 21.25;   // Σ(x-7.5)² 每格平均 = 21.25
         for (let y = by; y < by + B; y++) for (let x = bx; x < bx + B; x++) {
-          const i = y * W + x; { const k = (y & 3) * 4 + (x & 3); cs[k] += lum[i]; cn[k]++; tot += lum[i]; if (G) { const k2 = (Math.floor((1 - (y + 0.5) / H) * G[1]) & 3) * 4 + (Math.floor((x + 0.5) / W * G[0]) & 3); rs[k2] += lum[i]; rn[k2]++; } }
+          const i = y * W + x, lv = lum[i] - (pm + px * (x - bx - 7.5) + py * (y - by - 7.5)); { const k = (y & 3) * 4 + (x & 3); cs[k] += lv; cn[k]++; tot += lv; if (G) { const k2 = (Math.floor((1 - (y + 0.5) / H) * G[1]) & 3) * 4 + (Math.floor((x + 0.5) / W * G[0]) & 3); rs[k2] += lv; rn[k2]++; } }
           const ca = lum[i] - lum[i + 1] - lum[i + W] + lum[i + W + 1], cb = lum[i] - lum[i + 2] - lum[i + 2 * W] + lum[i + 2 * W + 2];
           a += Math.abs(ca); b += Math.abs(cb);
           sa += ((x + y) & 1) ? -ca : ca;                          // 同相位累加:棋盤網點會同號相加,自然紋理會互相抵消

@@ -648,6 +648,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     // 玩家手動平移/縮放/俯仰 → 鏡頭微調立刻讓位(T41)
     panByScreen: (...a) => { director.manual(); return cam.panByScreen(...a); }, shiftTarget: (...a) => { director.manual(); return cam.shiftTarget(...a); },
     setTarget: cam.setTarget, setPitch: (...a) => { director.manual(); return cam.setPitch(...a); }, tiltBy: (...a) => { director.manual(); return cam.tiltBy(...a); }, resetAngle: () => { director.manual(); cam.resetAngle(); },
+    camPos: () => cam.pos.slice(),   // 驗收用(點擊稽核判斷射線與地面的夾角)
     rotDir: cam.rotDir, dirFromScreen: cam.dirFromScreen, screenVec: cam.screenVec, targetXZ: cam.targetXZ, yaw: cam.yaw, pitch: cam.pitch,
     camForwardXZ: () => ({ x: -cam.toCam[0], z: -cam.toCam[1], toCamX: cam.toCam[0], toCamZ: cam.toCam[1] }),
     angleState: () => ({ yawDeg: ((deg(cam.yaw()) % 360) + 360) % 360, pitchDeg: deg(cam.pitch()), target: [+cam.targetXZ().x.toFixed(2), +cam.targetXZ().z.toFixed(2)], sceneRes: [iw, ih] }),
