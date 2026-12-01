@@ -80,15 +80,15 @@ const SLOTS = {
   dusk: {
     sunEl: 19, sunAz: 122, sunCol: '#ff9a58', sun: 1.45,
     moonEl: 38, moonAz: -50, moonCol: '#9db8ff', moon: 0.06,
-    skyUp: '#9c8cc6', skyUpI: 0.60, skyDown: '#946656', skyDownI: 0.28,
+    skyUp: '#a397cc', skyUpI: 0.66, skyDown: '#a0745c', skyDownI: 0.34,
     fillCol: '#92a8e4', fill: 0.21,
     fogCol: '#b98088', fog: 0.0034, fogH: 3.2,
-    exposure: 1.14, bloomTh: 0.90, cloud: 0.5, night: 0.31,
+    exposure: 1.27, bloomTh: 0.94, cloud: 0.5, night: 0.31,
   },
   night: {
     sunEl: -12, sunAz: 128, sunCol: '#ff8a50', sun: 0.0,
     moonEl: 42, moonAz: -20, moonCol: '#a4b4ea', moon: 0.42,
-    skyUp: '#465585', skyUpI: 0.58, skyDown: '#343a5c', skyDownI: 0.38,
+    skyUp: '#465585', skyUpI: 0.72, skyDown: '#343a5c', skyDownI: 0.38,
     fillCol: '#8c9fd8', fill: 0.22,
     fogCol: '#1f2b5a', fog: 0.0054, fogH: 2.8,
     exposure: 1.28, bloomTh: 0.50, cloud: 0.4, night: 0.84,
@@ -96,7 +96,7 @@ const SLOTS = {
   late: {
     sunEl: -25, sunAz: 128, sunCol: '#ff8a50', sun: 0.0,
     moonEl: 50, moonAz: -26, moonCol: '#a8b6ee', moon: 0.36,
-    skyUp: '#394978', skyUpI: 0.52, skyDown: '#2a3050', skyDownI: 0.34,
+    skyUp: '#394978', skyUpI: 0.68, skyDown: '#2a3050', skyDownI: 0.34,
     fillCol: '#8294cc', fill: 0.24,
     fogCol: '#151f4a', fog: 0.0060, fogH: 2.6,
     exposure: 1.38, bloomTh: 0.46, cloud: 0.3, night: 1.0,

@@ -495,13 +495,13 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     }
     // 9. 輝光
     timed('bloom');
-    const bloomK = 0.052 * (1 + 3.6 * night) * st.bloomStrength * opt.bloom, levels = Math.min(tier.bloom, T.bloom.length);
+    const bloomK = 0.052 * (1 + 4.6 * night) * st.bloomStrength * opt.bloom, levels = Math.min(tier.bloom, T.bloom.length);
     if (bloomK > 0.001) {
       u = pass(P.bloomPre, T.bloom[0].fbo, T.bloom[0].w, T.bloom[0].h);
       bindTex(gl, P.bloomPre, 'uTex', hdr.tex); gl.uniform2f(u.uPx, 1 / iw, 1 / ih); gl.uniform2f(u.uThr, st.bloomThreshold, 0.35); tri();
       for (let i = 1; i < levels; i++) { u = pass(P.bloomDown, T.bloom[i].fbo, T.bloom[i].w, T.bloom[i].h); bindTex(gl, P.bloomDown, 'uTex', T.bloom[i - 1].tex); gl.uniform2f(u.uPx, 1 / T.bloom[i - 1].w, 1 / T.bloom[i - 1].h); tri(); }
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
-      for (let i = levels - 1; i > 0; i--) { u = pass(P.bloomUp, T.bloom[i - 1].fbo, T.bloom[i - 1].w, T.bloom[i - 1].h); bindTex(gl, P.bloomUp, 'uTex', T.bloom[i].tex); gl.uniform2f(u.uPx, 1 / T.bloom[i].w, 1 / T.bloom[i].h); gl.uniform1f(u.uK, 0.85); tri(); }
+      for (let i = levels - 1; i > 0; i--) { u = pass(P.bloomUp, T.bloom[i - 1].fbo, T.bloom[i - 1].w, T.bloom[i - 1].h); bindTex(gl, P.bloomUp, 'uTex', T.bloom[i].tex); gl.uniform2f(u.uPx, 1 / T.bloom[i].w, 1 / T.bloom[i].h); gl.uniform1f(u.uK, 0.85 + 0.95 * night); tri(); }
       gl.disable(gl.BLEND);
       passDraws.post += levels * 2;
     }

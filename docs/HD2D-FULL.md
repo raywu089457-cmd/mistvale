@@ -49,19 +49,19 @@
 | ID | 文件章節 | 技術 | 暮影村做法 | 驗收 |
 |---|---|---|---|---|
 | T01 | §1 §2.2 | 延遲渲染 G-Buffer | 上面第 2、4 步 | `?hd2dview=albedo\|normal\|depth\|rough\|ao\|shadow\|coc\|bloom` 除錯檢視都出圖 |
-| T02 | §4.1 | 全 3D 場景 | 地形由光線步進改成光柵化網格（分塊＋LOD＋裙邊），與建築共用深度 | 地形高度與 `terrainHeight()` 誤差 < 0.05；無裂縫 |
+| T02 | 完成 | terrain-mesh.js:createTerrain（chunk.need、skirtDepth）；index.js:lodCam；glsl-lighting.js:ATMO_FS | 陡坡塊加密到 .25／.125 格；tools/checks/hd2d-full-cracks.mjs：島面最大高度誤差 .0408、LOD 接縫最多佔裙邊 90%、54 個角度 0 個穿透像素（變異測試：塊位移 .12 ＋拿掉裙邊 → 抓到 40,781 px）。低級（手機）最細 .25 格 |
 | T03 | §4.1 §6.2 | 受光 sprite＋法線貼圖＋TBN | 角色、魔物、道具立牌從 alpha＋明度即時產生法線圖（快取，跟貼圖同生命週期），進 G-Buffer 受光 | 同一張圖，左右兩邊各放一盞燈，亮面換邊 |
 | T04 | §6.1 | Y 軸 billboard | 直立平面，只繞 Y 朝鏡頭；像素深度用直立平面算 | 俯仰 13°→68° 掃描，sprite 不切進地面、不穿牆 |
 | T05 | §4.1 | 部位拆分角色 | HeroLoom 既有分層；法線在合成後的整張圖上產生，換裝自動更新 | 換裝後法線跟著變 |
 | T06 | §4.2 | 陰影代理幾何 | 角色／魔物膠囊＋頭部塊、道具低模代理，只進陰影圖不進畫面 | 腳下影子有體積輪廓；角色本身畫面上看不到代理 |
-| T07 | §4.2 | 影子跟風擺動 | 樹／布幔的陰影頂點跑同一個風函式 | 兩幀相差，影子位移與樹冠同相 |
+| T07 | 完成 | meshes3d.js:packMesh、draw(part)；shadows.js 動態層 | 會擺的三角形排後段、每幀只進動態層，靜態級不重畫；w2a/onoff-sway.png；單元測試 packMesh |
 | T08 | §2.2 | CSM | 2–3 級串接，texel snap，PCF 5×5／旋轉 Poisson | 平移鏡頭影子不閃、級間無接縫 |
 | T09 | §6.3 | 接觸陰影 SSCS | 深度緩衝短射線 8–12 步，只管腳下／牆角 | 開關差異圖只在接觸處 |
 | T10 | §4.1 | 角色接收場景陰影 | sprite 在光照 pass 取 CSM，取樣點用腳底錨點＋高度 | 站進建築陰影會變暗 |
 | T11 | §6.5 | 冷色前景補光 | 半球環境光＋鏡頭方向補光，時段驅動 | 背光時角色不死黑 |
 | T12 | §4.3 | DOF／NotDOF 分流 | 半透明分兩個 pass，資料表指定特效屬於哪邊 | 遠景煙被模糊、選取光暈銳利 |
 | T13 | §4.3 | 特效景深演出 | DOF director：選取單位／首領登場／大招時對焦拉近，結束收回（緩動） | 腳本觸發時 CoC 曲線正確；可在設定關閉 |
-| T14 | §4.3 | 軟粒子深度淡出 | 特效與地形相交處淡出 | 交線無硬邊 |
+| T14 | 完成 | sprites.js 特效著色器的深度淡出；weather.js＋weather-particles.js（取代舊天氣粒子） | w2a/onoff-weather.png |
 | T15 | §4.3 | GPU 光暈（Flare） | 燈籠、太陽、水晶的螢幕空間光暈（NotDOF） | 被建築擋住時消失 |
 | T16 | §6.4 | 薄透鏡 CoC | `A·f·abs(P−z)/(z·(P−f))`，signed | 單元測試 |
 | T17 | §6.4 | 黃金角散景＋IGN | 近／遠分層，前景不漏到清楚背景 | 無環狀、無顆粒 |
@@ -91,7 +91,9 @@
 | T41 | §3 | 資料驅動鏡頭 | 鏡頭行為資料表（自由、聚焦建築、首領、開場），只調對焦／FOV 微調，不轉方位角 | 單元測試 |
 | T42 | §6.1 | 小 FOV 透視 | 水平 30–35° 等效、預設俯角 32°，直向見原則 7 | 各視窗換算測試 |
 
-### 2.1 第一波完成狀況（檔案:函式；截圖在 output/hd2d-full/core/）
+### 2.1 完成狀況（檔案:函式；第一波截圖在 output/hd2d-full/core/，第二波 A 在 output/hd2d-full/w2a/）
+
+材質開關對照：`?hd2doff=tex,pom,bake,blend,sparkle,wet,caustic,foam,refract,flow,sway,tilt,weather,micro`（glsl-materials.js:FEATURE_BITS）或 `hd2dRenderer().setFeaturesOff([...])`；w2a/onoff-*.png 左開右關。
 
 狀態：完成＝照驗收看過；部分＝能用但少了右欄寫的東西；未接＝模組或規格有、場景還沒用到。
 
@@ -112,11 +114,21 @@
 | T13 | 未接 | dof-director.js | 掛點 index.js:setFocus({dist,range,tilt,k}) |
 | T14 | 完成 | sprites.js 特效著色器的深度淡出 | |
 | T15 | 未做 | | 掛點 index.js:present 的 late 特效段 |
-| T16–T18 | 完成 | glsl-post.js:cocAt、DOF_*；optics.js | dbg-coc.png |
+| T16–T18 | 完成 | glsl-post.js:cocAt、DOF_*；optics.js | dbg-coc.png；w2a/onoff-tilt.png、d-3x |
 | T19、T20 | 完成 | glsl-post.js:BLOOM_*、GRADE_FS | 白天草地不泛白 |
 | T21 | 完成 | index.js:stepLut；lut.js；glsl-post.js:lut | 時段與地區都混合 |
 | T22、T23 | 完成 | params.js；glutil.js:createPgBlock；index.js:setTimeOfDay | 室內參數有，場景還沒有呼叫點（setIndoor） |
-| T24–T38 | 部分 | glsl-materials.js | T24、T28、T29、T31、T32、T33、T38 已有可用版本；T25、T27、T30、T34、T35（只有變暗變滑）、T36（無折射）、T37 等第二波換上 glsl-library |
+| T24 | 完成 | pixel-tex.js（16 層 128²）；glsl-materials.js:pxTap、tapOf、texMul | 地形／建築／樹／岩石／屋頂全走 12.73 px/單位；w2a/onoff-tex.png |
+| T25 | 完成 | glsl-materials.js:pomWalk、pomShade；villageGround；shadeMesh | 石板路高度由畫布明度＋石縫推；自陰影；距離淡出；低級 0 步；w2a/onoff-pom.png |
+| T26 | 完成 | 只用在過渡 | 見原則 3 |
+| T27 | 完成 | meshes3d.js:bakeOf；bake-gradient.js；shadeMesh 的 bake | w2a/onoff-bake.png（17% 像素有可見差異） |
+| T28、T29、T31、T33、T38 | 完成 | glsl-materials.js:triRock、tapOf、pxNormal、WIND_GLSL、windowGain | w2a/onoff-micro.png、d-night、d-late |
+| T30 | 完成 | glsl-lighting.js 焦散；glsl-library caustic | w2a/onoff-caustic.png |
+| T32 | 完成 | glsl-materials.js:wildGround、biomeGround、heightBlend | 八區交界、村外坡、崖腳、沙灘、積雪都照高度咬合；w2a/onoff-blend.png |
+| T34 | 完成 | glsl-materials.js:groundSurf 的 sandSparkle | 沙、雪；陰影裡不亮；w2a/onoff-sparkle.png |
+| T35 | 完成 | applyWetness、rippleNormal；g2.b 水膜 → glsl-lighting.js 天光／燈反射 | 積水、漣漪、反光含屋頂；w2a/onoff-wet.png、d-rain、d-rain-night |
+| T36 | 完成 | glsl-lighting.js:refractOffset、shoreFoam | 折射＋碎泡沫＋深度吸收；w2a/onoff-refract.png、onoff-foam.png |
+| T37 | 完成 | flow-map.js → flowTex；glsl-lighting.js:flowRipple | 柔和寬高光、兩相位混合；w2a/onoff-flow.png |
 | T39 | 完成 | glsl-post.js:EASU_FS、RCAS_FS | d-phone.png（0.6×） |
 | T40 | 完成 | index.js:governorStep；governor.js | 級距 1／.85／.72／.6 |
 | T41 | 未接 | cameras.js | |

@@ -256,7 +256,7 @@ void main() {
       float pw = foot * 12.73; vec2 fp = mix((floor(W.xz * 12.73) + 0.5) / 12.73, W.xz, smoothstep(0.6, 1.3, pw));
       float n1 = vnoise(fp * 0.9 + TIME * 0.10), n2 = vnoise(fp * 2.6 - TIME * 0.18);
       float sd = min(ft.b * 8.0, depth0 * 3.0 + 0.4);
-      float band = shoreFoam(sd * 0.55, fp, TIME, 0.85) * 0.9 + smoothstep(0.30, 0.04, depth0) * 0.5;
+      float band = shoreFoam(sd * 0.55, fp, TIME, 0.72) * smoothstep(0.18, 0.62, n1 * 0.45 + n2 * 0.55 + smoothstep(0.9, 0.0, sd) * 0.35) + smoothstep(0.26, 0.04, depth0) * 0.45;   // 邊緣打碎,不要一條實心白帶
       float ph = fract(sd * 0.36 + TIME * 0.09 + n1 * 0.45), lineW = smoothstep(0.0, 0.10, ph) * smoothstep(0.30, 0.10, ph) * smoothstep(3.2, 0.8, sd) * smoothstep(0.35, 0.65, n2 * 0.6 + n1 * 0.4);
       float foam = clamp(band + lineW * 0.60, 0.0, 1.0) * mix(0.15, 1.0, near);
       col = mix(col, light * vec3(1.02, 1.08, 1.08) + uSunCol.rgb * 0.12, foam * 0.82);

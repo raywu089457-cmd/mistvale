@@ -76,8 +76,8 @@ const BIOMES = [
   /* 1 村莊 */ ['GRASS', [112, 136, 70], 'LITTER', [142, 112, 74], [150, 138, 126], 0.16],
   /* 2 草原 */ ['GRASS', [122, 142, 72], 'LITTER', [154, 132, 92], [138, 118, 98], 0.20],
   /* 3 白樺 */ ['GRASS', [140, 148, 76], 'LITTER', [168, 138, 86], [140, 126, 110], 0.40],
-  /* 4 密林 */ ['GRASS', [88, 114, 66], 'LITTER', [112, 94, 70], [112, 104, 92], 0.34],
-  /* 5 針林 */ ['GRASS', [92, 112, 86], 'LITTER', [108, 92, 74], [118, 112, 108], 0.50],
+  /* 4 密林 */ ['GRASS', [88, 114, 66], 'LITTER', [126, 107, 80], [112, 104, 92], 0.34],
+  /* 5 針林 */ ['GRASS', [92, 112, 86], 'LITTER', [124, 106, 84], [118, 112, 108], 0.42],
   /* 6 沙漠 */ ['SAND', [214, 168, 102], 'SAND', [196, 144, 86], [188, 128, 78], 0.40],
   /* 7 雪原 */ ['SNOW', [196, 208, 226], 'SNOW', [176, 194, 222], [126, 138, 160], 0.35],
   /* 8 高山 */ ['GRASS', [112, 122, 88], 'ROCK', [132, 126, 120], [128, 120, 116], 0.55],
@@ -208,13 +208,14 @@ Surf shadeGround(vec3 wp, vec3 N, float ao, vec2 texel, float dist) {
     vec4 m = pxTap(tapD(vec2(bx ? wp.z : wp.x, dv + 0.10) * PXD, (bx ? vec2(dX.z, dX.x * sg) : vec2(dX.x, dX.z * sg)) * PXD, (bx ? vec2(dY.z, dY.x * sg) : vec2(dY.x, dY.z * sg)) * PXD), float(${PX.MASON}));
     s.alb = mix(s.alb, toLin(vec3(0.66, 0.62, 0.56)) * texMul(m), kerb); cliff *= 1.0 - kerb;
   }
+  float ck = 0.0;   // 崖面實際蓋掉的量(咬合後)
   if (cliff > 0.003) {
     float hR; vec4 r = triRock(wp, dX, dY, gN, float(${PX.ROCK}), PXD, hR);
     if (far > 0.0 || outer > 0.01 || wp.y > 6.0) { float h2; vec4 r2 = triRock(wp, dX, dY, gN, float(${PX.ROCK}), PXD * 0.21, h2); r2 = mix(vec4(0.5), r2, 0.62); r = mix(r, r * 0.55 + r2 * 0.45 * (0.5 + r.r), smoothstep(5.0, 9.0, wp.y) * 0.9); hR = mix(hR, h2, 0.5); }
     vec3 rc = off(1) ? toLin(rk.rgb) : toLin(rk.rgb) * texMul(r);
     rc = mix(rc, rc * vec3(0.92, 1.06, 0.80), smoothstep(0.45, 0.8, vnoise(ns * 0.7 + 4.0)) * (1.0 - g.sand) * (1.0 - g.snow) * 0.7);   // 苔
     float k = off(8) ? cliff : smoothstep(0.28, 0.72, heightBlend(hTop * 0.6, hR * 0.6, cliff, 0.20));   // 再收緊一次:遠處高度被 mip 抹平,不收會剩半透明的灰塊
-    s.alb = mix(s.alb, rc, k); s.rough = mix(s.rough, 0.86, k); s.N = normalize(mix(s.N, gN, k));
+    ck = k; s.alb = mix(s.alb, rc, k); s.rough = mix(s.rough, 0.86, k); s.N = normalize(mix(s.N, gN, k));
     if (!off(8192)) { vec3 an = abs(gN); bool ax = an.x > an.z; vec2 q = vec2(ax ? wp.z : wp.x, -wp.y) * PXD;
       Tap ct = tapD(q, vec2(ax ? dX.z : dX.x, -dX.y) * PXD, vec2(ax ? dY.z : dY.x, -dY.y) * PXD);
       s.N = pxNormal(ct, float(${PX.ROCK}), s.N, ax ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), BUMP * 6.0 * k); }
@@ -226,12 +227,12 @@ Surf shadeGround(vec3 wp, vec3 N, float ao, vec2 texel, float dist) {
   if (sn > 0.003) { vec4 m = pxTap(t, float(${PX.SNOW})); float k = off(8) ? sn : heightBlend(hTop * 0.7, m.a * 0.7, sn, 0.2); s.alb = mix(s.alb, toLin(vec3(0.80, 0.85, 0.92)) * texMul(m), k); s.rough = mix(s.rough, 0.7, k); g.snow = max(g.snow, k); }
   // 海灘:水線以上一小段換成沙,再往下是濕沙
   if (!village && wp.y < 1.4 && g.snow < 0.9) {
-    vec4 m = pxTap(t, float(${PX.SAND})); float b = smoothstep(1.05, 0.25, wp.y + (vnoise(ns * 1.3) - 0.5) * 0.7), k = off(8) ? b : heightBlend(hTop * 0.7, m.a * 0.7, b * (1.0 - g.snow), 0.22) * (1.0 - cliff);
+    vec4 m = pxTap(t, float(${PX.SAND})); float b = smoothstep(1.05, 0.25, wp.y + (vnoise(ns * 1.3) - 0.5) * 0.7), k = off(8) ? b : smoothstep(0.25, 0.75, heightBlend(hTop * 0.7, m.a * 0.7, b * (1.0 - g.snow) * (1.0 - 0.85 * cliff), 0.22)) * (1.0 - ck);
     s.alb = mix(s.alb, toLin(mix(vec3(0.80, 0.70, 0.49), vec3(0.64, 0.60, 0.46), smoothstep(0.0, -2.5, wp.y))) * texMul(m), k); g.sand = max(g.sand, k);
     float ws = smoothstep(0.42, 0.05, wp.y); s.alb *= mix(1.0, 0.62, ws); s.rough = mix(s.rough, 0.42, ws * 0.8); s.wet = ws * 0.30 * step(0.0, wp.y);
   }
   // T34 閃砂:固定在世界格子上的零星亮點,做成朝向半角向量的低粗糙度小面 → 由主光照算高光,影子裡不會亮
-  float spk = max(g.sand, g.snow * 0.9) * step(0.25, wp.y) * (1.0 - cliff);
+  float spk = max(g.sand, g.snow * 0.9) * step(0.25, wp.y) * (1.0 - ck);
   if (spk > 0.02 && dist < 120.0 && !off(16)) {
     float sp = clamp(sandSparkle(wp, gN, V, uSun.xyz, 5.2, 0.085, 0.0, TIME) * 1.6, 0.0, 1.0) * spk;
     s.N = normalize(mix(s.N, normalize(V + uSun.xyz), sp)); s.rough = mix(s.rough, 0.10, sp); s.alb *= 1.0 + 0.5 * sp;
@@ -298,7 +299,7 @@ Surf shadeMesh(vec3 wp, vec3 rest, vec3 N, vec3 col, vec4 surf, vec4 bake, int m
   // T27:頂點漸層假 GI。r = 凹角遮蔽、g = 高度/簷下漸層、b = 地面反光
   float occ = off(4) ? 1.0 : bake.r * bake.g;
   s.ao = mix(1.0, occ, 0.95) * mix(0.82, 1.0, smoothstep(0.0, 0.35, hh));
-  s.alb *= mix(1.0, occ, 0.30); s.alb += s.alb * vec3(0.95, 0.66, 0.38) * (off(4) ? 0.0 : bake.b) * 0.55;
+  s.alb *= mix(1.0, occ, 0.58); s.alb += s.alb * vec3(0.95, 0.66, 0.38) * (off(4) ? 0.0 : bake.b) * 0.85;
   if (pg_wetness > 0.01 && !off(32) && mat == 0) {
     float up = smoothstep(0.15, 0.8, gN.y);
     applyWetness(s.alb, s.rough, s.N, wp, 1.0, pg_wetness * mix(0.45, 1.0, up), pg_rain, TIME, fl == float(${PX.METAL}) || fl == float(${PX.SLATE}) ? 0.4 : 0.8);
