@@ -1,9 +1,7 @@
-// hd2d-webgl2.js — Octopath-style HD-2D WebGL2 renderer for Mistvale (暮影村).
-// Combines the VESPER WING fighter-jet 3D engine (per-pixel heightfield raymarching,
-// max-height mipmap pyramid, baked long sunset shadows, 4x4 Bayer ordered dithering,
-// 1px depth-crease cliff inking, banded animated 3D water with foam & sun glitter,
-// twilight sun rays, cumulus clouds, and golden/lavender horizon mist) with
-// upright camera-facing 2D pixel-art billboards & world-space 3D ground shadows.
+// hd2d-webgl2.js — default Octopath-style HD-2D WebGL2 renderer for Mistvale.
+// Perspective 3D terrain + lit upright pixel billboards, 40° horizontal camera,
+// FXAA, fixed exposure, layered depth of field, restrained bloom and ordered-dither fades.
+// The former Cinderwatch HDR/SSAO pipeline remains available only with ?cw=1.
 
 import { WORLD, REGIONS, inWorld, biomeAt, COAST_MIN, COAST_MAX } from './overworld.js';   // 2026-11-27:環村道路(RING_ROAD/onRingRoad)已拿掉,這裡不再畫路面
 import { VILLAGE_BOUNDS, EXITS, EXIT_GAP } from './village-grid.js';
@@ -14,11 +12,11 @@ import {
   cwWeatherPreset, cwBiomeCover,
   CW_TEX_N, CW_TEX_LAYERS, L_ROCK, L_MASON, L_COBBLE, L_DIRT,
 } from './cw-materials.js';
+import { OCTOPATH_RENDER, clamp01, dofPresetForBiome, octopathGrade, verticalFovDeg } from './octopath-render.js';
 
 const TAU = Math.PI * 2;
 const WORLD_TO_LOGICAL = 9 * Math.SQRT2; // 1.0 3D world unit = 12.727922 Mistvale sprite logical px
-const FOV_Y = (36 * Math.PI) / 180;      // Telephoto diorama vertical FOV (36 deg)
-const TAN_HALF_FOV = Math.tan(FOV_Y * 0.5);
+const FOV_X_DEG = OCTOPATH_RENDER.camera.horizontalFovDeg; // 40° horizontal, ~50 mm reference camera
 
 // 3D Heightfield domain: 512x512 covering 256x256 world units centered on village center
 const VC_X = (VILLAGE_BOUNDS.minX + VILLAGE_BOUNDS.maxX) * 0.5;
@@ -526,6 +524,14 @@ vec3 ditherStep2(vec3 a, vec3 b, float t, float bayer) {
   return (clamp(t, 0.0, 1.0) > bayer) ? b : a;
 }
 
+float causticPattern(vec2 p, float t) {
+  vec2 q = p * 1.15;
+  float a = sin(q.x * 2.3 + sin(q.y * 1.7 + t * 0.7) + t * 0.45);
+  float b = sin(q.y * 2.1 + sin(q.x * 1.9 - t * 0.6) - t * 0.35);
+  float v = abs(a + b) * 0.5;
+  return pow(clamp(1.0 - v, 0.0, 1.0), 10.0);
+}
+
 // 天空/霧/遠景用:抖動關掉時改成連續漸層(硬色階在這些大面積區域會變成不明色塊與硬接縫);近景地形與建築仍用 ditherStep2 保持銳利
 vec3 softMix(vec3 a, vec3 b, float t, float bayer) {
   t = clamp(t, 0.0, 1.0);
@@ -837,6 +843,8 @@ vec3 shadeLand(vec3 hp, vec3 rd, float hitT, float bayer, out float isCliff) {
   vec4 det = texelFetch(uDetailTex, dtc, 0);
 
   vec3 baseCol = sampleMistvaleAlbedo(hp.xz, code, det.r, det.g);
+  float shoreCaustic = (1.0 - smoothstep(0.08, 0.65, max(0.0, h))) * causticPattern(hp.xz, uTime);
+  if (shoreCaustic > 0.001) baseCol = min(vec3(1.0), baseCol + vec3(0.22, 0.28, 0.18) * shoreCaustic * 0.55);
 
   // Chiseled 3D Cliff & Terrace Rock Strata on steep 3D slopes (N.y < 0.80)
   isCliff = 0.0;
@@ -1008,6 +1016,9 @@ vec3 shadeWater(vec3 hp, vec3 rd, float hitT, float bayer) {
   vec3 col = inSun
     ? softMix(wLit[wi0], wLit[wi1], fract(dBand), bayer)
     : softMix(wShad[wi0], wShad[wi1], fract(dBand), bayer);
+
+  float shallowCaustic = (1.0 - smoothstep(0.4, 2.8, depth)) * causticPattern(hp.xz * 1.4, uTime);
+  if (shallowCaustic > 0.001) col += vec3(0.18, 0.26, 0.22) * shallowCaustic * 0.65;
 
   vec2 wp = floor(hp.xz * 3.0) / 3.0;
   float w1 = sin(wp.x * 1.35 + wp.y * 0.82 + uTime * 2.1);
@@ -1208,8 +1219,8 @@ void main() {
   outDepth = vec4(mC.r, mC.g, 0.0, 1.0);
 }`;
 
-// Final Octopath Traveler HD-2D Post-Process Pass:
-// Unified 3D+2D Depth Tilt-Shift Bokeh + Warm Golden Sunlight Bloom + Diagonal Sunbeam Veil + Rich Vignette
+// Final Octopath-style post pass: FXAA + focus-region DoF + restrained bloom + fixed grade.
+// Unreal's 900/2000/3500 cm recipe is scaled around camDist; see octopath-render.js.
 const POST_FS = `#version 300 es
 precision highp float;
 in vec2 vUV;
@@ -1224,29 +1235,85 @@ uniform float uPitch;
 uniform float uPostFx;
 uniform float uDof;      // 景深強度(0 關 ~ 1.25),同時縮放散景半徑與光暈
 uniform vec2 uSunCorner; // screen UV corner where warm sun shafts enter
+uniform float uOctopath;
+uniform float uOctoStrength;
+uniform vec3 uOctoTint;
+uniform vec4 uDofRecipe;   // focus region / near transition / far transition / scale ratios
+uniform float uDofFarMul;
+uniform vec3 uShadowTint;
+uniform vec3 uMidTint;
+uniform vec3 uHighTint;
+uniform float uColorGain;
+uniform float uColorGamma;
+uniform float uColorSat;
+uniform float uVignette;
+uniform float uFringe;
+uniform float uBloomGain;
+uniform float uBloomThreshold;
+uniform float uBokehScale;
 
 float unpackZ(vec4 d) {
   return (d.r * 255.0 * 256.0 + d.g * 255.0) / 65535.0 * ${MAX_VIEW_Z.toFixed(4)};
 }
 
-float calcCoC(vec4 d, vec2 uv, float deadZone) {
+float calcCoC(vec4 d, vec2 uv) {
   if (d.b > 0.5) return 0.0; // 2D UI overlay (HP bars, rings): always 100% sharp!
   float z = unpackZ(d);
-  float rel = (z > uFocusZ)
-    ? (z - uFocusZ) / max(14.0, uFocusZ * 1.15)
-    : (uFocusZ - z) / max(10.0, uFocusZ * 0.62);
-  float zCoc = clamp((rel - deadZone) / 0.72, 0.0, 1.0);
-  // Subtle miniature diorama top/bottom tilt-shift band (stronger at low horizon pitch, gentle at standard pitch)
+  float focusRegion = uFocusZ * uDofRecipe.x;
+  float nearSpan = uFocusZ * uDofRecipe.y;
+  float farSpan = uFocusZ * uDofRecipe.z;
+  float nearCoc = clamp((uFocusZ - focusRegion * 0.5 - z) / max(1.0, nearSpan), 0.0, 1.0);
+  float farCoc = clamp((z - uFocusZ - focusRegion * 0.5) / max(1.0, farSpan), 0.0, 1.0) * uDofFarMul;
   float edgeTilt = max(
-    smoothstep(0.89, 1.00, uv.y) * 0.42,
-    smoothstep(0.08, 0.00, uv.y) * 0.34
-  );
-  return clamp(max(zCoc, edgeTilt), 0.0, 1.0) * uDof;
+    smoothstep(0.89, 1.00, uv.y) * 0.34,
+    smoothstep(0.08, 0.00, uv.y) * 0.28
+  ) * smoothstep(0.18, 0.48, uPitch);
+  return clamp(max(max(nearCoc, farCoc), edgeTilt), 0.0, 1.0)
+       * uDofRecipe.w * uDof;
+}
+
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+
+bool isSpriteDepth(vec4 d) { return d.b > 0.10 && d.b < 0.40; }
+
+float spriteOutline(vec2 uv, vec4 dC) {
+  if (uOctopath < 0.5) return 0.0;
+  bool center = isSpriteDepth(dC);
+  vec4 l = texture(uCompDepth, clamp(uv - vec2(uInvRes.x, 0.0), vec2(0.001), vec2(0.999)));
+  vec4 r = texture(uCompDepth, clamp(uv + vec2(uInvRes.x, 0.0), vec2(0.001), vec2(0.999)));
+  vec4 u = texture(uCompDepth, clamp(uv + vec2(0.0, uInvRes.y), vec2(0.001), vec2(0.999)));
+  vec4 d = texture(uCompDepth, clamp(uv - vec2(0.0, uInvRes.y), vec2(0.001), vec2(0.999)));
+  float neighbors = float(isSpriteDepth(l)) + float(isSpriteDepth(r)) + float(isSpriteDepth(u)) + float(isSpriteDepth(d));
+  if (!center && neighbors > 0.5) return 0.82;
+  if (center && neighbors < 3.5) return 0.30;
+  return 0.0;
+}
+
+vec3 fxaaColor(vec2 uv) {
+  vec3 c = texture(uCompColor, uv).rgb;
+  if (uOctopath < 0.5 || uOctoStrength < 0.01) return c;
+  vec2 px = uInvRes;
+  float lc = luma(c);
+  float ln = luma(texture(uCompColor, uv + vec2(0.0, px.y)).rgb);
+  float ls = luma(texture(uCompColor, uv - vec2(0.0, px.y)).rgb);
+  float le = luma(texture(uCompColor, uv + vec2(px.x, 0.0)).rgb);
+  float lw = luma(texture(uCompColor, uv - vec2(px.x, 0.0)).rgb);
+  float lmin = min(lc, min(min(ln, ls), min(le, lw)));
+  float lmax = max(lc, max(max(ln, ls), max(le, lw)));
+  float span = lmax - lmin;
+  if (span < max(0.0312, lmax * 0.125)) return c;
+  vec2 dir = vec2(-((lw + ls) - (le + ln)), (lw + ln) - (le + ls));
+  float dl = max(abs(dir.x), abs(dir.y));
+  if (dl < 1e-5) return c;
+  dir = normalize(dir) * px;
+  vec3 a = 0.5 * (texture(uCompColor, clamp(uv + dir * 1.5, vec2(0.001), vec2(0.999))).rgb
+                 + texture(uCompColor, clamp(uv - dir * 1.5, vec2(0.001), vec2(0.999))).rgb);
+  return mix(c, a, 0.75 * uOctoStrength);
 }
 
 void main() {
   ivec2 ip = ivec2(gl_FragCoord.xy);
-  vec3 baseCol = texelFetch(uCompColor, ip, 0).rgb;
+  vec3 baseCol = fxaaColor(vUV);
   if (uPostFx < 0.5) {
     vec2 dv = vUV - 0.5;
     float vg0 = clamp(1.0 - dot(dv, dv) * 0.38, 0.78, 1.0);
@@ -1255,14 +1322,18 @@ void main() {
   }
 
   vec4 dC = texelFetch(uCompDepth, ip, 0);
+  if (uFringe > 0.001 && dC.b < 0.5) {
+    vec2 off = (vUV - 0.5) * uFringe * 0.003;
+    baseCol.r = texture(uCompColor, clamp(vUV + off, vec2(0.001), vec2(0.999))).r;
+    baseCol.b = texture(uCompColor, clamp(vUV - off, vec2(0.001), vec2(0.999))).b;
+  }
   float zC = unpackZ(dC);
-  float deadZone = mix(0.18, 0.36, clamp((uPitch - 0.22) / 0.42, 0.0, 1.0));
-  float coc = calcCoC(dC, vUV, deadZone);
+  float coc = calcCoC(dC, vUV);
 
   vec3 col = baseCol;
   if (coc > 0.025) {
     // 12-tap Golden-Angle Vogel Disc Depth-Aware Bokeh
-    float maxRad = coc * 4.4 * uDpr;
+    float maxRad = coc * 4.4 * uDpr * uBokehScale;
     vec3 acc = baseCol * 1.35;
     float wSum = 1.35;
     const vec2 dirs[12] = vec2[12](
@@ -1274,7 +1345,7 @@ void main() {
     for (int i = 0; i < 12; i++) {
       vec2 sUV = clamp(vUV + dirs[i] * maxRad * uInvRes, vec2(0.001), vec2(0.999));
       vec4 dS = texture(uCompDepth, sUV);
-      float cocS = calcCoC(dS, sUV, deadZone);
+      float cocS = calcCoC(dS, sUV);
       float zS = unpackZ(dS);
       // Reject sharp foreground sprites from bleeding into blurred background
       float fgLeak = (zS + 2.0 < zC && cocS < coc * 0.45) ? 0.12 : 1.0;
@@ -1288,6 +1359,10 @@ void main() {
     }
     col = acc / wSum;
   }
+
+  // One-pixel dark silhouette around world-space sprites; UI depth (b=1) is excluded.
+  float outline = spriteOutline(vUV, dC);
+  if (outline > 0.001) col = mix(col, vec3(0.07, 0.055, 0.09), outline);
 
   // Warm Golden Sunlight & Crystal Highlights Bloom (2-ring 8-tap wide soft glow)
   if (dC.b < 0.5) {
@@ -1303,20 +1378,33 @@ void main() {
       vec3 c2 = texture(uCompColor, clamp(vUV + bOff[i] * r2, vec2(0.001), vec2(0.999))).rgb;
       float l1 = max(max(c1.r, c1.g), c1.b);
       float l2 = max(max(c2.r, c2.g), c2.b);
-      bloom += c1 * smoothstep(0.76, 1.02, l1) * 0.085;
-      bloom += c2 * smoothstep(0.80, 1.04, l2) * 0.055;
+      bloom += c1 * smoothstep(uBloomThreshold, 1.04, l1) * 0.085;
+      bloom += c2 * smoothstep(uBloomThreshold, 1.06, l2) * 0.055;
     }
-    col = min(vec3(1.0), col + bloom * vec3(1.06, 0.90, 0.68) * 0.42 * uDof);
+    col = min(vec3(1.0), col + bloom * vec3(1.06, 0.90, 0.68) * uBloomGain * uOctoStrength);
   }
 
   // Subtle Diagonal Golden Sunset Shaft Wash from sun corner + Cinematic Vignette
   float sunCornerDist = length((vUV - uSunCorner) * vec2(1.0, 0.85));
-  float sunVeil = pow(clamp(1.0 - sunCornerDist * 0.92, 0.0, 1.0), 2.4) * 0.095;
+  float sunVeil = pow(clamp(1.0 - sunCornerDist * 0.92, 0.0, 1.0), 2.4) * 0.02;
   col = min(vec3(1.0), col + vec3(1.0, 0.78, 0.46) * sunVeil);
 
+  col *= uColorGain;
+  float gradeLuma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  float shadowMask = 1.0 - smoothstep(0.08, 0.50, gradeLuma);
+  float midMask = smoothstep(0.08, 0.50, gradeLuma) * (1.0 - smoothstep(0.50, 0.90, gradeLuma));
+  float highMask = smoothstep(0.50, 0.90, gradeLuma);
+  col *= mix(vec3(1.0), uShadowTint, shadowMask * 0.55);
+  col *= mix(vec3(1.0), uMidTint, midMask * 0.45);
+  col *= mix(vec3(1.0), uHighTint, highMask * 0.40);
+  col *= uOctoTint;
+  float gray = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  col = mix(vec3(gray), col, uColorSat);
+  col = pow(max(col, vec3(0.0)), vec3(uColorGamma));
+
   vec2 d = vUV - 0.5;
-  float vig = clamp(1.0 - dot(d, d) * 0.58, 0.68, 1.0);
-  col *= mix(vec3(0.76, 0.68, 0.84), vec3(1.0), vig);
+  float vig = clamp(1.0 - dot(d, d) * uVignette, 0.55, 1.0);
+  col *= mix(vec3(0.82, 0.78, 0.90), vec3(1.0), vig);
 
   outColor = vec4(col, 1.0);
 }`;
@@ -1437,6 +1525,18 @@ uniform vec2 uFragView;
 uniform vec3 uMistTint;
 uniform float uDither;
 uniform float uCW;
+uniform float uOctopath;
+uniform vec3 uCamPos;
+uniform vec3 uCamRight;
+uniform vec3 uCamUp;
+uniform vec3 uCamBack;
+uniform vec2 uFullSize;
+uniform vec2 uPrincipal;
+uniform float uFocalPx;
+uniform vec3 uSunDir;
+uniform int uPointCount;
+uniform vec4 uPointPos[12];
+uniform vec3 uPointCol[12];
 
 in vec2 vUV;
 in vec4 vC;
@@ -1464,9 +1564,60 @@ float bayer4(ivec2 p) {
   return uDither > 0.5 ? b[idx] : 0.5;
 }
 
+float orderedBayer4(ivec2 p) {
+  int idx = ((p.y & 3) << 2) | (p.x & 3);
+  const float b[16] = float[16](
+     0.5/16.0,  8.5/16.0,  2.5/16.0, 10.5/16.0,
+    12.5/16.0,  4.5/16.0, 14.5/16.0,  6.5/16.0,
+     3.5/16.0, 11.5/16.0,  1.5/16.0,  9.5/16.0,
+    15.5/16.0,  7.5/16.0, 13.5/16.0,  5.5/16.0
+  );
+  return b[idx];
+}
+
+vec3 spriteWorldPos() {
+  vec2 frag = gl_FragCoord.xy / uFragView;
+  vec2 css = vec2(frag.x, 1.0 - frag.y) * uFullSize;
+  vec2 ndc = vec2((css.x - uPrincipal.x) / uFocalPx, (uPrincipal.y - css.y) / uFocalPx);
+  return uCamPos + (-uCamBack + uCamRight * ndc.x + uCamUp * ndc.y) * max(0.25, vD.x);
+}
+
+vec3 spriteLight() {
+  vec3 N = normalize(uCamBack);
+  float rough = ${OCTOPATH_RENDER.material.roughness.toFixed(3)};
+  float specular = ${OCTOPATH_RENDER.material.specular.toFixed(3)};
+  float metallic = ${OCTOPATH_RENDER.material.metallic.toFixed(3)};
+  float ndl = max(0.0, dot(N, uSunDir));
+  vec3 light = vec3(0.66) + vec3(1.08, 1.01, 0.92) * ndl * 0.34;
+  vec3 H = normalize(uSunDir + N);
+  float spec = pow(max(0.0, dot(N, H)), mix(96.0, 7.0, rough * rough))
+             * mix(0.68, 0.03, rough) * specular;
+  light += vec3(1.08, 1.01, 0.92) * spec * (1.0 - metallic * 0.5);
+  vec3 wp = spriteWorldPos();
+  for (int i = 0; i < 12; i++) {
+    if (i >= uPointCount) break;
+    vec3 toL = uPointPos[i].xyz - wp;
+    float rad = max(1.0, uPointPos[i].w);
+    float d2 = dot(toL, toL);
+    if (d2 < rad * rad) {
+      float dL = sqrt(d2);
+      float att = pow(1.0 - dL / rad, 1.55);
+      light += uPointCol[i] * att * 0.82;
+    }
+  }
+  return light;
+}
+
 void main() {
   vec4 t = tx(vU, vUV);
-  if (t.a * vC.a < 0.008) discard;
+  vec4 shade = vC;
+  float alpha = t.a * shade.a;
+  if (alpha < 0.008) discard;
+  if (vD.z > 0.5 && uOctopath > 0.5 && alpha < 0.999) {
+    if (alpha < orderedBayer4(ivec2(gl_FragCoord.xy))) discard;
+    t.a = 1.0;
+    shade.a = 1.0;
+  }
 
   if (vD.z > 0.5) {
     vec2 suv = gl_FragCoord.xy / uFragView;
@@ -1483,7 +1634,8 @@ void main() {
   }
 
   t.rgb = mix(t.rgb, vF.rgb * t.a, vF.a);
-  vec4 outC = t * vC;
+  if (vD.z > 0.5 && uOctopath > 0.5) t.rgb *= spriteLight();
+  vec4 outC = t * shade;
   if (uCW > 0.5) {
     // 預乘 sRGB → 預乘線性 HDR，與 3D 線性場景無縫合成（受擊閃白微幅超亮觸發柔和輝光）
     float a = max(outC.a, 1e-4);
@@ -1498,7 +1650,7 @@ void main() {
     if (vD.z > 0.5) {
       float normZ = clamp(vD.x / ${MAX_VIEW_Z.toFixed(4)}, 0.0, 1.0);
       float u16 = floor(normZ * 65535.0 + 0.5);
-      oDepth = vec4(floor(u16 / 256.0) / 255.0, mod(u16, 256.0) / 255.0, 0.0, 1.0);
+      oDepth = vec4(floor(u16 / 256.0) / 255.0, mod(u16, 256.0) / 255.0, 0.25, 1.0);
     } else {
       oDepth = vec4(0.0, 0.0, 1.0, 1.0);
     }
@@ -1594,6 +1746,7 @@ uniform vec3 uCamPos;
 uniform vec3 uSunDir;
 uniform float uTime;
 uniform float uGhost;
+uniform float uFade;
 uniform float uDither;
 uniform float uCW;
 uniform float uBump;
@@ -1636,10 +1789,22 @@ float cwN(vec2 p) {
   return mix(mix(cwH(i), cwH(i + vec2(1.0, 0.0)), f.x), mix(cwH(i + vec2(0.0, 1.0)), cwH(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 
+float orderedBayer4x4(ivec2 p) {
+  int idx = ((p.y & 3) << 2) | (p.x & 3);
+  const float b[16] = float[16](
+     0.5/16.0,  8.5/16.0,  2.5/16.0, 10.5/16.0,
+    12.5/16.0,  4.5/16.0, 14.5/16.0,  6.5/16.0,
+     3.5/16.0, 11.5/16.0,  1.5/16.0,  9.5/16.0,
+    15.5/16.0,  7.5/16.0, 13.5/16.0,  5.5/16.0
+  );
+  return b[idx];
+}
+
 void main() {
   ivec2 pix = ivec2(gl_FragCoord.xy);
   float bayer = bayer4x4(pix);
-  if (uGhost > 0.5 && uDither > 0.5 && ((pix.x + pix.y) & 1) == 1) discard;   // 擺放預覽:棋盤格半透明
+  if (uFade < 0.999 && orderedBayer4x4(pix) > uFade) discard;
+  if (uGhost > 0.5 && orderedBayer4x4(pix) > 0.50) discard;   // 擺放預覽:Bayer 網點
   int pb = int(vPart * 255.0 + 0.5);
   int mat = pb >> 5;
   vec3 N = normalize(vN);
@@ -2296,7 +2461,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   const camYaw = DEFAULT_YAW, YAW_C = Math.cos(DEFAULT_YAW), YAW_S = Math.sin(DEFAULT_YAW);   // 2026-11-28:鏡頭方位角鎖死(不能旋轉);建築只有朝鏡頭的兩面有細節
   let camPitch = DEFAULT_PITCH, targetPitch = DEFAULT_PITCH;
   // ============================================================================
-  // CINDERWATCH 渲染模式設定與自適應品質狀態（exp/cinderwatch-render 預設開啟）
+  // CINDERWATCH legacy mode (?cw=1). Default rendering is the Octopath path below.
   // 支援 URL 參數：?cw=0（關）/ ?cw=1（開）/ ?cw_quant=1（28階復古量化）/ ?cw_weather=0（關GPU天氣）/ ?noscale=1（停用動態降解析）
   // ============================================================================
   const URL_QS = globalThis.location?.search || '';
@@ -2306,8 +2471,9 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   const URL_CW_QUANT = /[?&]cw_quant=1\b/.test(URL_QS);
   const URL_CW_WEATHER_OFF = /[?&]cw_weather=0\b/.test(URL_QS);
   const URL_NO_SCALE = /[?&]noscale=1\b/.test(URL_QS);
+  const URL_OCTO_OFF = /[?&]octopath=0\b/.test(URL_QS);
 
-  let cwOn = !URL_CW_OFF;
+  let cwOn = URL_CW_ON;
   let cwReady = false;
   let cwHdr = false;
   let cwQuant = URL_CW_QUANT;
@@ -2331,6 +2497,8 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   let cwBumpScale = CW_AT_FULL.bump;
   let cwGrain = CW_AT_FULL.grain;
   let cwBiome = 'village';
+  let octopathOn = !URL_OCTO_OFF;
+  let octopathStrength = 1;
   // 2026-11-29 夜間窗光(使用者:「Cw技術能夠渲染出晚上窗戶燈光效果嗎」→ 做):
   // nightAmount 0 = 白天(窗光壓暗、像沒開燈的玻璃)、1 = 深夜(窗光全亮、部分窗不點燈)。
   // 由 pixel-ui 用畫面夜色強度餵進來(world.hd2dRenderer().setNightAmount),著色器只用這個值。
@@ -2392,7 +2560,9 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     shakeX = sx;
     shakeY = sy;
 
-    focalPx = (cssH * 0.5) / TAN_HALF_FOV;
+    const aspect = cssW / Math.max(1, cssH);
+    const tanHalfFovY = Math.tan(verticalFovDeg(FOV_X_DEG, aspect) * Math.PI / 360);
+    focalPx = (cssH * 0.5) / tanHalfFovY;
     camDist = focalPx / (WORLD_TO_LOGICAL * curScale);
     {
       const sceneTargetH = (cwOn && cwReady) ? (sceneH || cwInternalSize().sh) : sceneTargetHeight();
@@ -2690,7 +2860,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   let smapBias = 0.002;
   let ghost = null;                  // {kind, x, y, z}
   const rectCache = new Map();
-  let meshStat = { protos: 0, protoVerts: 0, decor: 0, decorVerts: 0, buildings: 0, smapRenders: 0, rebuilds: 0 };
+  let meshStat = { protos: 0, protoVerts: 0, decor: 0, decorVerts: 0, buildings: 0, smapRenders: 0, rebuilds: 0, fadedBuildings: 0 };
 
   function meshLoc(prog, names) {
     const o = {};
@@ -2704,7 +2874,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
       [SMAP_VS, SMAP_FS],
     ]);
     meshU = meshLoc(meshProg, ['uXf', 'uRot', 'uCamPos', 'uCamRight', 'uCamUp', 'uCamBack', 'uFullSize', 'uPrincipal', 'uFocalPx',
-      'uSunDir', 'uTime', 'uWind', 'uGhost', 'uCW', 'uBump', 'uPointCount', 'uPointPos', 'uPointCol', 'uSunMat', 'uSmapP',
+      'uSunDir', 'uTime', 'uWind', 'uGhost', 'uFade', 'uCW', 'uBump', 'uPointCount', 'uPointPos', 'uPointCol', 'uSunMat', 'uSmapP',
       'uTerrainTex', 'uCloudTex', 'uSmap', 'uCwTexA', 'uCwTexH', 'uNight', 'uNightBoost']);
     smapU = meshLoc(smapProg, ['uXf', 'uRot', 'uSunMat']);
     gl.useProgram(meshProg);
@@ -2843,8 +3013,9 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     smapBias = 0.10 * sz + 1.5 / smapSize;   // 0.1 世界單位 + 1.5 個像素的深度偏移
     return true;
   }
-  function drawMeshes(U, withGhost) {
+  function drawMeshes(U, withGhost, fadeMap = null) {
     gl.uniform2f(U.uRot, 1, 0);
+    if (U.uFade) gl.uniform1f(U.uFade, 1);
     if (decorCount) {
       gl.bindVertexArray(decorVao);
       gl.uniform4f(U.uXf, 0, 0, 0, 1);
@@ -2855,6 +3026,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     for (const b of bldList) {
       const P = protos.get(b.kind);
       if (!P) continue;
+      if (U.uFade) gl.uniform1f(U.uFade, fadeMap?.get(b.id) ?? 1);
       gl.uniform4f(U.uXf, b.x, b.y, b.z, b.s);
       gl.drawArrays(gl.TRIANGLES, P.first, P.count);
       draws++;
@@ -2863,6 +3035,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
       const P = protos.get(ghost.kind);
       if (P) {
         gl.uniform1f(U.uGhost, 1);
+        if (U.uFade) gl.uniform1f(U.uFade, 1);
         gl.uniform4f(U.uXf, ghost.x, ghost.y, ghost.z, ghost.s);
         gl.drawArrays(gl.TRIANGLES, P.first, P.count);
         gl.uniform1f(U.uGhost, 0);
@@ -2934,7 +3107,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
       gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D_ARRAY, cwTexA);
       gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D_ARRAY, cwTexH);
     }
-    drawMeshes(U, true);
+    drawMeshes(U, true, (!cwActive && octopathOn && octopathStrength > 0.01) ? buildingFadeMap() : null);
     gl.disable(gl.DEPTH_TEST);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
@@ -2959,6 +3132,47 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     }
     rectCache.set(id, out);
     return out;
+  }
+
+  function worldSpriteRects() {
+    const out = [], F = mainList.f;
+    for (let i = 0; i < mainList.n; i++) {
+      const o = i * SPRITE_FL;
+      if (F[o + 22] < 0.5) continue; // world-space only; UI overlays never fade buildings
+      const x = F[o + 4], y = F[o + 5], ax = F[o], ay = F[o + 1], bx = F[o + 2], by = F[o + 3];
+      const x0 = Math.min(x, x + ax, x + bx, x + ax + bx);
+      const x1 = Math.max(x, x + ax, x + bx, x + ax + bx);
+      const y0 = Math.min(y, y + ay, y + by, y + ay + by);
+      const y1 = Math.max(y, y + ay, y + by, y + ay + by);
+      if (x1 - x0 < 6 || y1 - y0 < 10 || x1 - x0 > 120 || y1 - y0 > 140) continue;
+      out.push({ x0, y0, x1, y1, vz: F[o + 20] });
+    }
+    return out;
+  }
+
+  function buildingFadeMap() {
+    const rects = worldSpriteRects(), map = new Map();
+    meshStat.fadedBuildings = 0;
+    if (!rects.length) return map;
+    for (const b of bldList) {
+      const r = meshRect(b.id);
+      if (!r) continue;
+      const p = project3D(b.x, b.y + b.s * 1.5, b.z, true);
+      if (p.behind) continue;
+      let best = 0;
+      for (const s of rects) {
+        if (p.vz > s.vz - 0.5) continue; // building is behind the sprite
+        const w = Math.max(0, Math.min(r.x + r.w, s.x1) - Math.max(r.x, s.x0));
+        const h = Math.max(0, Math.min(r.y + r.h, s.y1) - Math.max(r.y, s.y0));
+        const ratio = (w * h) / Math.max(1, Math.min(r.w * r.h, (s.x1 - s.x0) * (s.y1 - s.y0)));
+        if (ratio > best) best = ratio;
+      }
+      if (best > 0.30) {
+        map.set(b.id, 0.82 + 0.13 * (1 - Math.min(1, best * 2.0)));
+        meshStat.fadedBuildings++;
+      }
+    }
+    return map;
   }
   function meshAnchor(id, name) {
     const b = bldById.get(id), P = b && protos.get(b.kind), a = P && P.anchors[name];
@@ -3868,6 +4082,20 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     );
     gl.uniform1f(gl.getUniformLocation(spriteProg, 'uDither'), ditherOn ? 1 : 0);
     gl.uniform1f(gl.getUniformLocation(spriteProg, 'uCW'), cwActive ? 1 : 0);
+    gl.uniform1f(gl.getUniformLocation(spriteProg, 'uOctopath'), !cwActive && octopathOn && octopathStrength > 0.01 ? 1 : 0);
+    gl.uniform3fv(gl.getUniformLocation(spriteProg, 'uCamPos'), cwActive ? renderCamPos : camPos);
+    gl.uniform3fv(gl.getUniformLocation(spriteProg, 'uCamRight'), camRight);
+    gl.uniform3fv(gl.getUniformLocation(spriteProg, 'uCamUp'), camUp);
+    gl.uniform3fv(gl.getUniformLocation(spriteProg, 'uCamBack'), camBack);
+    gl.uniform2f(gl.getUniformLocation(spriteProg, 'uFullSize'), cssW, cssH);
+    gl.uniform2f(gl.getUniformLocation(spriteProg, 'uPrincipal'), prinX, prinY);
+    gl.uniform1f(gl.getUniformLocation(spriteProg, 'uFocalPx'), focalPx);
+    gl.uniform3fv(gl.getUniformLocation(spriteProg, 'uSunDir'), SUN_DIR);
+    gl.uniform1i(gl.getUniformLocation(spriteProg, 'uPointCount'), pointLightCount);
+    if (pointLightCount > 0) {
+      gl.uniform4fv(gl.getUniformLocation(spriteProg, 'uPointPos'), pointPosArr);
+      gl.uniform3fv(gl.getUniformLocation(spriteProg, 'uPointCol'), pointColArr);
+    }
 
     // Mist tint follows camera look azimuth relative to sun
     const lookX = -camBack[0], lookZ = -camBack[2], ll = Math.hypot(lookX, lookZ) || 1;
@@ -3935,6 +4163,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   function present() {
     if (lost || gl.isContextLost()) return;
     const cwActive = cwOn && cwReady;
+    const octopathActive = !cwActive && octopathOn && octopathStrength > 0.001;
     const tPerf0 = cwActive && !URL_NO_SCALE ? performance.now() : 0;
 
     // Pass 0: 3D 網格的太陽陰影圖(只有建築/物件改變時才重畫)
@@ -4166,7 +4395,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
       }
     } else {
       // ======================================================================
-      // 原版 HD-2D 管線（?cw=0 或設定關閉時，即時無損對照）
+      // Octopath HD-2D path (default): clean outlines, lit sprites, FXAA and fixed post grade.
       // ======================================================================
       // Pass 3: Blit 3D Scene into Unified Composite MRT (Color + 16-bit ViewZ) with 1px Cliff Crease Outlines
       gl.bindFramebuffer(gl.FRAMEBUFFER, compFbo);
@@ -4186,7 +4415,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       drawSpriteBatch(mainList);
 
-      // Pass 5: Octopath Traveler HD-2D Post-Process (Unified 3D+2D Depth Tilt-Shift Bokeh + Golden Bloom + Sunveil + Vignette)
+      // Pass 5: Octopath post (FXAA + focus-region DoF + Bloom + fixed gamma/vignette).
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, W, H);
       gl.disable(gl.BLEND);
@@ -4196,8 +4425,26 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
       gl.uniform1f(gl.getUniformLocation(postProg, 'uFocusZ'), camDist);
       gl.uniform1f(gl.getUniformLocation(postProg, 'uDpr'), dpr);
       gl.uniform1f(gl.getUniformLocation(postProg, 'uPitch'), camPitch);
-      gl.uniform1f(gl.getUniformLocation(postProg, 'uPostFx'), dofStrength > 0.001 && qualityHigh ? 1.0 : 0.0);
-      gl.uniform1f(gl.getUniformLocation(postProg, 'uDof'), dofStrength);
+      gl.uniform1f(gl.getUniformLocation(postProg, 'uPostFx'), octopathActive ? 1.0 : 0.0);
+      gl.uniform1f(gl.getUniformLocation(postProg, 'uDof'), qualityHigh ? dofStrength : 0.0);
+      gl.uniform1f(gl.getUniformLocation(postProg, 'uOctopath'), octopathActive ? 1.0 : 0.0);
+      gl.uniform1f(gl.getUniformLocation(postProg, 'uOctoStrength'), octopathStrength);
+      const dofPreset = dofPresetForBiome(cwBiome);
+      const grade = octopathGrade(cwBiome);
+      gl.uniform4f(gl.getUniformLocation(postProg, 'uDofRecipe'), dofPreset.focusRegionRatio, dofPreset.nearTransitionRatio, dofPreset.farTransitionRatio, dofPreset.scale);
+      gl.uniform1f(gl.getUniformLocation(postProg, 'uDofFarMul'), dofPreset.farMul);
+      gl.uniform3fv(gl.getUniformLocation(postProg, 'uOctoTint'), grade.tint);
+      gl.uniform3fv(gl.getUniformLocation(postProg, 'uShadowTint'), grade.shadow);
+      gl.uniform3fv(gl.getUniformLocation(postProg, 'uMidTint'), grade.mid);
+      gl.uniform3fv(gl.getUniformLocation(postProg, 'uHighTint'), grade.high);
+      gl.uniform1f(gl.getUniformLocation(postProg, 'uColorGain'), grade.gain);
+      gl.uniform1f(gl.getUniformLocation(postProg, 'uColorGamma'), grade.gamma);
+      gl.uniform1f(gl.getUniformLocation(postProg, 'uColorSat'), grade.saturation);
+      gl.uniform1f(gl.getUniformLocation(postProg, 'uVignette'), grade.vignette);
+      gl.uniform1f(gl.getUniformLocation(postProg, 'uFringe'), grade.fringe);
+      gl.uniform1f(gl.getUniformLocation(postProg, 'uBloomGain'), grade.bloomGain);
+      gl.uniform1f(gl.getUniformLocation(postProg, 'uBloomThreshold'), grade.bloomThreshold);
+      gl.uniform1f(gl.getUniformLocation(postProg, 'uBokehScale'), dofPreset.bokehScale);
       const sunScreenX = SUN_DIR[0] * camRight[0] + SUN_DIR[2] * camRight[2];
       gl.uniform2f(gl.getUniformLocation(postProg, 'uSunCorner'), 0.5 + sunScreenX * 0.48, 0.92);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, compColorTex);
@@ -4413,6 +4660,11 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
 
   try { init(); } catch (err) { console.error('[hd2d-webgl2]', err); return null; }
 
+  function setOctopathStrength(value) {
+    octopathStrength = clamp01(value);
+    return octopathStrength;
+  }
+
   function setCwStrength(s, { fromSettings = false, userIntent = false } = {}) {
     // 網址 ?cw=0／?cw=1 只決定開場預設；玩家拉過拉桿就以玩家為準(不然拉了沒反應，看起來像壞掉)
     if (fromSettings && !userIntent && URL_CW_PINNED) return cwStrength;
@@ -4512,6 +4764,8 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     // Cinderwatch 渲染管線 API
     setCinderwatch,
     setCwStrength,
+    setOctopathStrength,
+    getOctopathStrength: () => octopathStrength,
     getCwStrength: () => cwStrength,
     isCinderwatchOn: () => cwOn && cwReady,
     isCwWeatherOn: () => cwOn && cwReady && cwWeatherOn && qualityHigh && !cwReducedMotion,
@@ -4579,11 +4833,12 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     degenStat: () => degenStat,
     setShadowClip: on => { shadowClipOn = !!on; },
     stats: () => ({
-      mode: cwOn && cwReady ? 'hd2d-cinderwatch' : 'hd2d-webgl2', lost, draws, instances: inst, shadows3D: shadow3DList.n,
+      mode: cwOn && cwReady ? 'hd2d-cinderwatch' : octopathOn ? 'hd2d-octopath' : 'hd2d-webgl2', lost, draws, instances: inst, shadows3D: shadow3DList.n,
       textures: reg.size, mb: +(bytes / 1048576).toFixed(1), uploads,
       sceneRes: [sceneW, sceneH], yawDeg: Math.round((camYaw * 180) / Math.PI), mesh3D: meshLive(),
       pitchDeg: Math.round((camPitch * 180) / Math.PI),
       cw: cwOn && cwReady, hdr: cwHdr,
+      octopath: !cwOn && octopathOn, octopathStrength,
       renderer: gl.getParameter(gl.RENDERER),
     }),
     resetStats() { for (const k in uns) delete uns[k]; uploads = 0; },

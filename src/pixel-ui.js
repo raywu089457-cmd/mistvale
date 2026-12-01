@@ -328,15 +328,14 @@ let camBarTimer=0;
 function camBarOpen(on){const bar=document.querySelector('#hd2d-cam');if(!bar)return;bar.classList.toggle('open',!!on);bar.querySelector('[data-action=camMenu]')?.setAttribute('aria-expanded',String(!!on));clearTimeout(camBarTimer);if(on)camBarTimer=setTimeout(()=>{if(document.activeElement?.matches?.('.cam-range')&&document.querySelector('.cam-range:active'))camBarOpen(true);else camBarOpen(false);},8000);}
 // 2026-11-28 鏡頭拉桿:俯仰(度,13~68)與景深(%,0 關~125)。拖曳時即時套用,放開(change)才存進設定;R／F 與雙指改俯仰時拉桿跟著動,穩定後也存
 const CAM_PITCH_DEFAULT=32.1;let camPitchSeen=null;
-// 2026-11-23 Cinderwatch 強度拉桿(0–100)。存 localStorage 而不是存檔(跟音效同一個做法:换裝置要重設，不影響舊存檔格式)。
-const CW_STRENGTH_KEY='mistvale-cw-strength';
-function cwStrengthPct(){try{const raw=localStorage.getItem(CW_STRENGTH_KEY);if(raw!==null){const v=Number(raw);if(Number.isFinite(v))return Math.round(Math.max(0,Math.min(100,v)));}}catch{}
-  
-  return (game?.state?.settings?.cwMode===false)?0:30;}   // 舊存檔只有開/關:關過的全部當 0，開著的給 70%(看得出來又不夸張)
-document.addEventListener('input',e=>{const el=e.target?.closest?.('[data-cw-slider]');if(!el)return;const v=Number(el.value);
-  world?.hd2dRenderer?.()?.setCwStrength?.(v/100,{userIntent:true});
+// Octopath render strength (0–100), stored outside the save format like the audio setting.
+const OCTOPATH_STRENGTH_KEY='mistvale-octopath-strength';
+function octopathStrengthPct(){try{const raw=localStorage.getItem(OCTOPATH_STRENGTH_KEY);if(raw!==null){const v=Number(raw);if(Number.isFinite(v))return Math.round(Math.max(0,Math.min(100,v)));}}catch{}
+  return 100;}
+document.addEventListener('input',e=>{const el=e.target?.closest?.('[data-octopath-slider]');if(!el)return;const v=Number(el.value);
+  world?.hd2dRenderer?.()?.setOctopathStrength?.(v/100);
   el.setAttribute('aria-valuetext',v+'%');const out=el.parentElement?.querySelector('output');if(out)out.textContent=v+'%';});
-document.addEventListener('change',e=>{const el=e.target?.closest?.('[data-cw-slider]');if(!el)return;try{localStorage.setItem(CW_STRENGTH_KEY,String(Number(el.value)));}catch{}});
+document.addEventListener('change',e=>{const el=e.target?.closest?.('[data-octopath-slider]');if(!el)return;try{localStorage.setItem(OCTOPATH_STRENGTH_KEY,String(Number(el.value)));}catch{}});
 function camSlidersSync(force){const pr=document.querySelector('#cam-pitch'),dr=document.querySelector('#cam-dof'),nr=document.querySelector('#cam-night'),hd=world?.hd2dRenderer?.();if(!pr||!dr)return;const o=game?.state?.settings||{};
   const set=(el,v,txt)=>{if(document.activeElement===el&&!force)return;el.value=String(v);el.setAttribute('aria-valuetext',txt);const out=el.parentElement?.querySelector('output');if(out)out.textContent=el===pr?v+'°':v+'%';};
   if(hd){const deg=hd.pitch()*180/Math.PI;set(pr,Math.round(deg),Math.round(deg)+' 度');
@@ -989,7 +988,7 @@ function modalHTML(type){const s=game.state;
  }
  if(type==='settings'){const o=(s.settings||{}),on=settingsOpen,seg=(key,opts,cur)=>`<div class="seg" data-key="${key}">${opts.map(([v,label])=>`<button class="pixel-button ${String(cur)===String(v)?'gold':''}" data-action="setOpt" data-key="${key}" data-value="${v}" aria-pressed="${String(cur)===String(v)}">${label}</button>`).join('')}</div>`;
    const summary=[`畫質 ${o.quality==='low'?'低':'高'}`,`解析度 ${o.dpr==='auto'?'自動':(o.dpr||'1.5')+'x'}`,`幀率 ${o.fps===60?60:30}`,`影子 ${o.shadows===false?'關':'開'}`].join(' · ');
-   const cwPct=cwStrengthPct();
+   const octopathPct=octopathStrengthPct();
    const feelSummary=[`震動 ${o.shake===false?'關':'開'}`,`音效 ${sfxMuted()?'關':'開'}`].join(' · ');
    return `<section class="set-sec" data-sec="perf"><h4 class="set-sec-h"><span>畫面與效能</span><small>${summary}</small></h4><div class="setting-row"><div><strong>畫質與效能</strong><small>手機發燙就往下調：解析度 → 幀率 → 動態影子，這三個最吃電。</small></div><button class="pixel-button" data-action="toggleQuality" aria-expanded="${on}">${on?'收起':'調整'}</button></div>
    ${on?`<div class="setting-group">
@@ -997,7 +996,7 @@ function modalHTML(type){const s=game.state;
    <div class="setting-row"><div><strong>解析度</strong><small>畫布像素密度。1x 最省電（像素圖邊緣較粗）；2x 最清楚但最燙。</small></div>${seg('dpr',[['auto','自動'],['1','1x'],['1.5','1.5x'],['2','2x']],o.dpr||'auto')}</div>
    <div class="setting-row"><div><strong>幀率</strong><small>30 幀省電；60 幀順暢，但耗電與發熱大約多一倍。</small></div>${seg('fps',[[30,'30'],[60,'60']],o.fps||30)}</div>
    <div class="setting-row"><div><strong>動態影子</strong><small>角色與建築的投影。關掉可少一層貼圖，手機明顯更涼。</small></div>${seg('shadows',[[1,'開'],[0,'關']],o.shadows===false?0:1)}</div>
-   <div class="setting-row"><div><strong>Cinderwatch 渲染</strong><small>往右拉：程序材質凹凸、環境遮蔽、光霧、HDR 輝光與暖調越明顯；拉到 0 = 原版 HD-2D（乾淨、邊緣利）。拖動即時套用，放開才存。</small></div><div class="cw-slider"><input type="range" id="cw-strength" class="cam-range" min="0" max="100" step="5" value="${cwPct}" data-cw-slider aria-label="Cinderwatch 渲染強度" aria-valuetext="${cwPct}%"><output for="cw-strength" class="cw-val">${cwPct}%</output></div></div>
+   <div class="setting-row"><div><strong>歧路旅人渲染</strong><small>固定曝光、FXAA、分層景深、柔和輝光與網點淡出。往右拉效果更明顯；拉到 0 = 乾淨 HD-2D。拖動即時套用，放開才存。</small></div><div class="cw-slider"><input type="range" id="cw-strength" class="cam-range" min="0" max="100" step="5" value="${octopathPct}" data-octopath-slider aria-label="歧路旅人渲染強度" aria-valuetext="${octopathPct}%"><output for="cw-strength" class="cw-val">${octopathPct}%</output></div></div>
     
      </div>`:''}
    ${uiScaleRow()}</section>
@@ -1607,7 +1606,7 @@ document.addEventListener('keydown',e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRi
   const list=[...document.querySelectorAll('[data-uiscale-step]')].filter(x=>!x.disabled),i=list.indexOf(b);if(i<0)return;e.preventDefault();
   list[(i+(e.key==='ArrowRight'?1:list.length-1))%list.length].focus();});
 function applySettings({cwUser=false}={}){const o=game?.state?.settings||{};try{sfxMuted(localStorage.getItem('mistvale-sfx')==='0');}catch{}world?.setQuality?.(o.quality!=='low');world?.setDpr?.(o.dpr||'auto');world?.setShadows?.(o.shadows!==false);world?.setDither?.(false);   // 復古抖動開關已移除(2026-11-23):一律關，舊存檔的 dither:true 也不再套用
- world?.hd2dRenderer?.()?.setCwStrength?.(cwStrengthPct()/100,{fromSettings:true,userIntent:cwUser});{const hd=world?.hd2dRenderer?.();if(hd){const want=Number.isFinite(o.camPitch)?o.camPitch:CAM_PITCH_DEFAULT;if(Math.abs(hd.pitch()*180/Math.PI-want)>0.05)world.setPitchDeg(want,true);world.setDof?.((Number.isFinite(o.dof)?o.dof:100)/100);camPitchSeen=null;}}fpsTarget=o.fps===60?60:30;applyUiScale(o.uiScale);}
+ world?.hd2dRenderer?.()?.setOctopathStrength?.(octopathStrengthPct()/100);{const hd=world?.hd2dRenderer?.();if(hd){const want=Number.isFinite(o.camPitch)?o.camPitch:CAM_PITCH_DEFAULT;if(Math.abs(hd.pitch()*180/Math.PI-want)>0.05)world.setPitchDeg(want,true);world.setDof?.((Number.isFinite(o.dof)?o.dof:100)/100);camPitchSeen=null;}}fpsTarget=o.fps===60?60:30;applyUiScale(o.uiScale);}
 let fpsTarget=30;
 function hunterCycleOrder(){const all=game.state.hunters||[],list=rosterList(all);return list.some(x=>x.id===hc.id)?list:all;}
 function cycleHunter(dir){const list=hunterCycleOrder();if(list.length<=1)return;const i=list.findIndex(x=>x.id===hc.id),next=list[(Math.max(0,i)+dir+list.length)%list.length];if(next)openHunter(next.id,true);}
