@@ -70,7 +70,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
   let rendererName = '';
   let wantTier = 'auto', tier = TIERS.high, highQ = true;
   // ?cw=0 = 開場效果強度 0(舊管線的「關」),玩家在設定頁拉過就蓋過網址
-  let strength = /[?&]cw=0\b/.test(QS) ? 0 : 1, dof = 1, night = 0, nightT = 0, nightBright = 0.35, ditherOn = false;
+  let strength = /[?&]cw=0\b/.test(QS) ? 0 : 1, dof = 1, night = 0, nightT = 0, nightBright = 0.35, ditherOn = false, flareOn = true;
   let lost = false, W = 800, H = 500, elapsed = 0, frame = 0, lastT = 0;
   let iw = 0, ih = 0, T = null, P = {}, variants = new Map(), emptyVao = null;
   let groundTex = null, villageTex = null, hasGround = false, hasVillage = false, groundBox = [0, 0, 1, 1], villageBox = [0, 0, 1, 1];
@@ -551,12 +551,12 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
   // T15:光暈來源 = 點光源清單(爐火/燈籠/水晶/首領)+ 離鏡頭近的街燈 + 太陽。強度曲線在 flares.js:flareIntensity
   const flarePick = [];
   function drawFlares(hdr, dt) {
-    if (strength < 0.01 || debugView) return 0;
+    if (strength < 0.01 || debugView || !flareOn) return 0;
     flares.begin();
     const base = { night, wet, sunY: st.sunDir[1], strength };
     for (const L of pts) {
       const kind = L.cb > L.cr ? FLARE_KIND.crystal : L.cg < 0.7 && L.cb < 0.35 ? FLARE_KIND.fire : FLARE_KIND.lantern;
-      const m = kind === FLARE_KIND.fire ? 1.5 : kind === FLARE_KIND.crystal ? 1.3 : 1.1, y = terrainHeight(L.x, L.z) + (L.lift ?? 1.45);
+      const m = kind === FLARE_KIND.fire ? 1.0 : kind === FLARE_KIND.crystal ? 1.0 : 0.9, y = terrainHeight(L.x, L.z) + (L.lift ?? 1.45);
       flares.add({ key: 'p' + L.x.toFixed(1) + ',' + L.z.toFixed(1), x: L.x, y, z: L.z, r: L.cr ?? 1, g: L.cg ?? 0.78, b: L.cb ?? 0.42, intensity: flareIntensity(kind, base) * m,
         kind, radius: kind === FLARE_KIND.fire ? 2.6 : 1.9, minPx: 14, maxPx: 120, tol: kind === FLARE_KIND.crystal ? 2.5 : 3.5 });
     }
@@ -565,7 +565,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
       flarePick.length = 0;
       for (let i = 0; i < lamps.length; i++) { const l = lamps[i], d = (l.x - c.x) ** 2 + (l.z - c.z) ** 2; if (d < 45 * 45) { l._d = d; flarePick.push(l); } }
       flarePick.sort((a, b) => a._d - b._d);
-      for (let i = 0; i < flarePick.length && i < 10; i++) { const l = flarePick[i]; flares.add({ key: 'l' + l.x.toFixed(1) + ',' + l.z.toFixed(1), x: l.x, y: l.y, z: l.z, r: 1.0, g: 0.74, b: 0.40, intensity: lk * 1.5, kind: FLARE_KIND.lamp, radius: 1.2, minPx: 9, maxPx: 80, tol: 1.0 }); }
+      for (let i = 0; i < flarePick.length && i < 10; i++) { const l = flarePick[i]; flares.add({ key: 'l' + l.x.toFixed(1) + ',' + l.z.toFixed(1), x: l.x, y: l.y, z: l.z, r: 1.0, g: 0.74, b: 0.40, intensity: lk * 1.0, kind: FLARE_KIND.lamp, radius: 1.2, minPx: 9, maxPx: 80, tol: 1.0 }); }
     }
     const sk = flareIntensity(FLARE_KIND.sun, base), sd = st.sunDir, far = cam.far * 0.8;
     if (sk > 0.002) flares.add({ key: 'sun', x: cam.pos[0] + sd[0] * far, y: cam.pos[1] + sd[1] * far, z: cam.pos[2] + sd[2] * far, r: 1.0, g: 0.86, b: 0.62, intensity: sk, kind: FLARE_KIND.sun, radius: 0, minPx: 240, maxPx: 240, tol: cam.far * 0.08 });
@@ -612,6 +612,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     if (!o || typeof o !== 'object') return cwStats();
     if (typeof o.quant === 'boolean') ditherOn = o.quant;
     if (typeof o.weather === 'boolean') weather.setOn(o.weather);
+    if (typeof o.flares === 'boolean') flareOn = o.flares;   // 驗收/截圖對照用
     if (typeof o.particles === 'boolean' || typeof o.seaMask === 'boolean') weather.setDebug(o);   // 驗收用:只關新管線粒子 / 關水面遮罩
     const R = { exposure: [0.2, 2.5], sat: [0.4, 1.8], vignette: [0, 2.5], ao: [0, 2.5], mist: [0, 2.5], bloom: [0, 2.5], bump: [0, 2.5] };
     for (const key in R) if (Number.isFinite(o[key])) opt[key] = Math.max(R[key][0], Math.min(R[key][1], o[key]));

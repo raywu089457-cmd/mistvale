@@ -79,7 +79,7 @@ void main() {
 
 const DRAW_VS = VS_HEAD + DECL + `
 uniform sampler2D uVis; uniform vec2 uK;   // x = 全域強度, y = 時間(平滑呼吸用)
-out vec2 vUv; out vec4 vCol; out float vKind;
+out vec2 vUv; out vec4 vCol; out float vKind; out float vPx;
 void main() {
   int i = gl_InstanceID;
   vec2 corner = vec2((gl_VertexID & 1) == 0 ? -1.0 : 1.0, (gl_VertexID >> 1) == 0 ? -1.0 : 1.0);
@@ -94,26 +94,32 @@ void main() {
   float kScale = uView.y / 900.0;
   float px = clamp(uFlS[i].x * uCamPos.w / v.z, uFlS[i].y, uFlS[i].z) * kScale;
   float breathe = vKind == 1.0 ? 1.0 + 0.035 * sin(uK.y * 4.1 + float(i) * 1.7) + 0.02 * sin(uK.y * 2.3 + float(i)) : 1.0;   // 爐火:很慢的呼吸,不是閃爍
-  vCol = vec4(uFlC[i].rgb * a * edge * breathe, 1.0);
+  vCol = vec4(uFlC[i].rgb * a * edge * breathe, 1.0); vPx = px;
   gl_Position = vec4(ndc + corner * px * 2.0 / uView.xy, 0.0, 1.0);
 }`;
 const DRAW_FS = FS_HEAD + `
-in vec2 vUv; in vec4 vCol; in float vKind; out vec4 o;
+in vec2 vUv; in vec4 vCol; in float vKind; in float vPx; out vec4 o;
+uniform float uCoreScale;   // css px → 內部像素的比例(核心大小用 css px 算,跟解析度無關)
 void main() {
   float r = length(vUv);
   if (r >= 1.0) discard;
   float edge = 1.0 - smoothstep(0.55, 1.0, r);                       // 全部在 r=1 前收成 0:沒有硬邊
-  float core = exp(-r * r * 14.0);
-  float halo = 0.30 / (1.0 + r * r * 28.0);
-  float g = (core * 0.85 + halo) * edge;
-  // 很淡的十字星芒(燈、火、水晶才有;太陽改用大圈暈)
-  float star = 0.0;
-  if (vKind != 3.0) {
-    vec2 q = abs(vUv);
-    star = (exp(-q.y * 26.0) * exp(-q.x * 2.6) + exp(-q.x * 26.0) * exp(-q.y * 2.6)) * (1.0 - smoothstep(0.35, 1.0, r)) * 0.22;
-  } else {
+  float g, star = 0.0;
+  if (vKind == 3.0) {   // 太陽:大圈暈
     g = (exp(-r * r * 5.0) * 0.7 + 0.25 / (1.0 + r * r * 8.0)) * edge;
     star = 0.06 * exp(-pow(abs(r - 0.62) * 7.0, 2.0)) * edge;     // 極淡的外環
+  } else {
+    // 核心:跟燈具本體差不多大(高斯 σ 約 3.5–5 css px,可見半徑約 6–12 px);外暈:淡而寬,跟著光源色。
+    float sigma = (vKind == 1.0 ? 5.5 : vKind == 2.0 ? 5.0 : 3.8) * uCoreScale;
+    float rp = r * vPx;
+    float core = exp(-rp * rp / (sigma * sigma));
+    float halo = 0.16 * pow(1.0 - smoothstep(0.0, 1.0, r), 2.2);
+    g = (core * 0.34 + halo) * edge;
+    // 十字星芒只留在街燈(0)與水晶(2),很淡很細
+    if (vKind == 0.0 || vKind == 2.0) {
+      vec2 q = abs(vUv);
+      star = (exp(-q.y * 40.0) * exp(-q.x * 3.2) + exp(-q.x * 40.0) * exp(-q.y * 3.2)) * (1.0 - smoothstep(0.30, 0.9, r)) * 0.07;
+    }
   }
   vec3 col = vCol.rgb * (g + star);
   o = vec4(col, 0.0);
@@ -167,7 +173,7 @@ export function createFlares(gl) {
       const pd = P.flareDraw; gl.useProgram(pd.p);
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, w, h);
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
-      gl.uniform4fv(pd.u.uFlP, P4); gl.uniform4fv(pd.u.uFlC, C4); gl.uniform4fv(pd.u.uFlS, S4); gl.uniform2f(pd.u.uK, strength, time % 600);
+      gl.uniform4fv(pd.u.uFlP, P4); gl.uniform4fv(pd.u.uFlC, C4); gl.uniform4fv(pd.u.uFlS, S4); gl.uniform2f(pd.u.uK, strength, time % 600); gl.uniform1f(pd.u.uCoreScale, (ctx.cssH || 900) / 900);
       bindTex(gl, pd, 'uVis', next.tex);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, N);
       gl.disable(gl.BLEND);
