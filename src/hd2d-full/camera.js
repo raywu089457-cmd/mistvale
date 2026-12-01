@@ -25,6 +25,7 @@ export function createCamera(terrainHeight) {
   let targetX = VC_X, targetZ = VC_Z, targetLiftY = 0;
   let camX = VC_X, camZ = VC_Z, camLiftY = 0;
   let camPitch = DEFAULT_PITCH, targetPitch = DEFAULT_PITCH;
+  let fovMul = 1;   // T41:鏡頭行為的 FOV 微調(±15%);每幀在 updateCameraBasis 之前設定,同一幀內投影/反投影用同一組
   const YAW_C = Math.cos(DEFAULT_YAW), YAW_S = Math.sin(DEFAULT_YAW);
   const c = {
     cssW: 800, cssH: 500, scale: 1.5, pos: [0, 30, 0], right: [YAW_S, 0, -YAW_C], up: [0, 1, 0], back: [0, 0, 1],
@@ -35,7 +36,7 @@ export function createCamera(terrainHeight) {
     c.cssW = Math.max(1, w); c.cssH = Math.max(1, h);
     c.scale = Math.max(0.2, scale || 1);
     c.shakeX = sx; c.shakeY = sy;
-    c.focalPx = (c.cssH * 0.5) / tanHalfFovV(c.cssW, c.cssH, camPitch);
+    c.focalPx = (c.cssH * 0.5) / (tanHalfFovV(c.cssW, c.cssH, camPitch) * fovMul);
     c.dist = c.focalPx / (WORLD_TO_LOGICAL * c.scale);
     const cp = Math.cos(camPitch), sp = Math.sin(camPitch);
     const ty = terrainHeight(camX, camZ) + camLiftY;
@@ -151,8 +152,9 @@ export function createCamera(terrainHeight) {
     if (snap) camPitch = targetPitch;
     return Math.round((targetPitch * 180) / Math.PI);
   }
+  const setFovMul = m => { fovMul = Number.isFinite(m) ? Math.max(0.85, Math.min(1.15, m)) : 1; return fovMul; };
   return Object.assign(c, {
-    update, isOccluded3D, project3D, screenPoint, unproject, panByScreen, shiftTarget, setTarget, stepCamera, setPitch,
+    update, setFovMul, getFovMul: () => fovMul, isOccluded3D, project3D, screenPoint, unproject, panByScreen, shiftTarget, setTarget, stepCamera, setPitch,
     tiltBy: (d, snap = false) => setPitch(targetPitch + d, snap),
     resetAngle: () => { targetPitch = DEFAULT_PITCH; },
     // 世界方向 → 預設等角(+45°)下的方向(dir4.js 與 pixelfx 用),固定旋轉

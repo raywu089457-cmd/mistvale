@@ -2691,6 +2691,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
   function render(){
     userScale=scale;
     if(hd2d){
+      hd2d.observeScene?.({selected,hunters:state.hunters,enemies:state.enemies,effects:state.effects,buildingPos:id=>state.layout?.[id]||BUILDINGS.find(q=>q.id===id)});   // T13/T41:選取/首領/大招的對焦演出(只讀狀態)
       hd2d.updateCameraBasis(scale,width,height,shakeX,shakeY);
       if(glGroundSeen!==groundGen){
         glGroundSeen=groundGen;

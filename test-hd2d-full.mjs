@@ -21,6 +21,8 @@ import { packMesh, pxLayer } from './src/hd2d-full/meshes3d.js';
 import { weatherLayers } from './src/hd2d-full/weather.js';
 import { skirtDepth } from './src/hd2d-full/terrain-mesh.js';
 import { interleaveMesh, MESH_STRIDE } from './src/hd2d-webgl2.js';
+import { createSceneDirector } from './src/hd2d-full/scene-director.js';
+import { createCamera } from './src/hd2d-full/camera.js';
 import { buildModel, BUILDING_KINDS, MESH_DECOR, MeshBuilder } from './src/hd2d-meshes.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -629,6 +631,72 @@ const stats = {};
   for (const b of ['snow', 'peak', 'hell', 'desert', 'heaven', 'forest', 'sea', 'village']) for (const r of [true, false]) for (const l of weatherLayers(b, r)) assert.ok(WX.WEATHER_PARAMS[l[1]], l[1]);
   // 裙邊至少蓋得住一格落差
   assert.ok(skirtDepth(4, 25) > 25); assert.ok(skirtDepth(0.5, 0) >= 1);
+}
+
+// ───────────────────────── scene-director（T13 對焦演出＋T41 鏡頭行為）─────────────────────────
+{
+  const th = () => 1;
+  const mkSnap = o => ({ terrainHeight: th, hunters: [{ id: 'h1', x: 10, z: 4 }], enemies: [], effects: [], buildingPos: id => (id === 'forge' ? { x: -5, z: 3 } : null), ...o });
+  const fakeCam = { dist: 60, project3D: (x, y, z) => ({ vz: 40 + x * 0.1 }) };
+  const d = createSceneDirector();
+  let t = 0; const tick = (snap, sec) => { for (let i = 0; i < Math.round(sec * 60); i++) { t += 1 / 60; d.observe(snap, t); } };
+  tick(mkSnap({}), 0.5);
+  assert.equal(d.focus(fakeCam), null, 'idle: no override');
+  assert.equal(d.fovMul(), 1);
+  // 選獵人 → 對焦拉到目標、光圈加深；hold 到取消
+  tick(mkSnap({ selected: 'hunter:h1' }), 1.0);
+  const f1 = d.focus(fakeCam); assert.ok(f1 && f1.dist < 60 && f1.dist > 40, 'focus toward target ' + f1?.dist); assert.ok(f1.k > 12);
+  tick(mkSnap({ selected: 'hunter:h1' }), 8);
+  assert.ok(d.focus(fakeCam).k > 12, 'select holds');
+  assert.equal(d.fovMul(), 1, 'unit selection does not touch FOV');
+  tick(mkSnap({ selected: null }), 1.5);
+  assert.equal(d.focus(fakeCam), null, 'released after deselect');
+  // 選建築 → FOV 收小（≥0.85、≤1），緩動；手動操作立刻讓位
+  tick(mkSnap({ selected: 'forge' }), 2.5);
+  const fm = d.fovMul(); assert.ok(fm < 0.97 && fm >= 0.85, 'building focus fov ' + fm);
+  d.manual(); tick(mkSnap({ selected: 'forge' }), 0.5);
+  assert.ok(d.fovMul() > 0.995, 'manual input yields immediately ' + d.fovMul());
+  tick(mkSnap({ selected: 'forge' }), 4);
+  assert.ok(d.fovMul() < 0.97, 'returns after yield window');
+  tick(mkSnap({ selected: null }), 3);
+  assert.ok(Math.abs(d.fovMul() - 1) < 0.002);
+  // 首領登場（第一次看到已在場的不演；新出現才演），演出後回到選取
+  const d2 = createSceneDirector(); let t2 = 0; const tk2 = (snap, sec) => { for (let i = 0; i < Math.round(sec * 60); i++) { t2 += 1 / 60; d2.observe(snap, t2); } };
+  tk2(mkSnap({ enemies: [{ id: 'b0', type: 'boss', hp: 10, x: 1, z: 1 }] }), 0.3);
+  assert.equal(d2.focus(fakeCam), null, 'boss already present at start: no intro');
+  tk2(mkSnap({ selected: 'hunter:h1', enemies: [{ id: 'b0', type: 'boss', hp: 10, x: 1, z: 1 }, { id: 'b1', type: 'boss', hp: 10, x: 2, z: 2 }] }), 0.9);
+  assert.equal(d2.state().name, 'bossIntro');
+  tk2(mkSnap({ selected: 'hunter:h1', enemies: [{ id: 'b0', type: 'boss', hp: 10, x: 1, z: 1 }, { id: 'b1', type: 'boss', hp: 10, x: 2, z: 2 }] }), 5);
+  assert.equal(d2.state().name, 'select', 'back to selection after intro');
+  // 大招：finisher livefx 新 id
+  const d3 = createSceneDirector(); let t3 = 0; const tk3 = (snap, sec) => { for (let i = 0; i < Math.round(sec * 60); i++) { t3 += 1 / 60; d3.observe(snap, t3); } };
+  tk3(mkSnap({}), 0.2);
+  tk3(mkSnap({ effects: [{ id: 'fx1', type: 'livefx', finisher: true, x: 3, z: 3 }] }), 0.4);
+  assert.equal(d3.state().name, 'ultimate'); assert.ok(d3.focus(fakeCam).k > 12);
+  tk3(mkSnap({ effects: [{ id: 'fx1', type: 'livefx', finisher: true, x: 3, z: 3 }, { id: 'fx2', type: 'livefx', finisher: false, x: 3, z: 3 }] }), 3);
+  assert.equal(d3.focus(fakeCam), null, 'ultimate eases back to nothing');
+  // 設定關閉／減少動態：不觸發、現有演出緩動收回
+  const d4 = createSceneDirector({ enabled: false }); d4.observe(mkSnap({ selected: 'hunter:h1' }), 0); d4.observe(mkSnap({ selected: 'hunter:h1' }), 1);
+  assert.equal(d4.focus(fakeCam), null, 'disabled'); assert.equal(d4.fovMul(), 1);
+  const d5 = createSceneDirector({ reduced: true }); d5.observe(mkSnap({ selected: 'forge' }), 0); d5.observe(mkSnap({ selected: 'forge' }), 2);
+  assert.equal(d5.focus(fakeCam), null, 'reduced motion'); assert.equal(d5.fovMul(), 1);
+  d.setEnabled(false); tick(mkSnap({ selected: 'hunter:h1' }), 3); assert.equal(d.focus(fakeCam), null, 'setEnabled(false) eases out');
+  // 鏡頭：FOV 微調下 project3D/unproject 仍互逆、地面大小不變、方位角不動
+  const cam = createCamera(() => 1);
+  const probe = (m) => {
+    cam.setFovMul(m); cam.update(1.5, 960, 540, 0, 0);
+    let maxErr = 0;
+    for (const [x, z] of [[-15, 0], [-5, 8], [10, -6], [-30, 12]]) {
+      const p = cam.project3D(x, 1, z, false), u = cam.unproject(p.x, p.y);
+      maxErr = Math.max(maxErr, Math.hypot(u.x - x, u.z - z));
+    }
+    return { maxErr, dist: cam.dist, focal: cam.focalPx, yaw: cam.yaw() };
+  };
+  const a0 = probe(1), a1 = probe(0.88), a2 = probe(1.15);
+  for (const a of [a0, a1, a2]) assert.ok(a.maxErr < 0.05, 'roundtrip ' + a.maxErr);
+  assert.ok(a1.focal > a0.focal && a2.focal < a0.focal && a1.yaw === a0.yaw);
+  cam.setFovMul(5); assert.equal(cam.getFovMul(), 1.15); cam.setFovMul(0.1); assert.equal(cam.getFovMul(), 0.85);
+  stats.sceneDirector = 'ok';
 }
 
 console.log(`PASS: hd2d-full modules — params(PG ${PARAMS.PG_FLOATS} floats, time sweep step ${stats.timeStep.toFixed(3)}), LUT ×40 (${stats.lutBuildMs.toFixed(1)} ms each, skin hue ${stats.skinHue.map(v => v.toFixed(1)).join('..')}°), `

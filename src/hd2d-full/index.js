@@ -15,6 +15,7 @@ import { lookAt } from './atmosphere.js';
 import { createParams, SLOT_NAMES } from './params.js';
 import { lutFor } from './lut.js';
 import { createGovernor } from './governor.js';
+import { createSceneDirector } from './scene-director.js';
 import { createTerrain, TERRAIN_PROGRAMS, LOD_HALF } from './terrain-mesh.js';
 import { createMeshes, MESH_PROGRAMS } from './meshes3d.js';
 import { createShadows, SHADOW_PROGRAMS } from './shadows.js';
@@ -81,7 +82,9 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
   // T22:緩動過的 PG 狀態(地區切換是跳的,這裡補一層短時間常數)
   let st = null, hasPhase = false;
   // 對焦掛點(T13):setFocus({dist, range, tilt, k}) 覆寫對焦;null = 對焦在鏡頭目標
-  let focusOverride = null;
+  let focusOverride = null, lastCamScale = 0;
+  // T13/T41:選取/首領/大招的對焦演出與 FOV 微調(scene-director.js)。減少動態偏好時關閉
+  const director = createSceneDirector({ reduced: !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches });
 
   // T40:動態解析度。有 GPU 計時就看 GPU 毫秒(跟垂直同步無關,升降都可靠);沒有就看幀距,拿遊戲自己的幀率上限當目標
   let frameTarget = 33.3;
@@ -376,10 +379,11 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     FB.set('uFogP', c.dist + 35, 1 / 30, c.dist, c.far);
     FB.set('uNight', night, nightBright, 0, 0);
     FB.set('uFx', strength, offBits, tier.pom, 0);
-    const f = focusOverride;
     // 拉近時死區收窄(前後景有散景);平常視角只糊上下兩帶,村莊與角色清楚(T18)
     const half = cam.cssH / (2 * WORLD_TO_LOGICAL * cam.scale), near = 1 - sstep(8, 22, half);
-    FB.set('uFocus', f?.dist ?? c.dist, f?.range ?? 0.17 - 0.11 * near, offBits & FEATURE_BITS.tilt ? 0 : f?.tilt ?? 1.7, (f?.k ?? 12 + 10 * near) * dof * (0.25 + 0.75 * k));
+    const defF = { range: 0.17 - 0.11 * near, tilt: 1.7, k: 12 + 10 * near };
+    const f = focusOverride || director.focus(cam, defF);   // 演出中:以預設值為底只動對焦距離、移軸帶、光圈(T13),沒演出時 null
+    FB.set('uFocus', f?.dist ?? c.dist, f?.range ?? defF.range, offBits & FEATURE_BITS.tilt ? 0 : f?.tilt ?? defF.tilt, (f?.k ?? defF.k) * dof * (0.25 + 0.75 * k));
     FB.set3('uSun', st.keyDir, 0);
     const n = fillLights(), kc = st.keyColor, ki = st.keyIntensity;
     FB.set('uSunCol', kc[0] * ki, kc[1] * ki, kc[2] * ki, n);
@@ -607,8 +611,11 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     meshStats: () => ({ ...meshes.stat, on: meshes.live, ready: meshes.ready, smapSize: shadows.size, smapRenders: shadows.stat.redraws, decorCount: meshes.decorCount }),
     get lost() { return lost || gl.isContextLost(); },
     terrainHeight, syncGroundCanvases,
-    updateCameraBasis: cam.update, stepCamera: cam.stepCamera, project3D: cam.project3D, isOccluded3D: cam.isOccluded3D, screenPoint: cam.screenPoint, unproject: cam.unproject,
-    panByScreen: cam.panByScreen, shiftTarget: cam.shiftTarget, setTarget: cam.setTarget, setPitch: cam.setPitch, tiltBy: cam.tiltBy, resetAngle: cam.resetAngle,
+    updateCameraBasis: (scale, ...r) => { if (Math.abs(scale - lastCamScale) > 1e-4) { if (lastCamScale) director.manual(); lastCamScale = scale; } return cam.update(scale, ...r); },
+    stepCamera: cam.stepCamera, project3D: cam.project3D, isOccluded3D: cam.isOccluded3D, screenPoint: cam.screenPoint, unproject: cam.unproject,
+    // 玩家手動平移/縮放/俯仰 → 鏡頭微調立刻讓位(T41)
+    panByScreen: (...a) => { director.manual(); return cam.panByScreen(...a); }, shiftTarget: (...a) => { director.manual(); return cam.shiftTarget(...a); },
+    setTarget: cam.setTarget, setPitch: (...a) => { director.manual(); return cam.setPitch(...a); }, tiltBy: (...a) => { director.manual(); return cam.tiltBy(...a); }, resetAngle: () => { director.manual(); cam.resetAngle(); },
     rotDir: cam.rotDir, dirFromScreen: cam.dirFromScreen, screenVec: cam.screenVec, targetXZ: cam.targetXZ, yaw: cam.yaw, pitch: cam.pitch,
     camForwardXZ: () => ({ x: -cam.toCam[0], z: -cam.toCam[1], toCamX: cam.toCam[0], toCamZ: cam.toCam[1] }),
     angleState: () => ({ yawDeg: ((deg(cam.yaw()) % 360) + 360) % 360, pitchDeg: deg(cam.pitch()), target: [+cam.targetXZ().x.toFixed(2), +cam.targetXZ().z.toFixed(2)], sceneRes: [iw, ih] }),
@@ -622,6 +629,10 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     setNormals: sprites.setNormals,                                   // T03:sprite-normals.js(關掉 = 一律用著色器梯度)
     setProxyMesh: shadows.setProxyMesh,                               // T06:shadow-proxy.js
     setFocus: f => { focusOverride = f || null; },                    // T13:dof-director.js
+    // 每幀在 updateCameraBasis 之前呼叫:snap = {selected, hunters, enemies, effects, buildingPos(id), terrainHeight}。只讀遊戲狀態
+    observeScene: snap => { director.observe({ terrainHeight, ...snap }, performance.now() / 1000); cam.setFovMul(director.fovMul()); },
+    setFocusDirector: on => { director.setEnabled(on !== false); if (!director.isEnabled()) cam.setFovMul(1); return director.isEnabled(); },
+    directorState: () => director.state(),
     setFrameTarget: ms => { if (ms > 4) frameTarget = ms; }, governor: () => ({ tier: gov.tier(), scale: gov.scale(), avg: +gov.avgMs().toFixed(2) }),   // T40
     setTier: name => { wantTier = TIERS[name] ? name : 'auto'; return pickTier(); },   // T40:governor.js(begin() 會重配目標)
     getTier: () => tier.name,
