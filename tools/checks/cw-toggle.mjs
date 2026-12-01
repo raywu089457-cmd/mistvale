@@ -81,12 +81,12 @@ async function dragTo(page, v) {
   Math.abs((after.strength ?? -1) - 0.6) < 0.01 ? ok('重新載入後強度仍是 60') : fix(`重載後 strength=${after.strength}`);
   await page.close();
 }
-// ── E. 預設強度:新渲染器 100%(自己的 key),舊渲染器(?renderer=hd2d1)30%(舊 key,完全不動);舊 key 有值時新渲染器仍是 100% ──
+// ── E. 預設強度:新渲染器 100%(自己的 key),退路渲染器(?renderer=hd2d1)100%(mistvale-octopath-strength,2026-12-01 起);舊 key 有值時新渲染器仍是 100% ──
 {
   const strengthOf = page => page.evaluate(() => { const h = __mistvaleView.hd2dRenderer?.(); return h ? { full: !!h.isFull, s: h.getCwStrength() } : null; });
   const fresh = async qs => { const page = await open(qs); const r = await strengthOf(page); return { page, r }; };
   { const { page, r } = await fresh(''); r?.full && Math.abs(r.s - 1) < 1e-6 ? ok('乾淨 localStorage 開機:新渲染器強度 = 1') : fix(`新渲染器預設強度不是 1:${JSON.stringify(r)}`); await page.close(); }
-  { const { page, r } = await fresh('&renderer=hd2d1'); r && !r.full && Math.abs(r.s - 0.3) < 1e-6 ? ok('乾淨 localStorage 開機:舊渲染器(hd2d1)強度 = 0.3,沒被動到') : fix(`舊渲染器預設強度不是 0.3:${JSON.stringify(r)}`); await page.close(); }
+  { const { page } = await fresh('&renderer=hd2d1'); const o = await page.evaluate(() => { const h = __mistvaleView.hd2dRenderer?.(); return h ? { full: !!h.isFull, s: h.getOctopathStrength?.() } : null; }); o && !o.full && Math.abs(o.s - 1) < 1e-6 ? ok('乾淨 localStorage 開機:退路渲染器(hd2d1)強度 = 1(自己的 key),沒被動到') : fix(`退路渲染器預設強度不對:${JSON.stringify(o)}`); await page.close(); }
   { // 舊 key 有值(30、0)時,新渲染器仍是 100%;新 key 有值時照新 key
     const page = await open('');
     for (const old of ['30', '0']) {

@@ -106,12 +106,14 @@ for (const [file, label] of [['fix-c', 'FIX-C 面板 toast／資源條／切換�
   say(r.code === 0, `Z2B 建築詳情／建設／交易／倉庫／製作／委託／確認框／賣完導引 ${(r.text.match(/^ok /gm) || []).length} 項 ok${r.code ? ' — ' + (fl[0] || r.text.trim().split(/\r?\n/).pop() || '').trim().slice(0, 140) : ''} (${r.sec}s)`);
 }
 
-// 2k) Cinderwatch 渲染開關(2026-11-23):網址 ?cw=0／?cw=1 只決定開場預設，玩家在設定頁親手切換一定要生效
+// 2k) Octopath 渲染強度與 legacy Cinderwatch 網址:新拉桿要即時生效、記得、100/0 畫面不同;?cw=1 仍可回看舊管線
 //     (?cw=1 下切「關」以前被靜默忽略 → 「有跟沒有看起來差不多」的假象)，而且開與關的畫面要真的不同。自己開臨時伺服器
 {
-  const r = await run('node', ['tools/checks/cw-toggle.mjs'], 'cw-toggle.txt', { TARGET: '' });
+for (const [file, label] of [['cw-toggle', '渲染強度'], ['legacy-render-toggle', '退路渲染強度']]) {
+  const r = await run('node', [`tools/checks/${file}.mjs`], `${file}.txt`, { TARGET: '' });
   const fl = r.text.split(/\r?\n/).filter(l => /^ - /.test(l));
-  say(r.code === 0, `Cinderwatch 開關 ${(r.text.match(/^ok /gm) || []).length} 項 ok${r.code ? ' — ' + (fl[0] || r.text.trim().split(/\r?\n/).pop() || '').trim().slice(0, 140) : ''} (${r.sec}s)`);
+  say(r.code === 0, `${label} ${(r.text.match(/^ok /gm) || []).length} 項 ok${r.code ? ' — ' + (fl[0] || r.text.trim().split(/\r?\n/).pop() || '').trim().slice(0, 140) : ''} (${r.sec}s)`);
+  }
 }
 
 // 2l) 白天黑夜(2026-11-28 使用者:「只要渲染畫面要有白天黑夜，其他維持原狀」):

@@ -8,7 +8,8 @@
 | `src/pixel-data.js` (144) | 資料：BUILDINGS、CLASSES、RARITIES、TRAITS、RECIPES、DIFFICULTIES、HUNT_ZONE、SAVE_KEY |
 | `src/pixel-game.js` | 模擬核心：`createGame`、獵人 AI、戰鬥、委託、存檔、離線結算 |
 | `src/pixel-world.js` | 像素渲染：`createPixelWorld`、地面/建築/角色繪製、`drawPortrait`、地圖 |
-| `src/hd2d-webgl2.js` | **預設繪製後端**（2026-11-27 合併 exp/hd2d-webgl2）：WebGL2 光線步進 3D 地形＋直立 2D 像素看板、鏡頭方位角鎖死 +45°（2026-11-28 拿掉旋轉；只有俯仰 `setPitch/tiltBy` 與景深強度 `setDof`，設定存 `settings.camPitch`／`settings.dof`；`rotDir` 現在是固定旋轉）、移軸景深；建築只有朝鏡頭的 +x／+z 兩面有窗門木構架，背面（-x／-z）素面（`hd2d-meshes.js` 的 `faceMap().vis`）；`?renderer=gl2d` 回平面 GL、`?renderer=2d` 回 Canvas 2D。地面貼圖直接用 pixel-world 的 2D 地面畫布（沒有環村道路）；村莊石台外一圈是 `APRON_H` 平地 |
+| `src/octopath-render.js` | Octopath 參考數值與 WebGL2 換算（40° 水平 FOV、PBR 常數、PPV 景深比例、LDR Bloom、FXAA、地區色調） |
+| `src/hd2d-webgl2.js` | **預設繪製後端**：Octopath 風格 WebGL2 管線（水平 40° 透視、3D 地形＋2D 像素看板、FXAA、固定曝光、分層景深、Bloom、網點淡出）；`?cw=1` 可回看 Cinderwatch，`?octopath=0` 可關 Octopath 後處理。鏡頭方位角鎖死 +45°（2026-11-28 拿掉旋轉；只有俯仰 `setPitch/tiltBy` 與景深強度 `setDof`，設定存 `settings.camPitch`／`settings.dof`；`rotDir` 現在是固定旋轉）；建築只有朝鏡頭的 +x／+z 兩面有窗門木構架，背面（-x／-z）素面（`hd2d-meshes.js` 的 `faceMap().vis`）；`?renderer=gl2d` 回平面 GL、`?renderer=2d` 回 Canvas 2D。地面貼圖直接用 pixel-world 的 2D 地面畫布（沒有環村道路）；村莊石台外一圈是 `APRON_H` 平地 |
 | `src/pixel-ui.js` (443) | 介面與 HUD、讀取畫面 |
 | `src/pixel-index.html` / `pixel-style.css` | 介面結構與樣式 |
 | `src/pixel-icons.js` | 圖示 canvas（`iconsReady`） |

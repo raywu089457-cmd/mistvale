@@ -29,6 +29,7 @@ import { buildModel, BUILDING_KINDS, MESH_DECOR, MeshBuilder } from './src/hd2d-
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''} expected ${b} ± ${tol}, got ${a}`);
+const SLOW = process.env.CI ? 6 : 1;   // GitHub 的共用機器慢很多:耗時門檻放寬,只抓數量級的退步
 const stats = {};
 
 // ───────────────────────── params ─────────────────────────
@@ -313,7 +314,7 @@ const stats = {};
   SN.buildSpriteNormal(big, 256, 256); SN.buildSpriteNormal(big, 256, 256);
   let best = Infinity; for (let i = 0; i < 10; i++) { const t0 = performance.now(); SN.buildSpriteNormal(big, 256, 256); best = Math.min(best, performance.now() - t0); }
   stats.normalMs256 = best;   // 取最快一次:平均會被同機其他程式拖慢(2026-12-01 有一次量到 15.8)
-  assert.ok(stats.normalMs256 < 15, '256² normals ' + stats.normalMs256 + ' ms');
+  assert.ok(stats.normalMs256 < 15 * SLOW, '256² normals ' + stats.normalMs256 + ' ms');
   assert.ok(SN.SPRITE_NORMAL_GLSL.includes('spriteNormalLive'));
 }
 
@@ -512,7 +513,7 @@ const stats = {};
   let t0 = performance.now(), verts = 0;
   for (const k of kinds) { const mm = buildModel(k, 0, 1); const rr = bakeVertexGradient(mm); verts += mm.count; assert.equal(rr.ao.length, mm.count * 4); }
   stats.bakeMs = performance.now() - t0; stats.bakeVerts = verts;
-  assert.ok(stats.bakeMs < 400, 'bake all models ' + stats.bakeMs.toFixed(0) + ' ms');
+  assert.ok(stats.bakeMs < 400 * SLOW, 'bake all models ' + stats.bakeMs.toFixed(0) + ' ms');
   // 房屋實測：底部比簷下/上段暗
   const house = buildModel('house', 0, 1), hb = bakeVertexGradient(house);
   let lo = [], hi = [];

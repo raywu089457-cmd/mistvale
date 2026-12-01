@@ -339,7 +339,7 @@ try {
     rep(r.m.std > 6, `${label}: 畫面非空白 (σ ${num(r.m.std)})`);
     // 設定頁在舊管線也要有合理狀態(不報錯)
     await L.act(page, 'settings'); await page.waitForTimeout(300); await L.act(page, 'toggleQuality'); await page.waitForTimeout(300);
-    const row = await page.evaluate(() => { const t = document.querySelector('#modal-content')?.textContent || ''; return { full: /HD-2D 渲染品質/.test(t), cw: /Cinderwatch 渲染/.test(t), none: /傳統繪圖/.test(t) }; });
+    const row = await page.evaluate(() => { const t = document.querySelector('#modal-content')?.textContent || ''; return { full: /HD-2D 渲染品質/.test(t), cw: /HD-2D 渲染（相容模式）/.test(t), none: /傳統繪圖/.test(t) }; });
     rep(want === 'hd2d1' ? row.cw && !row.full : want === 'gl2d' || want === '2d' ? row.none : false, `${label}: 設定頁狀態 ${JSON.stringify(row)}`);
     rep(errs.length === 0, `${label}: 主控台零錯誤${errs.length ? ' — ' + errs[0] : ''}`);
     await ctx.close();
