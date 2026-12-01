@@ -755,6 +755,39 @@ const stats = {};
   stats.indoorFitErr = +maxErr.toFixed(3);
 }
 
+// ───────────────────────── 規格表:T01–T42 在「技術定義表」與「§2.1 實作對照表」各恰好一列 ─────────────────
+{
+  const doc = fs.readFileSync(path.join(ROOT, 'docs/HD2D-FULL.md'), 'utf8').split(/\r?\n/);
+  const ids = Array.from({ length: 42 }, (_, i) => 'T' + String(i + 1).padStart(2, '0'));
+  const expand = cell => {   // 'T16–T18' → T16 T17 T18;'T22、T23' → T22 T23
+    const out = [];
+    for (const part of cell.split('、')) {
+      const m = part.trim().match(/^T(\d\d)(?:[–-]T(\d\d))?$/);
+      if (!m) return null;
+      for (let k = +m[1]; k <= +(m[2] || m[1]); k++) out.push('T' + String(k).padStart(2, '0'));
+    }
+    return out;
+  };
+  const defs = [], impl = [];
+  for (const line of doc) {
+    if (!line.startsWith('| T')) continue;
+    const cells = line.split('|').map(c => c.trim());
+    const idc = expand(cells[1]); if (!idc) continue;
+    // 定義表第二欄是章節(§…),實作對照表第二欄是狀態(完成/部分/未…)
+    if (cells[2].startsWith('§')) defs.push(...idc); else impl.push({ ids: idc, status: cells[2] });
+  }
+  const count = arr => { const m = {}; for (const x of arr) m[x] = (m[x] || 0) + 1; return m; };
+  const cd = count(defs), ci = count(impl.flatMap(r => r.ids));
+  for (const id of ids) {
+    assert.equal(cd[id], 1, `定義表 ${id} 應恰好一列(現在 ${cd[id] || 0})`);
+    assert.equal(ci[id], 1, `§2.1 ${id} 應恰好一列(現在 ${ci[id] || 0})`);
+  }
+  assert.equal(Object.keys(cd).length, 42); assert.equal(Object.keys(ci).length, 42);
+  assert.ok(impl.every(r => /^(完成|部分|未)/.test(r.status)), '§2.1 狀態欄要寫 完成/部分/未…');
+  for (const r of impl) if (/^(T13|T15|T41)/.test(r.ids[0])) assert.ok(r.status.startsWith('完成'), r.ids[0] + ' 應為完成');
+  stats.specTable = 'ok';
+}
+
 console.log(`PASS: hd2d-full modules — params(PG ${PARAMS.PG_FLOATS} floats, time sweep step ${stats.timeStep.toFixed(3)}), LUT ×40 (${stats.lutBuildMs.toFixed(1)} ms each, skin hue ${stats.skinHue.map(v => v.toFixed(1)).join('..')}°), `
   + `sprite normals 256² ${stats.normalMs256.toFixed(1)} ms (mirror diff ${stats.mirrorAsym}, max adjacent angle ${stats.maxAdjacentNormalAngle.toFixed(2)} rad), `
   + `fov desktop ${stats.fov.desktop.toFixed(1)}° portrait v ${stats.fov.portrait.toFixed(1)}°, bake ${stats.bakeVerts} verts ${stats.bakeMs.toFixed(0)} ms, governor flips ${stats.governorFlips}, fx ${stats.fxCount} ids.`);

@@ -124,6 +124,18 @@ for (const [file, label] of [['fix-c', 'FIX-C 面板 toast／資源條／切換�
   say(r.code === 0, `白天黑夜(只有畫面) ${(r.text.match(/^ok /gm) || []).length} 項 ok${r.code ? ' — ' + (fl[0] || r.text.trim().split(NL).pop() || '').trim().slice(0, 140) : ''} (${r.sec}s)`);
 }
 
+// 2m) HD-2D 全套管線(2026-12-01,docs/HD2D-FULL.md §5):四時段×視窗截圖零錯誤、靜止無網點(有正對照)、天空/海無色帶、UI 文字不被調色、
+//     強度 0→100 亮度連續、各 debug view 非空白、地形無裂縫、context lost/restored、退路、設定頁控制、幀時間。quick 跑精簡版(桌機四時段＋強度＋debug view＋退路＋設定頁)。
+//     再加點擊稽核(投影往返 < 0.05、點到的 = 畫面最前面)。自己開臨時伺服器
+{
+  const NL = String.fromCharCode(10);
+  for (const [file, label] of [['hd2d-full', 'HD-2D 全套畫面'], ['hd2d-full-hit', 'HD-2D 點擊稽核']]) {
+    const r = await run('node', [`tools/checks/${file}.mjs`, ...(QUICK ? ['--quick'] : [])], `${file}.txt`, { TARGET: '' });
+    const fl = r.text.split(NL).filter(l => /^ - /.test(l));
+    say(r.code === 0, `${label}${QUICK ? '(精簡)' : ''} ${(r.text.match(/^ok /gm) || []).length} 項 ok${r.code ? ' — ' + (fl[0] || r.text.trim().split(NL).pop() || '').trim().slice(0, 140) : ''} (${r.sec}s)`);
+  }
+}
+
 // 3) 按鈕巡檢(桌機＋手機同時)
 if (!QUICK) {
   let up = false; try { up = (await fetch(TARGET.replace(/\?.*/, ''), { signal: AbortSignal.timeout(5000) })).ok; } catch { }

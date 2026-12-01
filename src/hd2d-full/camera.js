@@ -99,13 +99,13 @@ export function createCamera(terrainHeight) {
       const tMin = Math.max(0.2, P[1] > H_MAX ? (H_MAX - P[1]) / ry : 0.2);
       let tMax = Math.min(c.dist * 3 + 480, -P[1] / ry + 6.0);
       if (tMax < tMin) tMax = tMin + 120;
-      const STEPS = 72, dt = (tMax - tMin) / STEPS;
+      const STEPS = Math.min(640, Math.max(72, Math.ceil((tMax - tMin) / 0.8))), dt = (tMax - tMin) / STEPS;   // 步長 ≤ 0.8:山脊窄過步長時第一次穿過會被跳過
       let prevT = tMin;
       for (let i = 1; i <= STEPS; i++) {
         const t = tMin + dt * i;
         if (P[1] + ry * t <= terrainHeight(P[0] + rx * t, P[2] + rz * t)) {
           let a = prevT, b = t;
-          for (let k = 0; k < 7; k++) {
+          for (let k = 0; k < 16; k++) {   // 7 次在低俯角遠處會有 0.2 單位的誤差,點擊稽核要求 < 0.05
             const m = 0.5 * (a + b);
             if (P[1] + ry * m <= terrainHeight(P[0] + rx * m, P[2] + rz * m)) b = m; else a = m;
           }

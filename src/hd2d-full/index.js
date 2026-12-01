@@ -17,6 +17,7 @@ import { lutFor } from './lut.js';
 import { createGovernor } from './governor.js';
 import { createSceneDirector } from './scene-director.js';
 import { paintIndoorTone } from './indoor-tone.js';
+import { createProbe, PROBE_PROGRAMS } from './probe.js';
 import { createFlares, FLARE_PROGRAMS, flareIntensity, KIND as FLARE_KIND } from './flares.js';
 import { createTerrain, TERRAIN_PROGRAMS, LOD_HALF } from './terrain-mesh.js';
 import { createMeshes, MESH_PROGRAMS } from './meshes3d.js';
@@ -61,7 +62,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
   const cam = createCamera(terrainHeight);
   const FB = createFrameBlock(gl), PGB = createPgBlock(gl), PG = createParams({ lampBrightness: 0.35 });
   let timer = null;
-  const flares = createFlares(gl);
+  const flares = createFlares(gl), probe = createProbe(gl);
   const terrain = createTerrain(gl), meshes = createMeshes(gl, cam, terrainHeight), shadows = createShadows(gl), weather = createWeather(gl);
   const sprites = createSprites(gl, cam, terrainHeight, { budgetMB, onProxy: (k, x, y, z, r, h) => shadows.addProxy(k, x, y, z, r, h) });
 
@@ -175,11 +176,11 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     emptyVao = gl.createVertexArray();
     FB.init(); PGB.init();
     variants = new Map(); T = null; iw = ih = 0;
-    P = compileBatch(gl, [...TERRAIN_PROGRAMS, ...MESH_PROGRAMS, ...SHADOW_PROGRAMS, ...SPRITE_PROGRAMS, ...WEATHER_PROGRAMS, ...FLARE_PROGRAMS,
+    P = compileBatch(gl, [...TERRAIN_PROGRAMS, ...MESH_PROGRAMS, ...SHADOW_PROGRAMS, ...SPRITE_PROGRAMS, ...WEATHER_PROGRAMS, ...FLARE_PROGRAMS, ...PROBE_PROGRAMS,
       ...LIGHT_PROGRAMS(tier.ao), ...POST_PROGRAMS(tier.dof)]);
     variants.set('ssao' + tier.ao, P.ssao); variants.set('dofGather' + tier.dof, P.dofGather);
     black = mkTex2D(gl, 1, 1, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, { data: new Uint8Array([0, 0, 0, 0]) });
-    terrain.init(); meshes.init(); shadows.setTier(tier.name); shadows.init(); sprites.init(); weather.init(); flares.init();
+    terrain.init(); meshes.init(); shadows.setTier(tier.name); shadows.init(); sprites.init(); weather.init(); flares.init(); probe.init();
     pxTex = pxArray(makePixelTextures());
     cloudTex = flowTex = null; uploadWorld();
     groundTex = villageTex = null; hasGround = hasVillage = false;
@@ -663,6 +664,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     setFocusDirector: on => { director.setEnabled(on !== false); if (!director.isEnabled()) cam.setFovMul(1); return director.isEnabled(); },
     paintIndoorTone: (ctx, w, h) => paintIndoorTone(ctx, w, h, strength),   // T23:地下城條(另一張 2D canvas)的室內色調
     directorState: () => director.state(), flareStats: () => flares.stats(),
+    probeAt: (sx, sy) => (T && !lost ? probe.read(P, T.G, sx / cam.cssW, 1 - sy / cam.cssH, emptyVao) : null),   // 驗收用:讀回該螢幕點上一幀實際畫出來的表面(視深 vz、材質 id)
     setFrameTarget: ms => { if (ms > 4) frameTarget = ms; }, governor: () => ({ tier: gov.tier(), scale: gov.scale(), avg: +gov.avgMs().toFixed(2) }),   // T40
     setTier: name => { wantTier = TIERS[name] ? name : 'auto'; return pickTier(); },   // T40:governor.js(begin() 會重配目標)
     getTier: () => tier.name,

@@ -49,19 +49,19 @@
 | ID | 文件章節 | 技術 | 暮影村做法 | 驗收 |
 |---|---|---|---|---|
 | T01 | §1 §2.2 | 延遲渲染 G-Buffer | 上面第 2、4 步 | `?hd2dview=albedo\|normal\|depth\|rough\|ao\|shadow\|coc\|bloom` 除錯檢視都出圖 |
-| T02 | 完成 | terrain-mesh.js:createTerrain（chunk.need、skirtDepth）；index.js:lodCam；glsl-lighting.js:ATMO_FS | 陡坡塊加密到 .25／.125 格；tools/checks/hd2d-full-cracks.mjs：島面最大高度誤差 .0408、LOD 接縫最多佔裙邊 90%、54 個角度 0 個穿透像素（變異測試：塊位移 .12 ＋拿掉裙邊 → 抓到 40,781 px）。低級（手機）最細 .25 格 |
+| T02 | §4.1 | 全 3D 場景 | 地形由光線步進改成光柵化網格（分塊＋LOD＋裙邊），與建築共用深度 | 地形高度與 `terrainHeight()` 誤差 < 0.05；無裂縫 |
 | T03 | §4.1 §6.2 | 受光 sprite＋法線貼圖＋TBN | 角色、魔物、道具立牌從 alpha＋明度即時產生法線圖（快取，跟貼圖同生命週期），進 G-Buffer 受光 | 同一張圖，左右兩邊各放一盞燈，亮面換邊 |
 | T04 | §6.1 | Y 軸 billboard | 直立平面，只繞 Y 朝鏡頭；像素深度用直立平面算 | 俯仰 13°→68° 掃描，sprite 不切進地面、不穿牆 |
 | T05 | §4.1 | 部位拆分角色 | HeroLoom 既有分層；法線在合成後的整張圖上產生，換裝自動更新 | 換裝後法線跟著變 |
 | T06 | §4.2 | 陰影代理幾何 | 角色／魔物膠囊＋頭部塊、道具低模代理，只進陰影圖不進畫面 | 腳下影子有體積輪廓；角色本身畫面上看不到代理 |
-| T07 | 完成 | meshes3d.js:packMesh、draw(part)；shadows.js 動態層 | 會擺的三角形排後段、每幀只進動態層，靜態級不重畫；w2a/onoff-sway.png；單元測試 packMesh |
+| T07 | §4.2 | 影子跟風擺動 | 樹／布幔的陰影頂點跑同一個風函式 | 兩幀相差，影子位移與樹冠同相 |
 | T08 | §2.2 | CSM | 2–3 級串接，texel snap，PCF 5×5／旋轉 Poisson | 平移鏡頭影子不閃、級間無接縫 |
 | T09 | §6.3 | 接觸陰影 SSCS | 深度緩衝短射線 8–12 步，只管腳下／牆角 | 開關差異圖只在接觸處 |
 | T10 | §4.1 | 角色接收場景陰影 | sprite 在光照 pass 取 CSM，取樣點用腳底錨點＋高度 | 站進建築陰影會變暗 |
 | T11 | §6.5 | 冷色前景補光 | 半球環境光＋鏡頭方向補光，時段驅動 | 背光時角色不死黑 |
 | T12 | §4.3 | DOF／NotDOF 分流 | 半透明分兩個 pass，資料表指定特效屬於哪邊 | 遠景煙被模糊、選取光暈銳利 |
 | T13 | §4.3 | 特效景深演出 | DOF director：選取單位／首領登場／大招時對焦拉近，結束收回（緩動） | 腳本觸發時 CoC 曲線正確；可在設定關閉 |
-| T14 | 完成 | sprites.js 特效著色器的深度淡出；weather.js＋weather-particles.js（取代舊天氣粒子） | w2a/onoff-weather.png |
+| T14 | §4.3 | 軟粒子深度淡出 | 特效與地形相交處淡出 | 交線無硬邊 |
 | T15 | §4.3 | GPU 光暈（Flare） | 燈籠、太陽、水晶的螢幕空間光暈（NotDOF） | 被建築擋住時消失 |
 | T16 | §6.4 | 薄透鏡 CoC | `A·f·abs(P−z)/(z·(P−f))`，signed | 單元測試 |
 | T17 | §6.4 | 黃金角散景＋IGN | 近／遠分層，前景不漏到清楚背景 | 無環狀、無顆粒 |
@@ -100,24 +100,24 @@
 | ID | 狀態 | 檔案:函式 | 證據／還缺什麼 |
 |---|---|---|---|
 | T01 | 完成 | index.js:present、mkGBuffer；glsl-common.js:GOUT_GLSL；glsl-post.js:DEBUG_FS | dbg-*.png 八個檢視 |
-| T02 | 部分 | terrain-mesh.js:createTerrain；index.js:lodCam；glsl-lighting.js:ATMO_FS | 走動島面固定 .5 格：平均誤差 .002，99.5% < .05，最陡坡單點到 .39（雙線性 vs 三角形）；拉近用 .25 格最大 .094 |
+| T02 | 完成 | terrain-mesh.js:createTerrain（chunk.need、skirtDepth）；index.js:lodCam；glsl-lighting.js:ATMO_FS | 陡坡塊加密到 .25／.125 格；tools/checks/hd2d-full-cracks.mjs：島面最大高度誤差 .0408、LOD 接縫最多佔裙邊 90%、54 個角度 0 個穿透像素（變異測試：塊位移 .12 ＋拿掉裙邊 → 抓到 40,781 px）。低級（手機）最細 .25 格 |
 | T03 | 完成 | sprites.js（每格法線、2.5 ms／幀預算）；sprite-normals.js | dbg-normal.png |
 | T04 | 完成 | sprites.js 立牌頂點與 gl_FragDepth | d-p13、d-day、d-p68 |
 | T05 | 完成 | sprites.js:cellHint；pixel-world.js:drawBodySliced 的 frameCell | 合成後整格算法線 |
 | T06 | 完成 | shadows.js:addProxy；sprites.js:castShadow3D | 代理只進陰影圖 |
-| T07 | 部分 | meshes3d.js:meshShadow 的 uSway | 目前 uSway = 0（影子不擺，換取靜態快取），第二波接 |
+| T07 | 完成 | meshes3d.js:packMesh、draw(part)；shadows.js 動態層 | 會擺的三角形排後段、每幀只進動態層，靜態級不重畫；w2a/onoff-sway.png；單元測試 packMesh |
 | T08 | 完成 | shadows.js；glsl-lighting.js:sunVis、csmLevel | 靜止時 0 次重畫 |
 | T09 | 完成 | glsl-lighting.js:sscs | |
 | T10 | 完成 | glsl-lighting.js:sunVis(sprite) | 腳底錨點＋高度 |
 | T11 | 完成 | glsl-lighting.js:hemiAmbient；params.js fill | |
 | T12 | 完成 | index.js:present 的 fx 前後兩段；fx-table.js:fxPass | |
-| T13 | 未接 | dof-director.js | 掛點 index.js:setFocus({dist,range,tilt,k}) |
-| T14 | 完成 | sprites.js 特效著色器的深度淡出 | |
-| T15 | 未做 | | 掛點 index.js:present 的 late 特效段 |
+| T13 | 完成（第二波 B） | scene-director.js:createSceneDirector（用 dof-director.js）；index.js:observeScene → uFocus 的 `director.focus(cam, 預設移軸值)`(以 A 加強後的預設值為底,只動對焦距離、移軸帶、光圈)；pixel-world.js render() 前一行 `hd2d.observeScene` | 選取獵人／魔物／建築（持續到取消）、首領登場、大招（livefx.finisher）；設定「鏡頭對焦演出」可關、`prefers-reduced-motion` 自動關；只讀既有狀態。證據 test-hd2d-full.mjs scene-director 段、hd2d-full.mjs 第 7 段、output/hd2d-full/w2b/dir-*.png |
+| T14 | 完成 | sprites.js 特效著色器的深度淡出；weather.js＋weather-particles.js（取代舊天氣粒子） | w2a/onoff-weather.png |
+| T15 | 完成（第二波 B） | flares.js:createFlares／flareIntensity；index.js:drawFlares（bloom 之前、DOF 之後） | 燈籠／爐火／水晶／太陽／路燈；5×5 深度取樣的遮擋查詢、可見度 ping-pong 緩動（入 0.2 s／出 0.1 s）；夜晚明顯、白天克制。證據 hd2d-full.mjs 第 7 段（可見度 0..1、逐幀連續）、flare-*.png |
 | T16–T18 | 完成 | glsl-post.js:cocAt、DOF_*；optics.js | dbg-coc.png；w2a/onoff-tilt.png、d-3x |
 | T19、T20 | 完成 | glsl-post.js:BLOOM_*、GRADE_FS | 白天草地不泛白 |
 | T21 | 完成 | index.js:stepLut；lut.js；glsl-post.js:lut | 時段與地區都混合 |
-| T22、T23 | 完成 | params.js；glutil.js:createPgBlock；index.js:setTimeOfDay | 室內參數有，場景還沒有呼叫點（setIndoor） |
+| T22、T23 | 完成 | params.js；glutil.js:createPgBlock；index.js:setTimeOfDay；indoor-tone.js:paintIndoorTone（地下城條）；pixel-world.js drawDungeonStrip 一行 `hd2d?.paintIndoorTone` | 地下城條是另一張 2D canvas:以同一組 LUT(mountain/dusk)擬合 a·in+b,multiply＋lighter＋暗角,每幀 < 0.2 ms,跟效果強度連動、文字之前貼。證據 indoor-on/off.png |
 | T24 | 完成 | pixel-tex.js（16 層 128²）；glsl-materials.js:pxTap、tapOf、texMul | 地形／建築／樹／岩石／屋頂全走 12.73 px/單位；w2a/onoff-tex.png |
 | T25 | 完成 | glsl-materials.js:pomWalk、pomShade；villageGround；shadeMesh | 石板路高度由畫布明度＋石縫推；自陰影；距離淡出；低級 0 步；w2a/onoff-pom.png |
 | T26 | 完成 | 只用在過渡 | 見原則 3 |
@@ -131,7 +131,8 @@
 | T37 | 完成 | flow-map.js → flowTex；glsl-lighting.js:flowRipple | 柔和寬高光、兩相位混合；w2a/onoff-flow.png |
 | T39 | 完成 | glsl-post.js:EASU_FS、RCAS_FS | d-phone.png（0.6×） |
 | T40 | 完成 | index.js:governorStep；governor.js | 級距 1／.85／.72／.6 |
-| T41 | 未接 | cameras.js | |
+| T41 | 完成（第二波 B） | scene-director.js（focusBuilding／boss 行為）；camera.js:setFovMul（±15%、緩動）；index.js 的鏡頭包裝在手動平移／縮放／傾斜時 `director.manual()` 立刻讓出 | 只動對焦與 FOV 微調,方位角不動;FOV 微調同一幀內 project3D／unproject 一致(單元測試往返 < 0.05、hd2d-full-hit.mjs)。開場行為沒有接(沒有開場鏡頭可掛) |
+| 設定頁 | 完成（第二波 B） | pixel-ui.js:設定 > 畫面與效能（HD-2D 渲染品質、效果強度、鏡頭對焦演出） | localStorage `mistvale-hd2d-tier`／`mistvale-cw-strength`／`mistvale-hd2d-focus`,不動存檔格式;舊管線顯示舊 Cinderwatch 列;舊 key 忽略不報錯 |
 | T42 | 完成 | camera.js；optics.js:fovFor | 直向垂直 FOV 上限 45° |
 
 明確不適用（不做，原因寫在這）：引擎版本辨識、pak／加密、DLSS 二進位、Steam、CRI 音訊、Aftermath、OIDN（文件自己標「用途未證實」）。
@@ -169,6 +170,12 @@
 
 - `npm test`（含新的 `test-hd2d-full.mjs`）；`check_facing`、`check_anim`；`npm run verify:quick`。
 - `tools/checks/hd2d-full.mjs`：四時段×桌機／直向／橫向截圖、主控台零錯誤、靜止畫面無網點、天空無硬邊、介面文字未被調色、
-  效果強度 0→100 平均亮度單調連續、`?hd2dview=` 全部能出圖、幀時間。
+  效果強度 0→100 平均亮度連續、`?hd2dview=` 全部能出圖、幀時間。實作:截圖在頁面內解 PNG 分析;網點偵測器看「平坦區塊的 4×4 全域相位偏差」
+  (同相位累加,自然紋理會抵消,以「像素顆粒」開啟當正對照:內部格偏差 1.69 vs 關 0.12);色帶偵測看「同一條線上多數掃描線在同一處跳變」並有人工漸層自測;
+  地形無裂縫 = albedo 檢視裡的孤立黑洞;另有 context lost/restored、hd2dnofloat／renderer=hd2d1／gl2d／2d 退路、設定頁每個控制逐一驗證。
+- `tools/checks/hd2d-full-hit.mjs`（點擊稽核,`--old` 與舊管線逐點比對）:14 棟建築＋所有單位在預設／13°／68°／3× 縮放／直向手機;
+  投影往返 < 0.05 世界單位(往返誤差曾因 unproject 的步長/二分次數不足,在低俯角遠處到 0.2~11 單位,已在 camera.js 改為步長 ≤ 0.8 與 16 次二分);
+  點擊點的「畫面最前面」用渲染器的 G-buffer 探針 `hd.probeAt(sx, sy)`（probe.js,讀回視深與材質 id）判定。已知(pixel-world 既有、新舊管線逐點相同):
+  3D 建築的點擊框只有門口一小塊,單位整個被別棟屋身擋住時,點屋身會選到看不見的單位(occH 只看地形)。
 - 既有失敗清單（不是這個分支造成的）：touch-targets 7、stock-panel 9、panel-mobile 2、scroll-hint 6、pilot-hud 13、
   building-upgrade、build-grid、vfx-draw-order、heroloom-terrain-fence 134/136、audit_hero_sheet（walkLeft 鏡像）。
