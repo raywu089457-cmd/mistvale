@@ -150,12 +150,15 @@ try {
       await slotClick(page, s); await page.waitForTimeout(vname === 'desktop' ? 2800 : 2200);
       const buf = await shot(page, `${s}-${vname}`); const grid = await retroGrid(page);
       const mask = await hudMask(page, content(v.w, v.h));
-      const r = await an(page, buf, { all: { type: 'mean', rect: content(v.w, v.h) }, d: { type: 'dither', rect: content(v.w, v.h), grid, mask } });
+      let r = await an(page, buf, { all: { type: 'mean', rect: content(v.w, v.h) }, d: { type: 'dither', rect: content(v.w, v.h), grid, mask } });
+      // 網點是靜止的,每一張都量得到;雨絲、走動的單位不是。不合格就再拍,連三張都不合格才算(正對照:故意加的網點 12 個畫面 ×3 張全不合格)
+      const clean = d => d.blocks >= 4 && d.ph < 0.6 && d.phR < 0.3 && d.c2 < 0.6 && d.c4 < 0.6; let tries = 1;
+      while (!clean(r.d) && tries < 3) { tries++; await page.waitForTimeout(900); r = { all: r.all, d: (await an(page, await shot(page, `${s}-${vname}`), { d: { type: 'dither', rect: content(v.w, v.h), grid, mask: await hudMask(page, content(v.w, v.h)) } })).d }; }
       means[s] = r.all.mean; dith[s] = r.d;
       rep(r.all.std > 6, `${vname}/${s}: 非空白 (亮度標準差 ${num(r.all.std)})`);
       const dg = await page.evaluate(() => { const h = __mistvaleView.hd2dRenderer(), g = h.governor?.(); return `${h.isFull ? 'full' : 'old'} gov${g ? g.tier : '?'} ${h.stats().sceneRes.join('x')} ${h.cwStats().rainOn ? 'rain' : 'clear'} ${document.documentElement.classList.contains('hd2d-grade') ? 'grade-in-shader' : 'DOM-overlay'}`; });   // 失敗時要看得出是不是降級/掉 context/雨
       // 正對照(2026-12-01):輸出端故意加 ±1 階 2×2 → c2≈4;加 ±1.5 階 4×4 → c2≈3.1、ph .76–.92(只看 ph<.9 會漏掉一半)。乾淨畫面 c2 ≤ .29、c4 ≤ .39、ph ≤ .38。平坦區塊太少 = 量不到,不算過
-      rep(r.d.blocks >= 4 && r.d.ph < 0.6 && r.d.phR < 0.3 && r.d.c2 < 0.6 && r.d.c4 < 0.6, `${vname}/${s}: 靜止畫面無 2×2/4×4 網點 (4×4 全域相位偏差 螢幕格 ${num(r.d.ph)} / 內部格 ${num(r.d.phR)}; c2 ${num(r.d.c2)}, c4 ${num(r.d.c4)}; 能量 e2 ${num(r.d.e2)}, e4 ${num(r.d.e4)}, ${r.d.blocks} 平坦區塊; ${dg})`);
+      rep(clean(r.d), `${vname}/${s}: 靜止畫面無 2×2/4×4 網點 (4×4 全域相位偏差 螢幕格 ${num(r.d.ph)} / 內部格 ${num(r.d.phR)}; c2 ${num(r.d.c2)}, c4 ${num(r.d.c4)}; 能量 e2 ${num(r.d.e2)}, e4 ${num(r.d.e4)}, ${r.d.blocks} 平坦區塊; ${dg}; 第 ${tries} 張)`);
     }
     rep(means.day > means.night + 12 && means.dusk > means.late && means.day > means.dusk, `${vname}: 時段亮度 白 ${num(means.day)} > 昏 ${num(means.dusk)}, 夜 ${num(means.night)} / 深 ${num(means.late)}`);
     if (vname === 'desktop') {
@@ -180,7 +183,9 @@ try {
   if (sec(2)) {
     const ctx = await L.newCtx(b, L.VIEWS.desktop), page = await ctx.newPage(), errs = []; watch(page, errs);
     await L.boot(page, base); await page.waitForTimeout(1200);
-    await slotClick(page, 'dusk'); await page.waitForTimeout(2500);
+    // 暫停並固定晴天:開機約 24 秒(遊戲時間)雨會停,那一刻亮度自己掉 5 階再回升,會被誤當成強度跳變(2026-12-01 查到)。再等 12 秒讓地面乾得差不多
+    await page.evaluate(() => { __mistvaleGame.state.paused = true; __mistvaleGame.state.time = 60; });
+    await slotClick(page, 'dusk'); await page.waitForTimeout(12000);
     const seq = [], r0 = content(1440, 900);
     for (let s = 0; s <= 100; s += (QUICK ? 20 : 10)) {
       await hd(page, 'setCwStrength', s / 100, { userIntent: true }); await page.waitForTimeout(900);
@@ -189,7 +194,7 @@ try {
       seq.push(ms.sort((a, c) => a - c)[1]);
     }
     const steps = seq.slice(1).map((v, i) => Math.abs(v - seq[i])), range = Math.max(...seq) - Math.min(...seq);
-    rep(Math.max(...steps) <= Math.max(3.5, range * 0.55), `強度 0→100 平均亮度連續:${seq.map(v => v.toFixed(1)).join(' → ')} (最大一步 ${num(Math.max(...steps))}, 範圍 ${num(range)})`);
+    rep(Math.max(...steps) <= 3.5, `強度 0→100 平均亮度連續:${seq.map(v => v.toFixed(1)).join(' → ')} (最大一步 ${num(Math.max(...steps))}, 範圍 ${num(range)})`);
     rep(errs.length === 0, `強度掃描: 主控台零錯誤${errs.length ? ' — ' + errs[0] : ''}`);
     await hd(page, 'setCwStrength', 1, { userIntent: true });
     await ctx.close();
