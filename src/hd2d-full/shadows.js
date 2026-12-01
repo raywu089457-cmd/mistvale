@@ -4,7 +4,7 @@
 import { unitProxy, UNIT_KINDS } from './shadow-proxy.js';
 const TAU = Math.PI * 2;
 const DEPTH_HALF = 95;      // 光方向的深度範圍(± 世界單位),含最高的山
-export const SHADOW_TIERS = { high: { n: 3, size: 2048, dyn: 1536 }, mid: { n: 2, size: 1536, dyn: 1024 }, low: { n: 1, size: 1024, dyn: 768 } };
+export const SHADOW_TIERS = { high: { n: 3, size: 2048, dyn: 2048 }, mid: { n: 2, size: 1536, dyn: 1536 }, low: { n: 1, size: 1024, dyn: 1024 } };
 
 const DYN_VS = `#version 300 es
 precision highp float;
@@ -166,14 +166,15 @@ export function createShadows(gl) {
       gl.viewport(0, 0, tier.size, tier.size);
       gl.clear(gl.DEPTH_BUFFER_BIT);
       const { r, u } = basis, R = c.R;
-      drawStatic(mats.subarray(i * 16, i * 16 + 16), (x, y, z, rad) => Math.abs(dot(r, x, y, z) - c.cx) < R + rad && Math.abs(dot(u, x, y, z) - c.cy) < R + rad, 2 * R / tier.size);
+      drawStatic(mats.subarray(i * 16, i * 16 + 16), (x, y, z, rad) => Math.abs(dot(r, x, y, z) - c.cx) < R + rad && Math.abs(dot(u, x, y, z) - c.cy) < R + rad, 2 * R / tier.size, i === tier.n - 1 && tier.n > 1);
       c.key = c.next; c.mat = mats.slice(i * 16, i * 16 + 16); c.par = params.slice(i * 4, i * 4 + 4);
       n++; stat.redraws++;
     }
     return n;
   }
   function restore(i) { const c = casc[i]; if (c.mat) { mats.set(c.mat, i * 16); params.set(c.par, i * 4); } }
-  function renderDynamic(prog) {
+  // drawSway(矩陣, cull):會跟風擺的網格,跟角色代理一起每幀重畫(T07)
+  function renderDynamic(prog, drawSway) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, dynFbo);
     gl.viewport(0, 0, tier.dyn, tier.dyn);
     gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -191,6 +192,8 @@ export function createShadows(gl) {
       d++;
     }
     gl.bindVertexArray(null);
+    const { r, u } = basis;
+    drawSway?.(dynMat, (x, y, z, rad) => Math.abs(dot(r, x, y, z) - casc.dx) < casc.dr + rad && Math.abs(dot(u, x, y, z) - casc.dy) < casc.dr + rad);
     return d;
   }
   return {

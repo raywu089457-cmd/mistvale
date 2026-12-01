@@ -49,7 +49,7 @@ void main() {
   vec4 at = texture(uAttr, t / ${MAP_RES.toFixed(1)});
   vec3 N = normalize(vec3(at.x, sqrt(max(0.02, 1.0 - dot(at.xy, at.xy))), at.y));
   Surf s = shadeGround(vWP, N, at.w, t, length(vWP - CAM));
-  writeG(s.alb, 0.0, s.N, s.rough, s.emis, s.ao, s.wet, 4.0);
+  writeG(s.alb, 0.0, s.N, s.rough, s.emis, s.ao, s.wet, 4.0 + floor(s.micro * 15.0 + 0.5) * 16.0);
 }`;
 export const TERRAIN_PROGRAMS = [['terrain', VS, FS], ['terrainShadow', TERRAIN_SHADOW_VS, '#version 300 es\nprecision mediump float;\nvoid main() {}']];
 

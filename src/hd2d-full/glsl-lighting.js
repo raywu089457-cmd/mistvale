@@ -1,6 +1,9 @@
 // hd2d-full/glsl-lighting.js — BRDF、CSM 取樣、SSAO、SSCS、點光源、霧、天空/雲/水面合成。
 import { FS_HEAD, GIN_GLSL, SKY_GLSL, NOISE_GLSL, QUAD_VS } from './glsl-common.js';
 import { MAX_LIGHTS } from './glutil.js';
+import { glslLib } from './glsl-library.js';
+import { OFF_GLSL } from './glsl-materials.js';
+import { MAP_MIN_X, MAP_MIN_Z, MAP_WORLD } from '../hd2d-webgl2.js';
 
 // ── CSM:硬體比較＋9 次取樣的 5×5 tent PCF(沒有旋轉雜訊,所以沒有顆粒)───────
 export const CSM_GLSL = `
@@ -29,7 +32,7 @@ float csmLevel(int i, vec3 wp, vec3 N, float ndl) {
   return tentA(p, float(i), 1.0 / uCsmP[i].y);
 }
 // 太陽可見度。靜態(CSM)跟角色代理分開取樣再相乘
-float sunVis(vec3 wp, vec3 N, float ndl, bool sprite) {
+float sunVis(vec3 wp, vec3 N, float ndl, bool sprite, bool plant) {
   int n = int(uCsmInfo.x + 0.5); float vis = 1.0;
   for (int i = 0; i < n; i++) {
     vec3 p = (uCsm[i] * vec4(wp, 1.0)).xyz;
@@ -43,7 +46,7 @@ float sunVis(vec3 wp, vec3 N, float ndl, bool sprite) {
     }
     vis = a; break;
   }
-  vec3 d = (uDyn * vec4(wp + N * uCsmInfo.w * 1.5 + (sprite ? uSun.xyz * 0.85 : vec3(0.0)), 1.0)).xyz;
+  vec3 d = (uDyn * vec4(wp + N * uCsmInfo.w * 1.5 + (sprite ? uSun.xyz * 0.85 : plant ? uSun.xyz * 0.22 : vec3(0.0)), 1.0)).xyz;
   vec2 e = abs(d.xy - 0.5) * 2.0; float m = max(e.x, e.y);
   if (m < 0.98 && d.z < 1.0) { d.z -= 0.0006; vis = min(vis, mix(1.0, tentD(d, uCsmInfo.y), smoothstep(0.98, 0.85, m))); }
   return vis;
@@ -73,7 +76,7 @@ vec3 pointLights(vec3 P, vec3 N, vec3 V, vec3 alb, float rough, float wrap, floa
 }`;
 
 // ── 主光照 pass ────────────────────────────────────────────────────────
-export const LIGHTING_FS = FS_HEAD + GIN_GLSL + SKY_GLSL + CSM_GLSL + BRDF_GLSL + `
+export const LIGHTING_FS = FS_HEAD + GIN_GLSL + SKY_GLSL + CSM_GLSL + BRDF_GLSL + glslLib(['caustics']) + OFF_GLSL + `
 in vec2 vUV; out vec4 o;
 uniform sampler2D uAO; uniform sampler2D uCloud; uniform int uMode;   // uMode 1 = 只輸出陰影(除錯)
 // T09:螢幕空間接觸陰影。只走很短一段,管腳下與牆角
@@ -103,21 +106,21 @@ void main() {
   float vz = depthToVz(dz); vec3 P = worldAt(vUV, vz), V = normalize(CAM - P), N = normalize(b.xyz);
   vec3 alb = pow(a.rgb, vec3(2.2));
   float rough = clamp(b.w, 0.08, 1.0);
-  // T35 掛點:濕度(uTimeP.z)讓地面變暗變亮滑
-  float wet = uTimeP.z * (sprite ? 0.0 : clamp(N.y, 0.0, 1.0)); alb *= mix(1.0, 0.72, wet); rough = mix(rough, 0.34, wet * 0.8);
+  float wet = c.b, micro = sprite ? 0.0 : float(flags >> 4) / 15.0;   // T35 濕面反光量(積水、水膜、濕沙)、T25 材質縫隙自陰影
   float ao = c.g, ss = sprite ? 1.0 : mix(1.0, texture(uAO, vUV).r, uAmbSky.w);
   float ndl = dot(N, uSun.xyz), wrap = sprite ? 0.42 : (plant ? 0.34 : 0.0);
   float dif = max(0.0, (ndl + wrap) / (1.0 + wrap));
   float vis = 1.0;
   vec3 gN = sprite ? normalize(vec3(uCamB.x, 0.35, uCamB.z)) : N;
   if (dif > 0.0 || sprite) {
-    vis = sunVis(P, gN, clamp(dot(gN, uSun.xyz), 0.0, 1.0), sprite);
+    vis = sunVis(P, gN, clamp(dot(gN, uSun.xyz), 0.0, 1.0), sprite, plant);
     if (!sprite && uFill.w > 0.01 && vis > 0.02) vis *= mix(1.0, sscs(P, N, vz), uFill.w);
     vis *= cloudShadow(P);
   }
-  vis = mix(1.0, vis, uCsmInfo.z);
+  vis = mix(1.0, vis, uCsmInfo.z) * (1.0 - micro);
   if (uMode == 1) { o = vec4(vec3(vis), 1.0); return; }
-  vec3 amb = hemiAmbient(N) * ao * ss;
+  // 影子裡的暖反光:受光的地面把太陽色彈回來,白天影子才不會一片硬藍
+  vec3 amb = hemiAmbient(N) * ao * ss + uSunCol.rgb * vec3(1.0, 0.80, 0.56) * (max(uSun.y, 0.0) * 0.5 + 0.10) * (1.0 - uNight.x * 0.85) * (0.140 - 0.06 * N.y) * mix(0.35, 1.0, ao * ss);
   // T11:冷色前景補光,從鏡頭方向來,背光面不死黑
   float fill = max(0.0, dot(N, uCamB.xyz) * 0.75 + 0.25);
   vec3 lit = alb * (amb + uFill.rgb * fill * mix(1.0, ss, 0.6) + uSunCol.rgb * dif * vis);
@@ -125,7 +128,18 @@ void main() {
   lit += uSunCol.rgb * ggx(N, V, uSun.xyz, rough) * max(ndl, 0.0) * vis * (sprite ? 0.0 : 0.55);
   if (id == 3) { float fr = pow(1.0 - max(dot(N, V), 0.0), 3.0); lit += skyBase(reflect(-V, N)) * (0.06 + 0.5 * fr); }
   lit += pointLights(P, N, V, alb, rough, sprite ? 0.5 : (plant ? 0.4 : 0.12), ss);
-  if (wet > 0.01) { float fr = 0.03 + 0.5 * pow(1.0 - max(dot(N, V), 0.0), 4.0); lit += skyBase(reflect(-V, N)) * fr * wet * ao; }
+  if (wet > 0.01 && !sprite) {   // T35:積水與水膜反映天空(越斜越亮),燈光在濕地上拉出倒影
+    float fr = 0.05 + 0.85 * pow(1.0 - max(dot(N, V), 0.0), 3.0); vec3 R = reflect(-V, N); R.y = max(R.y, 0.05);
+    vec3 rs = skyBase(normalize(R)); rs = mix(vec3(dot(rs, vec3(0.2126, 0.7152, 0.0722))), rs, 0.45) * ao * mix(1.0, 0.75, uNight.x); lit = mix(lit, rs, clamp(fr * wet * 1.4, 0.0, 0.70));
+    int nl = int(uSunCol.w + 0.5);
+    for (int i = 0; i < ${MAX_LIGHTS}; i++) { if (i >= nl) break; vec3 q = uPtPos[i].xyz - P; float d2 = dot(q, q); if (d2 > uPtPos[i].w * uPtPos[i].w * 2.0) continue;
+      lit += uPtCol[i].rgb * pow(max(dot(normalize(R), normalize(q)), 0.0), 24.0) * wet * 0.9 / (1.0 + d2 * 0.12); }
+  }
+  // T30 焦散:水底的地形(y < 0)沿光線投影到水面,深處與夜裡淡出
+  if (id == 0 && P.y < 0.0 && !off(64)) {
+    float cz = causticsProjected(P, uSun.xyz, 0.0, TIME, 0.62) * causticsDepthFade(-P.y) * smoothstep(140.0, 60.0, vz);
+    lit += alb * (uSunCol.rgb * vis * 1.05 + uAmbSky.rgb * 0.25) * cz;
+  }
   lit += alb * emisOf(c.r) * 0.62;
   o = vec4(lit, 1.0);
 }`;
@@ -146,7 +160,7 @@ void main() {
     float sd = texture(uDepth, uv).r;
     if (sd >= 1.0) continue;
     float sv = depthToVz(sd); vec3 d = worldAt(uv, sv) - P; float l2 = dot(d, d), l = sqrt(l2);
-    if (int(texture(uG2, uv).a * 255.0 + 0.5) == 1) continue;      // sprite 是薄板,不拿來當遮蔽物
+    if ((int(texture(uG2, uv).a * 255.0 + 0.5) & 1) != 0) continue;      // sprite 是薄板,不拿來當遮蔽物
     float h = max(0.0, dot(N, d) / max(l, 0.02) - 0.10);
     occ += h * smoothstep(R * 1.35, R * 0.35, l);
   }
@@ -165,7 +179,7 @@ void main() {
 }`;
 
 // ── 天空、雲、水面、霧(讀光照結果與深度,寫另一張 HDR)────────────────────
-export const ATMO_FS = FS_HEAD + SKY_GLSL + NOISE_GLSL + `
+export const ATMO_FS = FS_HEAD + SKY_GLSL + NOISE_GLSL + glslLib(['flow', 'water']) + OFF_GLSL + `
 in vec2 vUV; out vec4 o;
 uniform sampler2D uScene; uniform sampler2D uDepth; uniform sampler2D uCloud; uniform sampler2D uHeightAttr;
 float cloudTex(vec2 p) { return texture(uCloud, p).r; }
@@ -190,14 +204,23 @@ vec3 skyFull(vec3 rd) {
   c = cloudLayer(c, rd, 130.0, 0.0017, vec2(0.0030, 0.0016), 0.72);
   return c;
 }
-// 波浪:兩層捲動的雜訊高度,取梯度當法線;遠處淡出避免閃爍。掛點 T37:之後改成讀流向圖
-vec2 waveGrad(vec2 p, float k) {
-  vec2 g = vec2(0.0); const float e = 0.004;
-  vec2 a = p * 0.021 + vec2(0.010, 0.006) * TIME, b = p * 0.050 - vec2(0.012, -0.009) * TIME, c = p * 0.11 + vec2(-0.006, 0.015) * TIME;
-  g += (vec2(cloudTex(a + vec2(e, 0)), cloudTex(a + vec2(0, e))) - vec2(cloudTex(a - vec2(e, 0)), cloudTex(a - vec2(0, e)))) * 0.9;
-  g += (vec2(cloudTex(b + vec2(e, 0)), cloudTex(b + vec2(0, e))) - vec2(cloudTex(b - vec2(e, 0)), cloudTex(b - vec2(0, e)))) * 0.8;
-  g += (vec2(cloudTex(c + vec2(e, 0)), cloudTex(c + vec2(0, e))) - vec2(cloudTex(c - vec2(e, 0)), cloudTex(c - vec2(0, e)))) * 0.55 * k;
-  return g;
+uniform sampler2D uFlow;
+// T37 流向圖:岸邊與池塘沿岸流,外海往固定方向慢慢漂。細波 = 沿流向拉長的兩相位雜訊;大湧浪 = 兩層轉過角度的雜訊梯度(不會有重複的格子)
+vec4 flowTex(vec2 xz) { return texture(uFlow, (xz - vec2(${MAP_MIN_X.toFixed(3)}, ${MAP_MIN_Z.toFixed(3)})) / ${MAP_WORLD.toFixed(1)}); }
+vec2 flowAt(vec4 t) {
+  vec2 fl = off(512) ? vec2(0.0) : decodeFlow(t.rg);
+  return mix(vec2(0.30, 0.16), fl, smoothstep(0.16, 0.5, length(fl)));
+}
+const mat2 WA = mat2(0.80, 0.60, -0.60, 0.80), WB = mat2(0.36, 0.93, -0.93, 0.36), WC = mat2(0.97, -0.26, 0.26, 0.97);
+vec2 ngrad(vec2 p) { const float e = 0.35; return vec2(vnoise(p + vec2(e, 0)) - vnoise(p - vec2(e, 0)), vnoise(p + vec2(0, e)) - vnoise(p - vec2(0, e))); }
+vec2 swell(vec2 p) { return ngrad(WA * p * 0.17 + vec2(0.11, 0.05) * TIME) * WA * 0.16 + ngrad(WB * p * 0.41 - vec2(0.09, -0.13) * TIME) * WB * 0.15; }
+// 細波:兩層轉過角度的雜訊,沿流向平移;兩個相位輪流重置、三角波加權,所以看不到跳動
+vec2 ripples(vec2 p) {
+  vec2 a = WC * p; return ngrad(a * vec2(0.9, 1.5)) * WC * 0.20 + ngrad(WB * p * 2.1 + 3.7) * WB * 0.10;
+}
+vec2 flowRipple(vec2 p, vec2 fl) {
+  float t0 = fract(TIME * 0.32), t1 = fract(TIME * 0.32 + 0.5);
+  return mix(ripples(p - fl * (t1 - 0.5) * 2.6 + 5.3), ripples(p - fl * (t0 - 0.5) * 2.6), 1.0 - abs(1.0 - 2.0 * t0));
 }
 void main() {
   float dz = texture(uDepth, vUV).r; vec3 ray = viewRay(vUV); float rl = length(ray); vec3 rd = ray / rl;
@@ -206,10 +229,12 @@ void main() {
   if (tw < vz) {
     // 水面(T36):深度吸收＋折射＋岸邊泡沫＋菲涅耳天空反射
     vec3 W = CAM + ray * tw; float dist = tw * rl, near = smoothstep(190.0, 30.0, dist);
-    vec2 g = waveGrad(W.xz, near) * mix(0.10, 1.0, near);
-    vec3 N = normalize(vec3(-g.x * 1.1, 1.0, -g.y * 1.1));
+    float foot = dist / uCamPos.w * uView.y / uView.w / max(0.12, -rd.y);                  // 一個螢幕像素蓋住多少世界單位
+    vec4 ft = flowTex(W.xz); vec2 fl = flowAt(ft); float fine = smoothstep(0.55, 0.12, foot);
+    vec2 g = swell(W.xz) * mix(0.25, 1.0, near) * smoothstep(3.0, 0.8, foot) + (fine > 0.01 ? flowRipple(W.xz, fl) * fine : vec2(0.0));
+    vec3 N = normalize(vec3(-g.x, 1.0, -g.y));
     float depth0 = sky ? 60.0 : (vz - tw) * (-ray.y);
-    vec2 uvR = vUV + vec2(dot(N, uCamR.xyz), dot(N, uCamU.xyz) - dot(vec3(0, 1, 0), uCamU.xyz)) * min(depth0, 1.5) * 0.030 * (uCamPos.w / uView.y) * (30.0 / max(30.0, tw)) ;
+    vec2 uvR = vUV + (off(256) ? vec2(0.0) : refractOffset(vec3(dot(N, uCamR.xyz), 0.0, dot(N, uCamU.xyz) - dot(vec3(0, 1, 0), uCamU.xyz)), depth0, 0.16 * (uCamPos.w / uView.y) * (12.0 / max(12.0, tw))));
     float dR = texture(uDepth, uvR).r, vzR = dR >= 1.0 ? 1e6 : depthToVz(dR);
     vec3 rr = viewRay(uvR); float twR = -CAM.y / min(rr.y, -1e-5);
     if (vzR < twR) { uvR = vUV; vzR = vz; twR = tw; rr = ray; dR = dz; }
@@ -222,14 +247,20 @@ void main() {
     float ndv = max(dot(N, -rd), 0.0), F = 0.02 + 0.72 * pow(1.0 - ndv, 5.0);
     vec3 R = reflect(rd, N); R.y = abs(R.y);
     col = mix(col, skyBase(normalize(R)), F);
-    vec3 H = normalize(uSun.xyz - rd);
-    col += uSunCol.rgb * min(pow(max(dot(N, H), 0.0), 180.0) * 1.4, 1.2) * near;
-    // 岸邊泡沫:寬度隨雜訊起伏的柔邊帶,加一道慢慢推上岸的浪線
-    float n1 = vnoise(W.xz * 0.9 + TIME * 0.12), n2 = vnoise(W.xz * 2.6 - TIME * 0.2);
-    float band = smoothstep(0.30 + n1 * 0.16, 0.02, depth0) * (0.45 + 0.55 * smoothstep(0.30, 0.62, n2));
-    float ph = fract(depth0 * 0.85 + TIME * 0.11 + n1 * 0.35), lineW = smoothstep(0.0, 0.06, ph) * smoothstep(0.22, 0.06, ph) * smoothstep(1.5, 0.25, depth0) * smoothstep(0.25, 0.6, n2 * 0.5 + n1 * 0.5);
-    float foam = clamp(band * 0.75 + lineW * 0.40, 0.0, 1.0) * near * (sky ? 0.0 : 1.0);
-    col = mix(col, light * vec3(1.05, 1.08, 1.08) + uSunCol.rgb * 0.12, foam * 0.8);
+    // 高光:放得很寬、壓得很淡的一片閃光,不會出現細白線(T37)
+    vec3 H = normalize(uSun.xyz - rd); float gl = pow(max(dot(normalize(vec3(N.x * 0.7, 1.0, N.z * 0.7)), H), 0.0), 48.0);
+    col += uSunCol.rgb * min(gl * 0.34, 0.30) * mix(0.35, 1.0, near) * (0.55 + 0.45 * fine);
+    col *= 1.0 + (vnoise(W.xz * 0.045 + TIME * 0.02) - 0.5) * 0.16;                            // 大塊深淺:外海不會一片死平
+    // T36 岸邊泡沫:貼著像素格的蕾絲帶＋一道慢慢推上岸的浪線
+    if (!off(128) && !sky) {
+      float pw = foot * 12.73; vec2 fp = mix((floor(W.xz * 12.73) + 0.5) / 12.73, W.xz, smoothstep(0.6, 1.3, pw));
+      float n1 = vnoise(fp * 0.9 + TIME * 0.10), n2 = vnoise(fp * 2.6 - TIME * 0.18);
+      float sd = min(ft.b * 8.0, depth0 * 3.0 + 0.4);
+      float band = shoreFoam(sd * 0.55, fp, TIME, 0.85) * 0.9 + smoothstep(0.30, 0.04, depth0) * 0.5;
+      float ph = fract(sd * 0.36 + TIME * 0.09 + n1 * 0.45), lineW = smoothstep(0.0, 0.10, ph) * smoothstep(0.30, 0.10, ph) * smoothstep(3.2, 0.8, sd) * smoothstep(0.35, 0.65, n2 * 0.6 + n1 * 0.4);
+      float foam = clamp(band + lineW * 0.60, 0.0, 1.0) * mix(0.15, 1.0, near);
+      col = mix(col, light * vec3(1.02, 1.08, 1.08) + uSunCol.rgb * 0.12, foam * 0.82);
+    }
     o = vec4(mix(col, fogColor(rd), fogAmount(dist, 0.0)), 1.0);
     return;
   }

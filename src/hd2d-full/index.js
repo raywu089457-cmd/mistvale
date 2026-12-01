@@ -6,7 +6,9 @@ import {
   buildWorldData, DEFAULT_PITCH, DOF_MAX, VILLAGE_H, MAP_RES, TEXEL_WORLD, MAP_MIN_X, MAP_MIN_Z,
   WORLD_TO_LOGICAL, VC_X, VC_Z,
 } from '../hd2d-webgl2.js';
-import { makeCwDetailTextures, CW_TEX_LAYERS, CW_TEX_N } from '../cw-materials.js';
+import { buildFlowMap } from './flow-map.js';
+import { makePixelTextures, PX_LAYERS, PX_N } from './pixel-tex.js';
+import { FEATURE_BITS } from './glsl-materials.js';
 import { createCamera } from './camera.js';
 import { compileBatch, bindTex, mkTex2D, mkTarget, freeTarget, createFrameBlock, createPgBlock, createGpuTimer, MAX_LIGHTS } from './glutil.js';
 import { lookAt } from './atmosphere.js';
@@ -23,9 +25,9 @@ import { POST_PROGRAMS, DEBUG_VIEWS } from './glsl-post.js';
 
 // 品質分級(規格第 4 節)。cap = 內部像素上限
 export const TIERS = {
-  high: { name: 'high', scale: 1.0, cap: 1920 * 1080, ao: 12, dof: 48, bloom: 5, lodPx: 7, fxaa: true, sscs: 1 },
-  mid: { name: 'mid', scale: 0.75, cap: 1600 * 900, ao: 10, dof: 32, bloom: 5, lodPx: 9, fxaa: true, sscs: 1 },
-  low: { name: 'low', scale: 0.6, cap: 1280 * 720, ao: 8, dof: 20, bloom: 4, lodPx: 12, fxaa: true, sscs: 1 },
+  high: { name: 'high', scale: 1.0, cap: 1920 * 1080, ao: 12, dof: 48, bloom: 5, pom: 14, lodPx: 7, fxaa: true, sscs: 1 },
+  mid: { name: 'mid', scale: 0.75, cap: 1600 * 900, ao: 10, dof: 32, bloom: 5, pom: 8, lodPx: 9, fxaa: true, sscs: 1 },
+  low: { name: 'low', scale: 0.6, cap: 1280 * 720, ao: 8, dof: 20, bloom: 4, pom: 0, lodPx: 12, fxaa: true, sscs: 1 },
 };
 // params.js 的光照單位 → ACES 輸入的總增益(跟 exposure 相乘)
 const EXPOSURE = 1.9;
@@ -66,7 +68,9 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
   let lost = false, W = 800, H = 500, elapsed = 0, frame = 0, lastT = 0;
   let iw = 0, ih = 0, T = null, P = {}, variants = new Map(), emptyVao = null;
   let groundTex = null, villageTex = null, hasGround = false, hasVillage = false, groundBox = [0, 0, 1, 1], villageBox = [0, 0, 1, 1];
-  let cloudTex = null, cwA = null, cwH = null, black = null;
+  let cloudTex = null, flowTex = null, pxTex = null, black = null;
+  // 開/關對照截圖:?hd2doff=pom,tex … 或 setFeaturesOff(['pom'])
+  let offBits = qsVal('hd2doff').split(',').reduce((a, k) => a | (FEATURE_BITS[k] || 0), 0);
   let debugView = Math.max(0, DEBUG_VIEWS.indexOf(qsVal('hd2dview')));
   const passDraws = {}, opt = { exposure: 1, sat: 1, vignette: 1, ao: 1, mist: 1, bloom: 1, bump: 1 };
   const pinned = /[?&]cw=[01]\b/.test(QS);
@@ -128,20 +132,29 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     let mx = 0, n = 0, sx = 0, sz = 0;
     for (const c of terrain.chunks) if (!c.skip && c.mx > 0.2) { sx += c.x + 8; sz += c.z + 8; n++; mx = Math.max(mx, c.mx); }
     shadows.setIsland(n ? sx / n : VC_X, 2, n ? sz / n : VC_Z);
+    if (flowTex) gl.deleteTexture(flowTex);
+    flowTex = mkTex2D(gl, MAP_RES, MAP_RES, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, { data: shoreFlow(world.heights), linear: true });
     if (cloudTex) gl.deleteTexture(cloudTex);
     cloudTex = mkTex2D(gl, world.CLOUD_RES, world.CLOUD_RES, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, { data: world.cloudRGBA, linear: true, wrap: gl.REPEAT });
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.generateMipmap(gl.TEXTURE_2D);
   }
-  function cwArray(det, linear) {
-    const t = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+  // T36/T37:RG = 流向(flow-map.js),B = 到岸的距離(0..8 世界單位;岸很陡,只看水深泡沫會細到看不見)
+  function shoreFlow(H) {
+    const n = MAP_RES, fl = buildFlowMap(H, n, 0, { shore: 10, blur: 4 }), d = new Float32Array(n * n), out = new Uint8Array(n * n * 4);
+    for (let i = 0; i < n * n; i++) d[i] = H[i] < 0 ? 1e6 : 0;
+    for (let y = 1; y < n - 1; y++) for (let x = 1; x < n - 1; x++) { const i = y * n + x; d[i] = Math.min(d[i], d[i - 1] + 1, d[i - n] + 1, d[i - n - 1] + 1.414, d[i - n + 1] + 1.414); }
+    for (let y = n - 2; y > 0; y--) for (let x = n - 2; x > 0; x--) { const i = y * n + x; d[i] = Math.min(d[i], d[i + 1] + 1, d[i + n] + 1, d[i + n + 1] + 1.414, d[i + n - 1] + 1.414); }
+    for (let i = 0; i < n * n; i++) { out[i * 4] = fl[i * 2]; out[i * 4 + 1] = fl[i * 2 + 1]; out[i * 4 + 2] = Math.min(255, d[i] * TEXEL_WORLD / 8 * 255); }
+    return out;
+  }
+  function pxArray(det) {
+    const t = gl.createTexture(), A = gl.TEXTURE_2D_ARRAY;
+    gl.bindTexture(A, t);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, linear ? gl.LINEAR : gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, det.width, det.height, det.layers, 0, gl.RGBA, gl.UNSIGNED_BYTE, det.data);
-    gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
-    aniso(gl.TEXTURE_2D_ARRAY);
+    gl.texParameteri(A, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(A, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    gl.texParameteri(A, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(A, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texImage3D(A, 0, gl.RGBA8, det.width, det.height, det.layers, 0, gl.RGBA, gl.UNSIGNED_BYTE, det.data);
+    gl.generateMipmap(A); aniso(A);
     return t;
   }
   function aniso(target) { const e = gl.getExtension('EXT_texture_filter_anisotropic'); if (e) gl.texParameterf(target, e.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(e.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); }
@@ -161,9 +174,8 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     variants.set('ssao' + tier.ao, P.ssao); variants.set('dofGather' + tier.dof, P.dofGather);
     black = mkTex2D(gl, 1, 1, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, { data: new Uint8Array([0, 0, 0, 0]) });
     terrain.init(); meshes.init(); shadows.setTier(tier.name); shadows.init(); sprites.init(); weather.init();
-    const det = makeCwDetailTextures();
-    cwA = cwArray(det, false); cwH = cwArray(det, true);
-    cloudTex = null; uploadWorld();
+    pxTex = pxArray(makePixelTextures());
+    cloudTex = flowTex = null; uploadWorld();
     groundTex = villageTex = null; hasGround = hasVillage = false;
     lutPrev = lutNext = null; lutFade = 1; lutCur = { biome: PG.region(), tex: [0, 1, 2, 3].map(i => mkLut(PG.region(), i)) };
     ensureTargets(Math.max(8, W), Math.max(8, H));
@@ -202,7 +214,8 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     T = null;
   }
   function internalSize(w, h) {
-    const k = Math.max(0.45, Math.min(tier.scale, Math.sqrt(tier.cap / (w * h))) * gov.scale());
+    // 小畫布(手機直向)不必再縮:至少留 0.55 MPix,小 sprite 才不會糊
+    const k = Math.max(0.45, Math.min(Math.max(tier.scale, Math.min(1, Math.sqrt(0.55e6 / (w * h)))), Math.sqrt(tier.cap / (w * h))) * gov.scale());
     return [Math.max(8, Math.round(w * k / 2) * 2), Math.max(8, Math.round(h * k / 2) * 2)];
   }
   function ensureTargets(w, h) {
@@ -276,14 +289,14 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
       D[po + i] = x; D[po + i + 1] = y; D[po + i + 2] = z; D[po + i + 3] = r;
       D[co + i] = Math.pow(Math.max(0, cr), 1.6) * k; D[co + i + 1] = Math.pow(Math.max(0, cg), 1.6) * k; D[co + i + 2] = Math.pow(Math.max(0, cb), 1.6) * k; D[co + i + 3] = 0;
     };
-    for (const L of pts) put(L.x, terrainHeight(L.x, L.z) + (L.lift ?? 1.45), L.z, (L.r || 6) * 1.35, L.cr ?? 1, L.cg ?? 0.78, L.cb ?? 0.42, g);
+    for (const L of pts) put(L.x, terrainHeight(L.x, L.z) + (L.lift ?? 1.45), L.z, (L.r || 6) * 1.35, L.cr ?? 1, (L.cg ?? 0.78) * 0.94, (L.cb ?? 0.42) * (L.cb > 0.8 ? 1 : 0.82), g * 1.35);
     // 路燈:離鏡頭目標最近的幾盞
     const c = cam.targetXZ(), lamps = meshes.lamps;
     lampPick.length = 0;
     for (let i = 0; i < lamps.length; i++) { const l = lamps[i], d = (l.x - c.x) ** 2 + (l.z - c.z) ** 2; if (d < 70 * 70) { l._d = d; lampPick.push(l); } }
     if (lampPick.length > MAX_LIGHTS - n) lampPick.sort((a, b) => a._d - b._d);
     const lk = lampGain() * 0.95 * sstep(0.04, 0.40, night);
-    if (lk > 0.01) for (let i = 0; i < lampPick.length && n < MAX_LIGHTS; i++) { const l = lampPick[i]; put(l.x, l.y, l.z, 5.6, 1.0, 0.72, 0.36, lk * (0.97 + 0.03 * Math.sin(elapsed * 7 + l.x * 3))); }
+    if (lk > 0.01) for (let i = 0; i < lampPick.length && n < MAX_LIGHTS; i++) { const l = lampPick[i]; put(l.x, l.y, l.z, 7.4, 1.0, 0.62, 0.25, 2.0 * lk * (0.97 + 0.03 * Math.sin(elapsed * 7 + l.x * 3))); }
     return n;
   }
 
@@ -318,15 +331,33 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
   }
   function tri(prog) { void prog; gl.drawArrays(gl.TRIANGLES, 0, 3); }
   function pass(prog, target, w, h) { gl.bindFramebuffer(gl.FRAMEBUFFER, target); gl.viewport(0, 0, w, h); gl.useProgram(prog.p); gl.bindVertexArray(emptyVao); return prog.u; }
-  function drawShadowStatic(mat, cull, texel) {
+  // 跟 glsl-common.js 的 projectWorld 同一個投影,寫成矩陣(天氣粒子模組要的)
+  const vpM = new Float32Array(16);
+  function viewProj() {
+    const f = cam.focalPx, sx = 2 * f / cam.cssW, sy = 2 * f / cam.cssH, ox = 2 * cam.prinX / cam.cssW - 1, oy = 1 - 2 * cam.prinY / cam.cssH, n = cam.near, F = cam.far, zz = (F + n) / (F - n), zw = -2 * F * n / (F - n);
+    const R = cam.right, U = cam.up, B = cam.back, p = cam.pos;
+    for (let i = 0; i < 4; i++) {
+      const d = (a, s = 1) => s * (i < 3 ? a[i] : -(a[0] * p[0] + a[1] * p[1] + a[2] * p[2])), vz = d(B, -1);
+      vpM[i * 4] = d(R) * sx + vz * ox; vpM[i * 4 + 1] = d(U) * sy + vz * oy; vpM[i * 4 + 2] = vz * zz + (i === 3 ? zw : 0); vpM[i * 4 + 3] = vz;
+    }
+    return vpM;
+  }
+  function drawShadowStatic(mat, cull, texel, whole) {
     const pt = P.terrainShadow;
     gl.useProgram(pt.p); gl.uniformMatrix4fv(pt.u.uLight, false, mat); bindTex(gl, pt, 'uHeight', terrain.heightTex);
     terrain.fill(() => (texel < 0.05 ? 1 : texel < 0.12 ? 2 : 3), cull);
     let d = terrain.drawLods();
     const pm = P.meshShadow;
     gl.useProgram(pm.p); gl.uniformMatrix4fv(pm.u.uLight, false, mat); gl.uniform1f(pm.u.uSway, 0);
-    d += meshes.draw(pm.u, cull, false);
+    // T07:會擺的三角形不進靜態快取(最外一級整座島例外:那裡不在動態層範圍內,畫靜止的)
+    d += meshes.draw(pm.u, cull, false, whole || offBits & FEATURE_BITS.sway ? '' : 'static');
     passDraws.shadow += d;
+  }
+  function drawShadowSway(mat, cull) {
+    if (offBits & FEATURE_BITS.sway) return;
+    const pm = P.meshShadow;
+    gl.useProgram(pm.p); gl.uniformMatrix4fv(pm.u.uLight, false, mat); gl.uniform1f(pm.u.uSway, 1);
+    passDraws.proxy += meshes.draw(pm.u, cull, false, 'sway');
   }
 
   function fillFrame(L) {
@@ -344,9 +375,11 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     FB.set('uFog', ...tint, st.fogDensity * 1.2 * opt.mist);
     FB.set('uFogP', c.dist + 35, 1 / 30, c.dist, c.far);
     FB.set('uNight', night, nightBright, 0, 0);
-    FB.set('uFx', strength, 0, 0, 0);
+    FB.set('uFx', strength, offBits, tier.pom, 0);
     const f = focusOverride;
-    FB.set('uFocus', f?.dist ?? c.dist, f?.range ?? 0.17, f?.tilt ?? 0.50, (f?.k ?? 12) * dof * (0.25 + 0.75 * k));
+    // 拉近時死區收窄(前後景有散景);平常視角只糊上下兩帶,村莊與角色清楚(T18)
+    const half = cam.cssH / (2 * WORLD_TO_LOGICAL * cam.scale), near = 1 - sstep(8, 22, half);
+    FB.set('uFocus', f?.dist ?? c.dist, f?.range ?? 0.17 - 0.11 * near, offBits & FEATURE_BITS.tilt ? 0 : f?.tilt ?? 1.7, (f?.k ?? 12 + 10 * near) * dof * (0.25 + 0.75 * k));
     FB.set3('uSun', st.keyDir, 0);
     const n = fillLights(), kc = st.keyColor, ki = st.keyIntensity;
     FB.set('uSunCol', kc[0] * ki, kc[1] * ki, kc[2] * ki, n);
@@ -372,10 +405,10 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.clearDepth(1); gl.disable(gl.CULL_FACE);
     gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2);
     passDraws.shadowCascades = shadows.renderStatic(drawShadowStatic);
-    passDraws.proxy = shadows.renderDynamic(P.proxy);
-    gl.disable(gl.POLYGON_OFFSET_FILL);
     fillFrame(L);
     FB.upload(); PGB.upload(st);
+    passDraws.proxy += shadows.renderDynamic(P.proxy, drawShadowSway);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
 
     // 2. G-Buffer
     timed('gbuffer');
@@ -385,13 +418,13 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     gl.depthFunc(gl.LESS);
     const pm = P.mesh;
     gl.useProgram(pm.p); gl.uniform1f(pm.u.uGhost, 0);
-    bindTex(gl, pm, 'uCwA', cwA); bindTex(gl, pm, 'uCwH', cwH); bindTex(gl, pm, 'uCodes', terrain.codeTex); bindTex(gl, pm, 'uAttr', terrain.attrTex);
+    bindTex(gl, pm, 'uPx', pxTex); bindTex(gl, pm, 'uCodes', terrain.codeTex);
     passDraws.gbuffer += meshes.draw(pm.u, cullCam, true);
     const pt = P.terrain;
     gl.useProgram(pt.p);
-    bindTex(gl, pt, 'uHeight', terrain.heightTex); bindTex(gl, pt, 'uAttr', terrain.attrTex); bindTex(gl, pt, 'uCodes', terrain.codeTex); bindTex(gl, pt, 'uCwA', cwA); bindTex(gl, pt, 'uCwH', cwH);
-    bindTex(gl, pt, 'uGround', hasGround ? groundTex : black); bindTex(gl, pt, 'uVillage', hasVillage ? villageTex : black);
-    gl.uniform4fv(pt.u.uGroundBox, groundBox); gl.uniform4fv(pt.u.uVillageBox, villageBox); gl.uniform2f(pt.u.uHas, hasGround ? 1 : 0, hasVillage ? 1 : 0);
+    bindTex(gl, pt, 'uHeight', terrain.heightTex); bindTex(gl, pt, 'uAttr', terrain.attrTex); bindTex(gl, pt, 'uCodes', terrain.codeTex); bindTex(gl, pt, 'uPx', pxTex);
+    bindTex(gl, pt, 'uVillage', hasVillage ? villageTex : black);
+    gl.uniform4fv(pt.u.uVillageBox, villageBox); gl.uniform2f(pt.u.uHas, hasGround ? 1 : 0, hasVillage ? 1 : 0);
     terrain.fill(lodCam, cullCam);
     passDraws.gbuffer += terrain.drawLods();
     // sprite:直立平面。俯角很大時平面微微後仰,看起來不會被壓扁進地面
@@ -416,7 +449,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     lightPass(0, T.hdrA.fbo);
     timed('atmo');
     let u = pass(P.atmo, T.hdrB.fbo, iw, ih);
-    bindTex(gl, P.atmo, 'uScene', T.hdrA.tex); bindTex(gl, P.atmo, 'uDepth', G.depth); bindTex(gl, P.atmo, 'uCloud', cloudTex); tri();
+    bindTex(gl, P.atmo, 'uScene', T.hdrA.tex); bindTex(gl, P.atmo, 'uDepth', G.depth); bindTex(gl, P.atmo, 'uCloud', cloudTex); bindTex(gl, P.atmo, 'uFlow', flowTex); tri();
     passDraws.light = 4;
 
     // 6. 景深前特效＋天氣
@@ -428,7 +461,12 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
       bindTex(gl, P.spriteFwd, 'uDepth', G.depth); bindTex(gl, P.spriteFwd, 'uG2', G.g2);
     });
     fwd('fx', 1 / iw, 1 / ih, 0);
-    if (highQ) passDraws.fx += weather.draw(P.weather, tgt.x, terrainHeight(tgt.x, tgt.z), tgt.z, () => bindTex(gl, P.weather, 'uDepth', G.depth));
+    if (highQ && !(offBits & FEATURE_BITS.weather)) {
+      const a = st.skyUp, kc = st.keyColor, ki = st.keyIntensity;
+      passDraws.fx += weather.draw(P.weather, { dt, night, time: elapsed % 3600, center: [tgt.x, terrainHeight(tgt.x, tgt.z), tgt.z], camPos: cam.pos, camRight: cam.right, camUp: cam.up, viewProj: viewProj(),
+        ambient: [0, 1, 2].map(i => a[i] * 0.42 + kc[i] * ki * 0.10), wind: [st.windDir[0] * st.wind * 1.2, st.windDir[1] * st.wind * 1.2], nearFar: [cam.near, cam.far], invSize: [1 / iw, 1 / ih],
+        foot: cam.dist / cam.focalPx * (cam.cssH / ih), radius: Math.min(60, Math.hypot(halfW, halfH)), quality: tier === TIERS.high ? 2 : tier === TIERS.mid ? 1 : 0 }, () => bindTex(gl, P.weather, 'uDepth', G.depth));
+    }
     gl.disable(gl.BLEND);
 
     // 7. 景深
@@ -457,7 +495,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     }
     // 9. 輝光
     timed('bloom');
-    const bloomK = 0.050 * st.bloomStrength * opt.bloom, levels = Math.min(tier.bloom, T.bloom.length);
+    const bloomK = 0.052 * (1 + 1.3 * night) * st.bloomStrength * opt.bloom, levels = Math.min(tier.bloom, T.bloom.length);
     if (bloomK > 0.001) {
       u = pass(P.bloomPre, T.bloom[0].fbo, T.bloom[0].w, T.bloom[0].h);
       bindTex(gl, P.bloomPre, 'uTex', hdr.tex); gl.uniform2f(u.uPx, 1 / iw, 1 / ih); gl.uniform2f(u.uThr, st.bloomThreshold, 0.35); tri();
@@ -475,14 +513,14 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     bindTex(gl, P.grade, 'uLutA', lutCur.tex[ia]); bindTex(gl, P.grade, 'uLutB', lutCur.tex[ib]);
     bindTex(gl, P.grade, 'uLutC', prev.tex[ia]); bindTex(gl, P.grade, 'uLutD', prev.tex[ib]);
     gl.uniform4f(u.uLutP, st.gradeMix, ls.t, LUT_N, lutPrev ? 1 - sstep(0, 1, lutFade) : 0);
-    gl.uniform4f(u.uPost, st.exposure * EXPOSURE * opt.exposure, bloomK, st.vignette * opt.vignette, 1.08 * opt.sat); tri();
+    gl.uniform4f(u.uPost, st.exposure * EXPOSURE * opt.exposure, bloomK, st.vignette * opt.vignette, 1.13 * opt.sat); tri();
     timed('aa');
     let out = T.ldr;
     if (tier.fxaa) { u = pass(P.fxaa, T.ldr2.fbo, iw, ih); bindTex(gl, P.fxaa, 'uTex', T.ldr.tex); gl.uniform2f(u.uPx, 1 / iw, 1 / ih); tri(); out = T.ldr2; }
     const scaled = !!T.up;
     if (scaled) { u = pass(P.easu, T.up.fbo, W, H); bindTex(gl, P.easu, 'uTex', out.tex); gl.uniform2f(u.uSrc, iw, ih); tri(); out = T.up; }
     u = pass(P.rcas, null, W, H);
-    bindTex(gl, P.rcas, 'uTex', out.tex); gl.uniform2f(u.uPx, 1 / out.w, 1 / out.h); gl.uniform1f(u.uSharp, scaled ? 0.55 : 0.22); gl.uniform3f(u.uRetro, ditherOn ? 1 : 0, Math.min(640, iw), Math.min(640, iw) * ih / iw); tri();
+    bindTex(gl, P.rcas, 'uTex', out.tex); gl.uniform2f(u.uPx, 1 / out.w, 1 / out.h); gl.uniform1f(u.uSharp, scaled ? 0.80 : 0.25); gl.uniform3f(u.uRetro, ditherOn ? 1 : 0, Math.min(640, iw), Math.min(640, iw) * ih / iw); tri();
     passDraws.post += 4;
     if (debugView) drawDebug();
     else {
@@ -546,7 +584,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
   function cwStats() {
     return {
       on: true, ready: !lost, hdr: true, quant: ditherOn, weather: weather.on, snap: true, quality: tier.scale, lite: tier.name === 'low', strength, ...opt, grain: 0,
-      texLayers: CW_TEX_LAYERS, texSize: CW_TEX_N, weatherCount: WEATHER_N, sceneRes: [iw, ih], outRes: [W, H], sub: [0, 0], ditherOfs: [0, 0],
+      texLayers: PX_LAYERS.length, texSize: PX_N, weatherCount: WEATHER_N, sceneRes: [iw, ih], outRes: [W, H], sub: [0, 0], ditherOfs: [0, 0],
       biome: weather.biome, rainOn: weather.rain, pinned, avgRenderMs: +avgMs.toFixed(2), night: +nightT.toFixed(3), nightUniformOk: true, lampGain: +lampGain().toFixed(3),
       nightBright: +nightBright.toFixed(3), nightMul: nightMul.map(v => +v.toFixed(3)), nightMulOk: true, nightBoostOk: true,
     };
@@ -588,6 +626,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     setTier: name => { wantTier = TIERS[name] ? name : 'auto'; return pickTier(); },   // T40:governor.js(begin() 會重配目標)
     getTier: () => tier.name,
     setDebugView: name => { debugView = Math.max(0, DEBUG_VIEWS.indexOf(name || '')); return DEBUG_VIEWS[debugView]; },
+    setFeaturesOff: names => { offBits = (names || []).reduce((a, k) => a | (FEATURE_BITS[k] || 0), 0); return offBits; },   // 開/關對照
     setGpuTimer: on => timer.setDetail(on),
     stats: () => {
       const s = sprites.stats();

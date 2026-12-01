@@ -72,7 +72,7 @@ const SLOTS = {
   day: {
     sunEl: 44, sunAz: 116, sunCol: '#ffe9c4', sun: 1.55,
     moonEl: 40, moonAz: -50, moonCol: '#9db8ff', moon: 0.0,
-    skyUp: '#a4c8f6', skyUpI: 0.50, skyDown: '#cdb894', skyDownI: 0.24,
+    skyUp: '#b2c8ec', skyUpI: 0.50, skyDown: '#cdb894', skyDownI: 0.24,
     fillCol: '#a8c8ff', fill: 0.10,
     fogCol: '#9fc6ea', fog: 0.0022, fogH: 4.0,
     exposure: 1.0, bloomTh: 1.05, cloud: 0.35, night: 0,
@@ -80,26 +80,26 @@ const SLOTS = {
   dusk: {
     sunEl: 19, sunAz: 122, sunCol: '#ff9a58', sun: 1.45,
     moonEl: 38, moonAz: -50, moonCol: '#9db8ff', moon: 0.06,
-    skyUp: '#9488c4', skyUpI: 0.46, skyDown: '#8a5e52', skyDownI: 0.20,
-    fillCol: '#8aa8e8', fill: 0.16,
+    skyUp: '#9c8cc6', skyUpI: 0.60, skyDown: '#946656', skyDownI: 0.28,
+    fillCol: '#92a8e4', fill: 0.21,
     fogCol: '#b98088', fog: 0.0034, fogH: 3.2,
-    exposure: 1.06, bloomTh: 0.95, cloud: 0.5, night: 0.31,
+    exposure: 1.14, bloomTh: 0.90, cloud: 0.5, night: 0.31,
   },
   night: {
     sunEl: -12, sunAz: 128, sunCol: '#ff8a50', sun: 0.0,
     moonEl: 42, moonAz: -20, moonCol: '#93b0ff', moon: 0.42,
-    skyUp: '#3a4c88', skyUpI: 0.50, skyDown: '#232c55', skyDownI: 0.30,
+    skyUp: '#3f5290', skyUpI: 0.58, skyDown: '#2b3460', skyDownI: 0.38,
     fillCol: '#7f9ee8', fill: 0.22,
     fogCol: '#1f2b5a', fog: 0.0054, fogH: 2.8,
-    exposure: 1.28, bloomTh: 0.80, cloud: 0.4, night: 0.84,
+    exposure: 1.28, bloomTh: 0.62, cloud: 0.4, night: 0.84,
   },
   late: {
     sunEl: -25, sunAz: 128, sunCol: '#ff8a50', sun: 0.0,
     moonEl: 50, moonAz: -26, moonCol: '#a0b6ff', moon: 0.36,
-    skyUp: '#2d3e7a', skyUpI: 0.44, skyDown: '#1a234a', skyDownI: 0.26,
+    skyUp: '#324482', skyUpI: 0.52, skyDown: '#212a54', skyDownI: 0.34,
     fillCol: '#7490e0', fill: 0.24,
     fogCol: '#151f4a', fog: 0.0060, fogH: 2.6,
-    exposure: 1.38, bloomTh: 0.74, cloud: 0.3, night: 1.0,
+    exposure: 1.38, bloomTh: 0.58, cloud: 0.3, night: 1.0,
   },
 };
 export const SLOT_NAMES = ['day', 'dusk', 'night', 'late'];

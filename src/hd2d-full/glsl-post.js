@@ -14,7 +14,7 @@ float cocAt(vec2 uv, float vz) {
   float s = (vz - uFocus.x) / max(vz, 0.1);
   s = sign(s) * max(0.0, abs(s) - uFocus.y);
   float t = uv.y * uView.y - (uView.y - uCamU.w);            // 離對焦水平線的距離(css px,上正下負)
-  float band = max(0.0, abs(t) / uView.y - 0.30) * uFocus.z; // T18:移軸併進同一個 CoC
+  float band = max(0.0, abs(t) / uView.y - 0.29) * uFocus.z; // T18:移軸併進同一個 CoC
   s *= s > 0.0 ? 0.62 : 1.0;                                 // 遠景糊少一點,看得出是什麼
   s += (t > 0.0 ? band : -band) * smoothstep(0.0, 0.05, abs(s) + band * 0.5);
   return clamp(s * uFocus.w, -uDofP.y, uDofP.y) * uDofP.x;
