@@ -112,7 +112,7 @@
 | T11 | 完成 | glsl-lighting.js:hemiAmbient；params.js fill | |
 | T12 | 完成 | index.js:present 的 fx 前後兩段；fx-table.js:fxPass | |
 | T13 | 完成（第二波 B） | scene-director.js:createSceneDirector（用 dof-director.js）；index.js:observeScene → uFocus 的 `director.focus(cam, 預設移軸值)`(以 A 加強後的預設值為底,只動對焦距離、移軸帶、光圈)；pixel-world.js render() 前一行 `hd2d.observeScene` | 選取獵人／魔物／建築（持續到取消）、首領登場、大招（livefx.finisher）；設定「鏡頭對焦演出」可關、`prefers-reduced-motion` 自動關；只讀既有狀態。證據 test-hd2d-full.mjs scene-director 段、hd2d-full.mjs 第 7 段、output/hd2d-full/w2b/dir-*.png |
-| T14 | 完成 | sprites.js 特效著色器的深度淡出；weather.js＋weather-particles.js（取代舊天氣粒子） | w2a/onoff-weather.png |
+| T14 | 完成 | sprites.js 特效著色器的深度淡出；weather.js＋weather-particles.js（取代舊天氣粒子）；晴天灰塵/落葉用深度還原背後地面,背後是水面就淡掉(靜止畫面海上無顆粒) | w2a/onoff-weather.png;tools/checks/hd2d-full.mjs 第 11 段(海面開/關粒子差 0 像素,關遮罩 > 20) |
 | T15 | 完成（第二波 B） | flares.js:createFlares／flareIntensity；index.js:drawFlares（bloom 之前、DOF 之後） | 燈籠／爐火／水晶／太陽／路燈；5×5 深度取樣的遮擋查詢、可見度 ping-pong 緩動（入 0.2 s／出 0.1 s）；夜晚明顯、白天克制。證據 hd2d-full.mjs 第 7 段（可見度 0..1、逐幀連續）、flare-*.png |
 | T16–T18 | 完成 | glsl-post.js:cocAt、DOF_*；optics.js | dbg-coc.png；w2a/onoff-tilt.png、d-3x |
 | T19、T20 | 完成 | glsl-post.js:BLOOM_*、GRADE_FS | 白天草地不泛白 |
