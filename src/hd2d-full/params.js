@@ -95,11 +95,11 @@ const SLOTS = {
   },
   late: {
     sunEl: -25, sunAz: 128, sunCol: '#ff8a50', sun: 0.0,
-    moonEl: 50, moonAz: -26, moonCol: '#a8b6ee', moon: 0.36,
-    skyUp: '#394978', skyUpI: 0.68, skyDown: '#2a3050', skyDownI: 0.34,
-    fillCol: '#8294cc', fill: 0.24,
+    moonEl: 50, moonAz: -26, moonCol: '#a8b6ee', moon: 0.28,
+    skyUp: '#394978', skyUpI: 0.58, skyDown: '#2a3050', skyDownI: 0.26,
+    fillCol: '#8294cc', fill: 0.18,
     fogCol: '#151f4a', fog: 0.0060, fogH: 2.6,
-    exposure: 1.38, bloomTh: 0.46, cloud: 0.3, night: 1.0,
+    exposure: 1.17, bloomTh: 0.46, cloud: 0.3, night: 1.0,
   },
 };
 export const SLOT_NAMES = ['day', 'dusk', 'night', 'late'];

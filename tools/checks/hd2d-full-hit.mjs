@@ -67,7 +67,7 @@ const AUDIT = async ({ cfg, withProbe }) => {
     if (e >= 0.05 && out.roundtrip.over.length < 8) out.roundtrip.over.push({ tag, x: +x.toFixed(2), z: +z.toFixed(2), err: +e.toFixed(4), q: [+q.x.toFixed(2), +q.z.toFixed(2)], vzP: +p.vz.toFixed(2), vzQ: +hd.screenPoint(q.x, q.z, 0).vz.toFixed(2), px: [Math.round(p.x), Math.round(p.y)] });
   };
   const pick = (hits, x, y) => { for (let i = hits.length - 1; i >= 0; i--) { const h = hits[i]; if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return h.id; } return null; };
-  const unitById = id => id.startsWith('hunter:') ? st.hunters.find(h => 'hunter:' + h.id === id) : id.startsWith('foe:') ? st.enemies.find(e => 'foe:' + e.id === id) : null;
+  const unitById = id => id.startsWith('hunter:') ? [...st.hunters, ...(st.wanderers || [])].find(h => 'hunter:' + h.id === id) : id.startsWith('foe:') ? st.enemies.find(e => 'foe:' + e.id === id) : null;
   const vzOf = (x, z) => hd?.screenPoint ? hd.screenPoint(x, z, 0).vz : 0;
   // 單位的 sprite 是直立的:點擊點在腳底上方 hs 像素處,該像素對應的視深 = 腳底視深 − 往上那一段(不是腳底視深)。
   // 用 project3D 在兩個高度取樣,內插出螢幕 y = P.y 的高度,再取那個高度的視深。

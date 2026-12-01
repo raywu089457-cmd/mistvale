@@ -154,10 +154,16 @@ try {
       means[s] = r.all.mean; dith[s] = r.d;
       rep(r.all.std > 6, `${vname}/${s}: 非空白 (亮度標準差 ${num(r.all.std)})`);
       const dg = await page.evaluate(() => { const h = __mistvaleView.hd2dRenderer(), g = h.governor?.(); return `${h.isFull ? 'full' : 'old'} gov${g ? g.tier : '?'} ${h.stats().sceneRes.join('x')} ${h.cwStats().rainOn ? 'rain' : 'clear'} ${document.documentElement.classList.contains('hd2d-grade') ? 'grade-in-shader' : 'DOM-overlay'}`; });   // 失敗時要看得出是不是降級/掉 context/雨
-      rep(r.d.blocks >= 4 ? r.d.ph < 0.9 && r.d.phR < 0.3 : true, `${vname}/${s}: 靜止畫面無 2×2/4×4 網點 (4×4 全域相位偏差 螢幕格 ${num(r.d.ph)} / 內部格 ${num(r.d.phR)}; c2 ${num(r.d.c2)}, c4 ${num(r.d.c4)}; 能量 e2 ${num(r.d.e2)}, e4 ${num(r.d.e4)}, ${r.d.blocks} 平坦區塊; ${dg})`);
+      // 正對照(2026-12-01):輸出端故意加 ±1 階 2×2 → c2≈4;加 ±1.5 階 4×4 → c2≈3.1、ph .76–.92(只看 ph<.9 會漏掉一半)。乾淨畫面 c2 ≤ .29、c4 ≤ .39、ph ≤ .38。平坦區塊太少 = 量不到,不算過
+      rep(r.d.blocks >= 4 && r.d.ph < 0.6 && r.d.phR < 0.3 && r.d.c2 < 0.6 && r.d.c4 < 0.6, `${vname}/${s}: 靜止畫面無 2×2/4×4 網點 (4×4 全域相位偏差 螢幕格 ${num(r.d.ph)} / 內部格 ${num(r.d.phR)}; c2 ${num(r.d.c2)}, c4 ${num(r.d.c4)}; 能量 e2 ${num(r.d.e2)}, e4 ${num(r.d.e4)}, ${r.d.blocks} 平坦區塊; ${dg})`);
     }
     rep(means.day > means.night + 12 && means.dusk > means.late && means.day > means.dusk, `${vname}: 時段亮度 白 ${num(means.day)} > 昏 ${num(means.dusk)}, 夜 ${num(means.night)} / 深 ${num(means.late)}`);
     if (vname === 'desktop') {
+      {   // 深要比夜暗(2026-12-01 量到過反過來:夜 61.8、深 67.0)。固定晴天,不然雨會改曝光
+        const lum = {};
+        for (const q of ['night', 'late']) { await page.evaluate(() => { __mistvaleGame.state.time = 60; }); await slotClick(page, q); await page.waitForTimeout(4500); lum[q] = (await an(page, await shot(page, `clear-${q}-desktop`), { m: { type: 'mean', rect: content(v.w, v.h) } })).m.mean; }
+        rep(lum.late < lum.night * 0.96, `desktop: 晴天「深」比「夜」暗 (夜 ${num(lum.night)} → 深 ${num(lum.late)})`);
+      }
       // 正對照:「像素顆粒」(quant)開啟時,同一個偵測器要抓得到
       await slotClick(page, 'day'); await page.waitForTimeout(1500);
       await page.evaluate(() => __mistvaleView.hd2dRenderer().setCwOptions({ quant: true })); await page.waitForTimeout(1200);
@@ -405,12 +411,14 @@ try {
     });
     // A = 預設(粒子開、水面遮罩開);B = 新管線粒子全不畫;C = 粒子開、遮罩關。pixel-world 的 2D 後備天氣不受這三個開關影響,所以 A/B 的差只剩新管線粒子
     const snap = async (name, o) => { await hd(page, 'setCwOptions', o); await page.waitForTimeout(700); return shot(page, `weather-sea-${name}`); };
-    const A = await snap('A-mask', { particles: true, seaMask: true }), B = await snap('B-none', { particles: false }), C = await snap('C-nomask', { particles: true, seaMask: false }), A2 = await snap('A2-mask', { particles: true, seaMask: true });
     const diffIn = (X, Y, rects) => page.evaluate(async ([a, b, rects]) => {
       const ld = async u => { const im = new Image(); im.src = 'data:image/png;base64,' + u; await im.decode(); const c = new OffscreenCanvas(im.naturalWidth, im.naturalHeight), x = c.getContext('2d'); x.drawImage(im, 0, 0); return { d: x.getImageData(0, 0, c.width, c.height).data, w: c.width }; };
       const P = await ld(a), Q = await ld(b); return rects.map(r => { let n = 0; for (let y = r[1]; y < r[3]; y++) for (let x = r[0]; x < r[2]; x++) { const i = (y * P.w + x) * 4; if (Math.abs(P.d[i] - Q.d[i]) + Math.abs(P.d[i + 1] - Q.d[i + 1]) + Math.abs(P.d[i + 2] - Q.d[i + 2]) > 9) n++; } return n; });
     }, [X.toString('base64'), Y.toString('base64'), rects]);
     const SEA = [0, 170, 240, 560], LAND = [560, 330, 1000, 560];
+    // 治療/技能特效走自己的計時,暫停後還會播完(2026-12-01 有一次第一張拍到治療光圈,沙地差 505 像素):等連續兩張真的一樣再開始比
+    for (let i = 0, p = null; i < 12; i++) { const q = await snap('settle', { particles: true, seaMask: true }); if (p) { const [a, b] = await diffIn(p, q, [SEA, LAND]); if (a <= 60 && b <= 60) break; } p = q; }
+    const A = await snap('A-mask', { particles: true, seaMask: true }), B = await snap('B-none', { particles: false }), C = await snap('C-nomask', { particles: true, seaMask: false }), A2 = await snap('A2-mask', { particles: true, seaMask: true });
     const [seaA, landA] = await diffIn(A, B, [SEA, LAND]), [seaC] = await diffIn(C, B, [SEA, LAND]), [seaS, landS] = await diffIn(A, A2, [SEA, LAND]);
     rep(biome === 'desert', `晴天海面粒子: 視角在沙漠區 (${biome})`);
     rep(seaS <= 60 && landS <= 60, `晴天海面粒子: 計時凍住後畫面靜止(同設定兩張的差 海 ${seaS} / 沙 ${landS} 像素,底噪 <= 60)`);
