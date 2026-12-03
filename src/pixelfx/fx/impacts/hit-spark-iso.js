@@ -2,7 +2,7 @@
 // light spreading on the floor under it, sparks thrown out in three dimensions and hot chips that fall, tick off the
 // floor and lie there. Same recipe as impacts/hit-spark, with the floor as a plane instead of a line.
 import { Rng, fit, clamp, smooth, TAU, WHITE, mix } from "../../core/index.js";
-import { FLOOR, bandFloor, floorShadow } from "../_iso.js";
+import { FLOOR, bandFloor, floorShadow, setDepth, shiftAt } from "../_iso.js";
 
 export const meta = {
   name: "Hit spark (iso)",
@@ -12,7 +12,7 @@ export const meta = {
   origin: [60, 72],
   duration: 0.44,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffe26b", "#fff3a6", "#ffffff"], height: 20, seed: 4 },
@@ -39,11 +39,10 @@ function diamond(p, x, y, r, C) {
     }
 }
 
-// a spark or a chip in the air: it flies out on the floor plane and falls straight down the screen; h < 0 means it
-// has landed, so it lies at its landing spot and cools. Positions are closed form, so any frame can be drawn alone.
-function flySpark(p, q, t, C) {
+// evaluate a spark or chip position in 3D at time t
+function evalSpark(q, t) {
   const age = t - q.tb;
-  if (age < 0 || age > q.life) return;
+  if (age < 0 || age > q.life) return null;
   const u = clamp(age / q.life);
   let h = q.h0 + q.vh * age - 0.5 * 420 * age * age, vh = q.vh, x = q.x0 + q.vx * age, z = q.z0 + q.vz * age;
   if (h < 0) {
@@ -54,15 +53,20 @@ function flySpark(p, q, t, C) {
     h = Math.max(0, -hb * 0.32 * tb - 0.5 * 420 * tb * tb);
     vh = -hb * 0.32;
   }
-  const sy = z * FLOOR - h;
-  if (h <= 0.4) {
-    // on the floor: a chip lying there, its glow dying out
-    p.px(x, z * FLOOR, u < 0.5 ? q.c : C[1]);
+  return { x, z, h, vh, u, landed: h <= 0.4 };
+}
+
+function flySpark(p, q, t, C) {
+  const s = evalSpark(q, t);
+  if (!s) return;
+  if (s.landed) {
+    p.px(s.x, s.z * FLOOR, s.u < 0.5 ? q.c : C[1]);
     return;
   }
-  p.px(x, sy, u < 0.22 ? WHITE : u < 0.5 ? q.c : C[2]);
-  if (u < 0.35) p.px(x - q.vx * 0.02, sy + (vh > 0 ? 1 : -1), C[3]);
-  p.blend(x, sy, mix(q.c, C[3], 0.15), 0.5);
+  const sy = s.z * FLOOR - s.h;
+  p.px(s.x, sy, s.u < 0.22 ? WHITE : s.u < 0.5 ? q.c : C[2]);
+  if (s.u < 0.35) p.px(s.x - q.vx * 0.02, sy + (s.vh > 0 ? 1 : -1), C[3]);
+  p.blend(s.x, sy, mix(q.c, C[3], 0.15), 0.5);
 }
 
 export function create(o) {
@@ -92,32 +96,80 @@ export function create(o) {
   const all = [...sparks, ...chips];
 
   let t = 0;
+
+  function drawCoreAndRays(p, pop) {
+    if (t < 0.045) {
+      for (const r of rays) ray(p, 0, -H, r.a, r.L, r.w, C);
+      diamond(p, 0, -H, 4, C);
+      for (let d = -2; d <= 2; d++) p.px(d * 0.5, -H + d, WHITE);
+    } else if (t < 0.09) {
+      for (const r of rays) ray(p, 0, -H, r.a, r.L * 1.2, r.w * 0.55, C, 0.12);
+      diamond(p, 0, -H, 3, C);
+    } else if (t < 0.14) {
+      ray(p, 0, -H, rays[0].a, rays[0].L * 1.3, 0.6, [C[0], C[1], C[2], C[3], C[3], C[4]], 0.4);
+    }
+    if (pop > 0.02) {
+      p.glow(0, -H, 20, C[4], 0.34 * pop);
+      p.glow(0, -H, 6, WHITE, 0.18 * pop);
+    }
+  }
+
   return {
     update(dt) { t += dt; },
-    draw(p) {
+    draw(p, _tt, opts) {
       const pop = Math.exp(-t / 0.05), fade = 1 - smooth(0.3, 0.44, t);
       if (fade <= 0) return;
-      // the floor takes the blow: light running out along it, and the shadow of what is in the air over it
+      const part = opts?.part;
+      if (part === "floor-decal") {
+        floorShadow(p, 0, 0, 5, 0x000000, 0.16 * fade);
+        if (t < RING.life) {
+          const k = t / RING.life, r = RING.r0 + (RING.r1 - RING.r0) * Math.sqrt(k);
+          bandFloor(p, 0, 0, r, 1.2, 0.62 * (1 - k) * (1 - k), [C[5], C[4], C[4], C[3], C[2]], () => true);
+        }
+        for (const q of all) {
+          const s = evalSpark(q, t);
+          if (s && s.landed) p.px(s.x, s.z * FLOOR, s.u < 0.5 ? q.c : C[1]);
+        }
+        p.glow(0, 0, RING.r0 + 8, C[3], 0.18 * Math.max(0, 1 - t / 0.28));
+        return;
+      }
+      if (part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject, o0 = fp(0, 0);
+        const air = [];
+        for (const q of all) {
+          const s = evalSpark(q, t);
+          if (!s || s.landed) continue;
+          const pt = fp(s.x, s.z);
+          if (pt) air.push({ q, s, pt });
+        }
+        air.sort((a, b) => b.pt.dvz - a.pt.dvz);
+        const prevDepth = p.depthByte;
+        let coreDrawn = false;
+        const drawCore = () => {
+          if (coreDrawn || !o0) return;
+          coreDrawn = true;
+          shiftAt(p, o0.x, o0.y, o0.dvz, () => drawCoreAndRays(p, pop));
+        };
+        for (const { q, s, pt } of air) {
+          if (o0 && pt.dvz < o0.dvz) drawCore();
+          setDepth(p, pt.dvz);
+          const sy = pt.y - s.h;
+          p.px(pt.x, sy, s.u < 0.22 ? WHITE : s.u < 0.5 ? q.c : C[2]);
+          if (s.u < 0.35) p.px(pt.x - q.vx * 0.02, sy + (s.vh > 0 ? 1 : -1), C[3]);
+          p.blend(pt.x, sy, mix(q.c, C[3], 0.15), 0.5);
+        }
+        drawCore();
+        p.depthByte = prevDepth;
+        return;
+      }
+      // 2D fallback
       floorShadow(p, 0, 0, 5, 0x000000, 0.16 * fade);
       if (t < RING.life) {
         const k = t / RING.life, r = RING.r0 + (RING.r1 - RING.r0) * Math.sqrt(k);
         bandFloor(p, 0, 0, r, 1.2, 0.62 * (1 - k) * (1 - k), [C[5], C[4], C[4], C[3], C[2]], () => true);
       }
       for (const q of all) flySpark(p, q, t, C);
-      if (t < 0.045) {
-        for (const r of rays) ray(p, 0, -H, r.a, r.L, r.w, C);
-        diamond(p, 0, -H, 4, C);
-        for (let d = -2; d <= 2; d++) p.px(d * 0.5, -H + d, WHITE);
-      } else if (t < 0.09) {
-        for (const r of rays) ray(p, 0, -H, r.a, r.L * 1.2, r.w * 0.55, C, 0.12);
-        diamond(p, 0, -H, 3, C);
-      } else if (t < 0.14) {
-        ray(p, 0, -H, rays[0].a, rays[0].L * 1.3, 0.6, [C[0], C[1], C[2], C[3], C[3], C[4]], 0.4);
-      }
-      if (pop > 0.02) {
-        p.glow(0, -H, 20, C[4], 0.34 * pop);
-        p.glow(0, -H, 6, WHITE, 0.18 * pop);
-      }
+      drawCoreAndRays(p, pop);
       p.glow(0, 0, RING.r0 + 8, C[3], 0.18 * Math.max(0, 1 - t / 0.28));
     },
   };

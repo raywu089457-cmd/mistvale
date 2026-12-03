@@ -2,6 +2,7 @@
 // adapted from Sprite Fusion's open-source heal (https://www.spritefusion.com/pixel-art-vfx/heal),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 import { cycle, fit, hex, mix, sparkle, flare, rand, TAU } from "../../core/index.js";
+import { shiftAt } from "../_iso.js";
 import { icon, bitmap, shaped, starShape } from "./_lib.js";
 
 export const meta = {
@@ -12,7 +13,7 @@ export const meta = {
   origin: [30, 56],
   duration: 2,
   loop: true,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   actor: 2,
   options: {
@@ -90,14 +91,9 @@ function draw1(p, t, o, layer) {
   }
 }
 
-export function drawBack(p, t, o) {
-  draw1(p, t, o, "back");
-}
-
-export function draw(p, t, o) {
+function drawFrontInner(p, t, o) {
   const C = fit(o.palette, 7), a = o.actor;
   draw1(p, t, o, "front");
-  // little twinkles popping round the ring
   cycle(t, D, 14, o.seed + 3, (r) => r.range(0.25, 0.5), (age, life, r) => {
     const th = r.range(0, TAU), u = age / life, x = Math.cos(th) * a.w * r.range(0.45, 0.95), y = a.y + 1 + Math.sin(th) * 7 - r.range(0, 9);
     const arm = Math.round(r.range(1, 2.6) * Math.sin(Math.PI * u));
@@ -105,4 +101,21 @@ export function draw(p, t, o) {
     sparkle(p, x, y, arm, C[5], C[4], 0.35 * Math.sin(Math.PI * u));
   });
   p.glow(0, a.y + 1, 26, C[4], 0.13);
+}
+
+export function drawBack(p, t, o) {
+  if (o?.part) return;
+  draw1(p, t, o, "back");
+}
+
+export function draw(p, t, o) {
+  if (o?.part === "floor-decal") return;
+  if (o?.part === "air-3d" && o.floorProject) {
+    const o0 = o.floorProject(0, 0);
+    if (!o0) return;
+    shiftAt(p, o0.x, o0.y, o0.dvz + 0.08, () => draw1(p, t, o, "back"));
+    shiftAt(p, o0.x, o0.y, o0.dvz - 0.04, () => drawFrontInner(p, t, o));
+    return;
+  }
+  drawFrontInner(p, t, o);
 }

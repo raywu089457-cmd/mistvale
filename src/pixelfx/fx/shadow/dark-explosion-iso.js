@@ -13,7 +13,7 @@
 //   - it ends as light again: the core collapses and one violet-white flare blows the last of it out.
 // 1 px = 1 character sprite px (32 x 16 px floor tiles). The hero is 38 px tall.
 import { Rng, fit, clamp, smooth, mix, hex, TAU } from "../../core/index.js";
-import { ringNoise } from "../_iso.js";
+import { ringNoise, setDepth, shiftAt } from "../_iso.js";
 import { VOID, unlight } from "./_lib.js";
 
 export const meta = {
@@ -24,7 +24,7 @@ export const meta = {
   origin: [112, 130],
   duration: 0.9,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: VOID, aim: 0, seed: 4 },
@@ -43,8 +43,8 @@ export function create(o) {
   const C = fit(o.palette, 8), R = new Rng(o.seed ?? 4), D = meta.duration;
   const aim = o.aim ?? 0, ax = Math.cos(aim), az = Math.sin(aim);
   // the heart on screen, and the floor point under it (what lies flat is drawn round that)
-  const HX = ax * REACH, HY = az * REACH * FL - CORE_H;
-  const FX = ax * REACH, FY = az * REACH * FL;
+  const HX = ax * REACH, HZ = az * REACH, HY = HZ * FL - CORE_H;
+  const FX = ax * REACH, FZ = az * REACH, FY = FZ * FL;
   // the ramp the ring reads through, dark inside to bright at its lip
   const RING = [C[3], C[4], C[5], C[6], C[7], C[7]];
   const DUSTC = mix(C[2], C[5], 0.42), DUST2 = mix(C[1], C[4], 0.5);
@@ -266,8 +266,89 @@ export function create(o) {
       t += dt;
       step(dt);
     },
-    draw(p) {
+    draw(p, tt, opts) {
       if (t >= D - 1e-6) return;
+      if (opts?.part === "floor-decal") {
+        ground(p);
+        for (const q of THROWN) {
+          if (q.delay > 0 || !q.rest) continue;
+          const sx = q.x, sy = q.z * FL, ca = Math.cos(q.a), sa = Math.sin(q.a);
+          for (let i = -q.s; i <= q.s; i++) {
+            p.px(sx + ca * i * 1.2, sy + sa * i * 0.26, i === 0 ? C[4] : i < 0 ? C[2] : C[1]);
+            if (q.s >= 2) p.px(sx + ca * i * 1.2, sy + sa * i * 0.26 + 1, C[1]);
+          }
+          if (q.s >= 3) p.px(sx - ca * 1.4, sy - 1, C[3]);
+        }
+        const age = t - 0.62;
+        if (age >= 0) {
+          const k = clamp(age / 0.24), f = Math.pow(1 - k, 1.6);
+          if (f > 0) {
+            const rr = 8 + 28 * (1 - Math.pow(1 - k, 2)), th = Math.max(1, 2.4 * (1 - k) + 0.6);
+            annulus(p, FX, FY, rr, th, (d) => (d > 0.99 - 1.2 / rr ? C[7] : d > 0.985 - 2.4 / rr ? C[5] : C[4]));
+            p.glow(FX, FY, 18 + 26 * (1 - k), C[3], 0.22 * f);
+          }
+        }
+        return;
+      }
+      if (opts?.part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject;
+        const items = [];
+        for (const q of DUST) {
+          const age = t - q.t0;
+          if (age < 0 || age > q.life) continue;
+          const k = age / q.life, u = 1 - (1 - k) * (1 - k);
+          const d = 3 + RING_R * 0.66 * u * q.sp, h = 2 + 6 * Math.sin(Math.PI * k);
+          const ang = q.a + q.spin * 0.3 * u, pt = fp(FX + Math.cos(ang) * d, FZ + Math.sin(ang) * d);
+          if (!pt) continue;
+          const r = q.size * (1 + 1.35 * u), env = Math.sin(Math.PI * Math.min(1, k * 1.25)), al = 0.82 * (1 - k) * (0.35 + 0.65 * env);
+          items.push({ dvz: pt.dvz, fn: () => {
+            setDepth(p, pt.dvz);
+            softEllipse(p, pt.x, pt.y - h, r, r * FL * 0.8, DUSTC, al);
+            softEllipse(p, pt.x, pt.y - h - 1, r * 0.64, r * 0.64 * FL * 0.8, DUST2, al * 0.9);
+          } });
+        }
+        for (const q of THROWN) {
+          if (q.delay > 0 || q.rest) continue;
+          const pt = fp(q.x, q.z);
+          if (!pt) continue;
+          items.push({ dvz: pt.dvz, fn: () => {
+            setDepth(p, pt.dvz);
+            const sx = pt.x, sy = pt.y - q.h, ca = Math.cos(q.a), sa = Math.sin(q.a), L = 1 + q.s;
+            for (let i = -L; i <= L; i++) {
+              const x = sx + ca * i, y = sy + sa * i * 0.7;
+              p.px(x, y, i === 0 ? C[5] : i < 0 ? C[2] : C[0]);
+              if (q.s >= 2) p.px(x + sa * 1.1, y - ca * 1.1, C[1]);
+            }
+            if (q.s >= 3) { p.px(sx + ca * 1.5, sy + sa * 1.5, C[4]); p.px(sx - ca * 1.5, sy - sa * 1.5, C[0]); }
+          } });
+        }
+        const pF = fp(FX, FZ);
+        if (pF) {
+          items.push({ dvz: pF.dvz, fn: () => shiftAt(p, pF.x - FX, pF.y - FY, pF.dvz, () => {
+            core(p);
+            motes(p);
+            const age = t - 0.62;
+            if (age >= 0) {
+              const k = clamp(age / 0.24), f = Math.pow(1 - k, 1.6);
+              if (f > 0) {
+                const L = 3 + 31 * (1 - k);
+                p.glow(HX, HY, 8 + 24 * (1 - k), C[5], 0.5 * f);
+                p.disc(HX, HY, 2 + 12 * (1 - k), C[6], f);
+                p.disc(HX, HY, 1 + 4 * (1 - k), C[7], f);
+                for (let i = 0; i < 8; i++) {
+                  const a = (i * Math.PI) / 4, len = i % 2 ? L * 0.5 : L;
+                  p.line(HX, HY, HX + Math.cos(a) * len, HY + Math.sin(a) * len, (u) => (u < 0.35 ? C[7] : u < 0.7 ? C[6] : C[5]), 1);
+                }
+              }
+            }
+          }) });
+        }
+        items.sort((a, b) => b.dvz - a.dvz);
+        const prevD = p.depthByte;
+        for (const it of items) it.fn();
+        p.depthByte = prevD;
+        return;
+      }
       ground(p);
       dust(p);
       thrown(p);

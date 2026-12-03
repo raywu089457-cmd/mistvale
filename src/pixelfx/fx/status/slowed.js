@@ -1,4 +1,5 @@
 import { cycle, fit, clamp, ease, TAU } from "../../core/index.js";
+import { bandFloor, shiftAt } from "../_iso.js";
 import { shape } from "./_lib.js";
 
 export const meta = {
@@ -9,7 +10,7 @@ export const meta = {
   origin: [32, 68],
   duration: 2.4,
   loop: true,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   actor: 2,
   options: { palette: ["#081a24", "#0e3446", "#165a6e", "#2a8a9a", "#52bcc4", "#9ee6e0", "#e2fff8", "#ffffff"], seed: 7 },
@@ -75,19 +76,15 @@ function dial(p, C, cx, cy, t) {
   }
 }
 
-export function drawBack(p, t, o) {
-  const C = fit(o.palette, 8), a = o.actor;
+function drawBackInner(p, t, o, C, a) {
   dial(p, C, 0, a.y + 3, t);
-  // the body lags behind itself: an after-image of its outline, dragged a step back after every tick
   const lag = afterglow(t);
   if (lag > 0.05) p.outline(a.mask, a.x - 1 - Math.round(2 * lag), a.y, C[5], 0.55 * lag);
 }
 
-export function draw(p, t, o) {
-  const C = fit(o.palette, 8), a = o.actor, S = shape(a), fl = Math.max(hand(t).flash, afterglow(t));
-  // a cold film of time over the body, thickening with each tick
+function drawFrontInner(p, t, o, C, a, withFloorRings) {
+  const S = shape(a), fl = Math.max(hand(t).flash, afterglow(t));
   for (const [mx, my] of S.body) p.blend(a.x + mx, a.y + my, C[5], 0.08 + 0.12 * fl);
-  // drops sinking in slow motion, ghosts trailing them, slow rings where they reach the floor
   cycle(t, D, 6, o.seed + 3, (r) => r.range(1.6, 2.2), (age, life, r) => {
     const side = r.next() < 0.5 ? -1 : 1, x = side * r.range(10, 17), y0 = a.y + r.range(6, 22), v0 = r.range(18, 30), k = 1.1;
     const yAt = (g) => y0 + (v0 * (1 - Math.exp(-k * g))) / k + 4 * g;
@@ -100,13 +97,11 @@ export function draw(p, t, o) {
       p.px(x - 1, y + 1, C[4]);
       p.px(x - 1, y, C[7]);
       p.glow(x, y, 4, C[5], 0.3 * (1 - u));
-    } else {
-      // it reached the floor: a slow ring spreads and fades
+    } else if (withFloorRings) {
       let g = age;
       while (g > 0 && yAt(g) >= -1) g -= 0.02;
       const s = clamp((age - g) / 0.9);
       if (s < 1) {
-        // two crests running apart along the floor, a faint far edge behind them
         const rx = 1 + 7 * Math.sqrt(s), c = s < 0.3 ? C[6] : C[5];
         for (const sd of [-1, 1]) p.line(x + sd * rx, -0.5, x + sd * (rx - 1.5), -0.5, c, (1 - s) * 1.2);
         for (let dx = -rx + 2; dx <= rx - 2; dx += 1) p.dot(x + dx, -1.5, C[4], (1 - s) * 0.5 * (1 - Math.abs(dx) / rx));
@@ -114,4 +109,39 @@ export function draw(p, t, o) {
       }
     }
   });
+}
+
+export function drawBack(p, t, o) {
+  if (o?.part) return;
+  drawBackInner(p, t, o, fit(o.palette, 8), o.actor);
+}
+
+export function draw(p, t, o) {
+  const C = fit(o.palette, 8), a = o.actor;
+  if (o?.part === "floor-decal") {
+    const fl = Math.max(hand(t).flash, afterglow(t));
+    p.glow(0, 0, 14, C[4], 0.1 + 0.14 * fl);
+    cycle(t, D, 6, o.seed + 3, (r) => r.range(1.6, 2.2), (age, _life, r) => {
+      const side = r.next() < 0.5 ? -1 : 1, x = side * r.range(10, 17), y0 = a.y + r.range(6, 22), v0 = r.range(18, 30), k = 1.1;
+      const yAt = (g) => y0 + (v0 * (1 - Math.exp(-k * g))) / k + 4 * g;
+      if (yAt(age) < -1) return;
+      let g = age;
+      while (g > 0 && yAt(g) >= -1) g -= 0.02;
+      const s = clamp((age - g) / 0.9);
+      if (s < 1) {
+        const rx = 1 + 7 * Math.sqrt(s);
+        bandFloor(p, x, 0, rx, Math.max(0.8, 1.5 * (1 - s)), (1 - s), [C[3], C[4], C[5], C[6]], () => true);
+        p.glow(x, 0, 4 + rx, C[4], 0.12 * (1 - s));
+      }
+    });
+    return;
+  }
+  if (o?.part === "air-3d" && o.floorProject) {
+    const o0 = o.floorProject(0, 0);
+    if (!o0) return;
+    shiftAt(p, o0.x, o0.y, o0.dvz + 0.08, () => drawBackInner(p, t, o, C, a));
+    shiftAt(p, o0.x, o0.y, o0.dvz - 0.04, () => drawFrontInner(p, t, o, C, a, false));
+    return;
+  }
+  drawFrontInner(p, t, o, C, a, true);
 }

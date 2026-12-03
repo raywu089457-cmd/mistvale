@@ -11,7 +11,7 @@
 //     column and the floor stay separate planes.
 // 1 px = 1 character sprite px (32 x 16 px floor tiles). The hero is 38 px tall.
 import { Rng, fit, clamp, smooth, mix, TAU, noise2 } from "../../core/index.js";
-import { ringNoise } from "../_iso.js";
+import { ringNoise, setDepth, shiftAt } from "../_iso.js";
 import { flameTongue } from "../fire/_lib.js";
 import { VOID, unlight, PK, Puffs } from "./_lib.js";
 
@@ -23,7 +23,7 @@ export const meta = {
   origin: [104, 144],
   duration: 1.8,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: VOID, aim: 0, seed: 6 },
@@ -44,7 +44,7 @@ function annulus(p, cx, cy, r, w, col) {
 export function create(o) {
   const C = fit(o.palette, 8), R = new Rng(o.seed ?? 6);
   const aim = o.aim ?? 0, ax = Math.cos(aim), az = Math.sin(aim);
-  const FX = ax * REACH, FY = az * REACH * FL;      // the patch's centre on the floor, in screen space
+  const FX = ax * REACH, FZ = az * REACH, FY = FZ * FL;      // the patch's centre on the floor, in screen space
   // the tongues' colours, laid on the way flameTongue wants them: brightest skin first, black heart last
   const H = [C[0], C[1], C[2], C[3], C[3], C[4], C[5], C[6]];
   const N = (rate, seed = 0, off = 0) => noise2(t * rate + off, seed * 7.3 + 0.5);
@@ -109,7 +109,8 @@ export function create(o) {
     const want = t < 1.36 ? 22 * Math.min(1, t / 0.16) * Math.min(1, (1.4 - t) / 0.36) : 0;
     while (spawned < want) {
       const a = R.range(0, TAU), rr = R.range(0.2, 1), d = BASE_R * 0.72 * rr;
-      puffs.spawn(PK.SOOT, FX + Math.cos(a) * d, FY + Math.sin(a) * d * FL - R.range(2, 7),
+      const sx = FX + Math.cos(a) * d, sz = FZ + Math.sin(a) * d;
+      puffs.spawnAt(sx, sz, PK.SOOT, sx, sz * FL - R.range(2, 7),
         Math.cos(a) * R.range(5, 20), R.range(-10, -2), R.range(0.68, 1.0), R.range(3.0, 6.2), 0);
       spawned++;
     }
@@ -247,8 +248,75 @@ export function create(o) {
       t += dt;
       step(dt);
     },
-    draw(p) {
+    draw(p, tt, opts) {
       if (t >= D - 1e-6) return;
+      if (opts?.part === "floor-decal") {
+        ground(p);
+        const f = 1 - smooth(0, 0.15, t);
+        if (f > 0) annulus(p, FX, FY, 1.5 + 6 * (1 - f), 1.2, () => C[4]);
+        return;
+      }
+      if (opts?.part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject, pF = fp(FX, FZ);
+        const items = [];
+        if (pF) {
+          const f = 1 - smooth(0, 0.15, t);
+          if (f > 0) items.push({ dvz: pF.dvz - 0.01, fn: () => shiftAt(p, pF.x - FX, pF.y - FY, pF.dvz - 0.01, () => {
+            p.glow(FX, FY - 4, 4 + 9 * (1 - f), C[5], 0.45 * f);
+            p.disc(FX, FY - 5, 1 + 2.2 * f, C[7], Math.min(1, f * 1.6));
+            p.disc(FX, FY - 5, 0.8 + 1 * f, C[7], 1);
+          }) });
+          items.push({ dvz: pF.dvz, fn: () => shiftAt(p, pF.x - FX, pF.y - FY, pF.dvz, () => base(p)) });
+        }
+        for (const q of TONGUES) {
+          const age = t - q.t0;
+          if (age < 0 || age > q.life) continue;
+          const u = age / q.life, env = Math.pow(Math.sin(Math.PI * u), 0.62) * (1 - smooth(1.62, D - 0.02, t));
+          const h = q.h0 * env;
+          if (h < 2) continue;
+          const pt = fp(FX + q.dx, FZ + q.dz / FL);
+          if (!pt) continue;
+          const sway = N(q.rate, q.n, 0) * 2.2 + q.sx * u;
+          items.push({ dvz: pt.dvz, fn: () => {
+            setDepth(p, pt.dvz);
+            flameTongue(p, pt.x + sway, pt.y, h, q.w * 1.18 * (0.72 + 0.28 * Math.min(1, u * 5)), q.sx, N, q.n, H, undefined, 0.6, 1.4);
+            if (u > 0.68 && u < 0.92) p.px(pt.x + sway * 1.4, pt.y - h + 1, C[6]);
+          } });
+        }
+        for (const q of CROWN) {
+          const age = t - q.t0;
+          if (age < 0 || age > q.life) continue;
+          const u = age / q.life, env = Math.pow(Math.sin(Math.PI * Math.min(1, u * 1.15)), 0.8) * (1 - smooth(1.62, D - 0.02, t));
+          const h = q.h0 * env;
+          if (h < 1.4) continue;
+          const pt = fp(FX + q.dx, FZ + q.dz / FL);
+          if (!pt) continue;
+          items.push({ dvz: pt.dvz, fn: () => {
+            setDepth(p, pt.dvz);
+            flameTongue(p, pt.x + N(q.rate, q.n, 0) * 1.2, pt.y, h, q.w * 1.12, q.sx, N, q.n, H, undefined, 0.5, 0.9);
+          } });
+        }
+        for (const q of EMBERS) {
+          const age = t - q.t0;
+          if (age < 0 || age > q.life) continue;
+          const u = age / q.life, pt = fp(FX + q.x + q.vx * age, FZ + q.z / FL);
+          if (!pt) continue;
+          const hh = q.vh * age - 26 * age * age;
+          items.push({ dvz: pt.dvz, fn: () => {
+            setDepth(p, pt.dvz);
+            const x = pt.x + Math.sin(age * 7 + q.ph) * 2.4, y = pt.y - hh;
+            p.px(x, y, u < 0.35 ? C[7] : u < 0.7 ? C[6] : C[5]);
+            if (u < 0.6) p.px(x + 1, y + 1, C[4]);
+            if (u < 0.4) p.light(x, y, C[5], 0.22 * (1 - u));
+          } });
+        }
+        items.sort((a, b) => b.dvz - a.dvz);
+        const prevD = p.depthByte;
+        for (const it of items) it.fn();
+        p.depthByte = prevD;
+        puffs.draw3D(p, fp, PK.SOOT, { x: FX, y: FY - 6, k: 0.8, reach: 40 });
+        return;
+      }
       ground(p);
       ignition(p);
       tongues(p, true);

@@ -11,7 +11,7 @@
 // drift in 3-D. Everything is closed-form in t (no create()), so the 4 s loop has no seam.
 
 import { fit, rng, smooth, clamp, TAU, tileNoise } from "../../core/index.js";
-import { FLOOR } from "../_iso.js";
+import { FLOOR, setDepth, shiftAt } from "../_iso.js";
 
 const D = 4;                       // one full cycle
 const FL = FLOOR;                  // 2:1 foreshortening
@@ -26,7 +26,7 @@ export const meta = {
   origin: [112, 88],
   duration: D,
   loop: true,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: PALETTE, spread: 1, seed: 3 },
@@ -63,11 +63,138 @@ export function drawBack(p, t, o) {
 export function draw(p, t, o) {
   const C = fit(o.palette ?? PALETTE, 8), E = 96 * (o.spread ?? 1), seed = o.seed ?? 3, ph = t / D;
   const pulse = 0.85 + 0.15 * Math.sin((TAU * t * 2) / D);
+  if (o?.part === "floor-decal") {
+    for (const L of BANKS) floorMarks(p, C, E, t, seed, L);
+    p.glow(0, 0, E * 1.05, C[5], 0.1 * pulse);
+    return;
+  }
+  if (o?.part === "air-3d" && o.floorProject) {
+    const fp = o.floorProject;
+    const prevD = p.depthByte;
+    // sort the 4 gas banks back-to-front by projected center depth and drape each column onto the terrain
+    const bList = [];
+    for (const L of BANKS) {
+      const cpt = fp(0, L.zc * E);
+      if (cpt) bList.push({ L, dvz: cpt.dvz });
+    }
+    bList.sort((a, b) => b.dvz - a.dvz);
+    for (const { L } of bList) bank3D(p, fp, C, E, t, seed, L);
+    // tongue curls
+    const cList = [];
+    for (const s of [-1, 1]) for (let i = 0; i < 3; i++) {
+      const q = (ph + i / 3 + (s > 0 ? 0.5 / 3 : 0)) % 1;
+      cList.push({ s, q, x: s * E * (0.3 + 0.82 * q), h: 26 * (0.8 - 0.5 * q), curl: Math.sin(Math.PI * q) });
+    }
+    for (const g of cList) {
+      if (g.curl < 0.15 || g.h < 5) continue;
+      const pt = fp(g.x, E * 0.12);
+      if (!pt) continue;
+      setDepth(p, pt.dvz - 0.05);
+      const r = 1.8 + g.h * 0.2, cx = pt.x - g.s * r * 0.6, cy = pt.y - g.h * 0.75, spin = -g.s * g.q * TAU * 2.2;
+      for (let a = 0; a < 4.6; a += 0.1) {
+        const rr = r * (1 - a * 0.12), w = 1.5 * (1 - a / 6);
+        const px = cx + g.s * Math.cos(spin + a) * rr, py = cy + Math.sin(spin + a) * rr;
+        for (let ob = -w; ob <= w; ob += 0.8) {
+          p.blend(px + g.s * Math.cos(spin + a) * ob * 0.3, py + Math.sin(spin + a) * ob, ob > w * 0.4 ? C[6] : C[5], 0.5 * g.curl * (1 - a / 5.5));
+        }
+      }
+    }
+    // plumes & specks sorted back-to-front
+    const items = [];
+    for (let k = 0; k < 7; k++) {
+      const born = rng(seed, k, 911).next() * D, L = 2.4 + 0.8 * rng(seed, k, 5).next();
+      let age = (((t - born) % D) + D) % D;
+      for (; age < L; age += D) {
+        const R = rng(seed, k), u = age / L, s = R.sign();
+        const x0 = R.range(-0.6, 0.6) * E + s * 0.1 * E, z0 = R.range(-0.62, 0.62) * E, ph2 = R.range(0, TAU);
+        const rise = R.range(14, 20), len = R.range(34, 48), amp = R.range(3, 5);
+        const fade = smooth(0, 0.15, u) * (1 - smooth(0.5, 1, u));
+        if (fade < 0.02) continue;
+        const pt = fp(x0, z0);
+        if (!pt) continue;
+        const ag = age;
+        items.push({ dvz: pt.dvz, fn: () => {
+          setDepth(p, pt.dvz);
+          const base = pt.y - 16, head = base - rise * ag, tail = Math.max(base - 40, head + len);
+          for (let hh = tail; hh < head; hh += 0.7) {
+            const q = (head - hh) / Math.max(1, head - tail), tw = Math.cos(hh * 0.22 + ag * 2.4 + ph2);
+            const w = 0.6 + 2.2 * Math.abs(tw) * (1 - q * 0.5);
+            const x = pt.x + amp * Math.sin(hh * 0.12 + ag + ph2) * (0.4 + q);
+            const a = fade * Math.sin(Math.PI * Math.min(1, q * 1.2)) * 0.32;
+            if (a <= 0.14) continue;
+            for (let ob2 = -w; ob2 <= w; ob2 += 1) {
+              p.px(x + ob2, hh, tw > 0 ? (Math.abs(ob2) < w * 0.5 ? C[6] : C[5]) : Math.abs(ob2) < w * 0.5 ? C[5] : C[4]);
+            }
+          }
+        } });
+      }
+    }
+    for (let k = 0; k < 26; k++) {
+      const born = rng(seed, k + 7, 911).next() * D, L = 1.5 + 1.1 * rng(seed, k + 7, 5).next();
+      let age = (((t - born) % D) + D) % D;
+      for (; age < L; age += D) {
+        const R = rng(seed, k + 7), u = age / L, s = R.sign();
+        const z = R.range(0.2, 0.62) * E * s;
+        const h = R.range(2, 22) + 3 * Math.sin(age * R.range(1.5, 3) + R.next() * TAU);
+        const a = Math.min(1, u * 5) * Math.min(1, (1 - u) * 3) * (0.6 + 0.4 * Math.sin(age * R.range(6, 10) + R.next() * TAU));
+        if (a < 0.08) continue;
+        const x = s * (R.range(0.05, 0.75) * E + age * R.range(6, 14));
+        const pt = fp(x, z);
+        if (!pt) continue;
+        items.push({ dvz: pt.dvz, fn: () => {
+          setDepth(p, pt.dvz);
+          p.dot(pt.x, pt.y - h, a > 0.7 ? C[7] : C[6], a * 1.3);
+          p.glow(pt.x, pt.y - h, 4, C[6], 0.3 * a);
+        } });
+      }
+    }
+    items.sort((a, b) => b.dvz - a.dvz);
+    for (const it of items) it.fn();
+    p.depthByte = prevD;
+    return;
+  }
   for (const L of BANKS) if (L.band > 0) { floorMarks(p, C, E, t, seed, L); bank(p, C, E, t, seed, L); }
   curls(p, C, E, t, seed, ph);
   plumes(p, C, E, t, seed, 1);
   specks(p, C, E, t, seed, false);
   p.glow(0, 0, E * 1.05, C[5], 0.1 * pulse);
+}
+
+function bank3D(p, fp, C, E, t, seed, L) {
+  const ph = t / D + L.ph, R = E * L.rs, span = Math.ceil(R * 1.02), zc = L.zc * E;
+  const cw = 2 * span + 1;
+  const dim = L.dim, lift = dim < 0.5 ? -1 : dim < 0.75 ? 0 : 1, lit = L.zc > 0.4;
+  for (let i = 0; i < cw; i++) {
+    const x = i - span, xr = x / R, ax = Math.abs(xr), env = 1 - smooth(0.58, 1.02, ax);
+    if (env <= 0.01) continue;
+    let puff = 0;
+    for (const q of PUSH) {
+      const d = (xr - q[0]) / q[2];
+      puff = Math.max(puff, q[1] * Math.exp(-d * d));
+    }
+    const breath = 1 + 0.06 * Math.sin(TAU * ph * 2 + xr * 1.6);
+    const crownGrain = 0.55 + 0.45 * tileNoise(ax * 0.06 - ph * 3, 0, 1, 0, seed + 2);
+    const hgt = (2 + 30 * L.hs * env * (0.4 + 0.6 * puff) * crownGrain) * breath;
+    const under = Math.sqrt(Math.max(0, 1 - xr * xr));
+    const dzFoot = under * R * (1 + 0.04 * Math.sin(x * 0.42 + ph * 6));
+    const pt = fp(x, zc + dzFoot);
+    if (!pt) continue;
+    setDepth(p, pt.dvz);
+    const bottom = Math.round(pt.y), top = Math.round(pt.y - hgt - dzFoot * FL);
+    const sx = Math.round(pt.x);
+    for (let y = top; y <= bottom; y++) {
+      const hh = (bottom - y) / Math.max(1, bottom - top);
+      if (y >= bottom - 1) {
+        const lip = lit ? C[5] : C[3];
+        p.px(sx, y, y === bottom ? lip : C[3]);
+        continue;
+      }
+      const wob = 0.3 * (tileNoise(x * 0.055, (y - bottom) * 0.04, 1, 0, seed + 13) - 0.5);
+      const hh2 = hh + wob;
+      const band = hh2 > 0.85 ? 2 : hh2 > 0.6 ? 3 : hh2 > 0.3 ? 4 : lit ? 5 : 4;
+      p.px(sx, y, C[clamp(band - lift, 2, 6)]);
+    }
+  }
 }
 
 // ---- one bank: a lumpy mass standing on its own 2:1 footprint. Its underside is lit by the poison light on

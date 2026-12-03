@@ -15,7 +15,7 @@
 //   - the caster is never drawn and nothing is drawn once the two seconds are up.
 // 1 px = 1 character sprite px (32 x 16 px tiles). Point (0,0) is the caster's feet.
 import { ease, fit, flare, hash, mix, Rng, seg, smooth, TAU, WHITE } from "../../core/index.js";
-import { FLOOR, ringNoise } from "../_iso.js";
+import { FLOOR, ringNoise, setDepth } from "../_iso.js";
 import { VOID } from "./_lib.js";
 
 const D = 2.0;            // seconds of totality and all
@@ -51,7 +51,7 @@ export const meta = {
   origin: [106, 34],
   duration: D,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: VOID, aim: 0, seed: 3 },
@@ -61,7 +61,7 @@ export function create(o) {
   const C = fit(o.palette, 8), S = o.seed | 0, aim = o.aim ?? 0;
   const TB = TBL(S);
   const NA_ = TB.nA, PH = TB.ph, LEN = TB.len, LIFT = TB.lift, FIL = TB.fil;
-  const AX = Math.cos(aim) * ADV, AY = Math.sin(aim) * ADV * FLOOR;
+  const AX = Math.cos(aim) * ADV, AZ = Math.sin(aim) * ADV, AY = AZ * FLOOR;
   const R = new Rng(hash(S, 43));
   // dust lying on the floor being drawn into the dark
   const DUST = Array.from({ length: 34 }, () => ({
@@ -154,28 +154,49 @@ export function create(o) {
       }
     },
 
-    draw(p) {
+    draw(p, tt, opts) {
       if (t >= D - 1e-6) return;
       const lit = ca();
       const cx = AX + drift(), cy = AY;
-      // dust drifting over the stone: dim inside the dark, catching the light at the rim, dim again outside
-      const vis = smooth(0.02, 0.26, t) * (1 - smooth(1.74, 1.94, t));
-      if (vis > 0.02) {
+      const drawDust = () => {
+        const vis = smooth(0.02, 0.26, t) * (1 - smooth(1.74, 1.94, t));
+        if (vis <= 0.02) return;
         for (const g of DUST) {
           const a = g.a + g.sp * t;
           const rr = g.r0 + g.rr * Math.sin(t * 1.7 + g.ph);
           const x = cx + Math.cos(a) * rr * RX;
           const y = cy + Math.sin(a) * rr * RY;
-          // inside the totality there is no light to catch, so the dust only shows where the corona can reach it
           if (rr < 0.9) p.blend(x, y, C[3], 0.22 * vis);
           else if (rr < 1.1) {
             p.blend(x, y, C[6], 0.6 * vis);
             if (g.hot) p.blend(x, y - 1, WHITE, 0.55 * vis);
           } else p.blend(x, y, C[4], 0.5 * vis);
         }
+      };
+      if (opts?.part === "floor-decal") {
+        this.drawBack(p);
+        drawDust();
+        return;
       }
+      if (opts?.part === "air-3d" && opts.floorProject) {
+        if (lit <= 0.01) return;
+        const dl = seg(t, 1.46, 1.7);
+        if (dl > 0 && dl < 1) {
+          const pt = opts.floorProject(cx + RX * 0.8, AZ - RX * 0.55);
+          if (pt) {
+            const k = Math.sin(dl * Math.PI), prevD = p.depthByte;
+            setDepth(p, pt.dvz - 0.05);
+            flare(p, pt.x, pt.y, 5 + 16 * k, 0.95 * k, C);
+            p.glow(pt.x, pt.y, 12, C[6], 0.8 * k);
+            p.glow(pt.x, pt.y, 26, C[4], 0.45 * k);
+            p.disc(pt.x, pt.y, 1 + 0.6 * k, WHITE, k);
+            p.depthByte = prevD;
+          }
+        }
+        return;
+      }
+      drawDust();
       if (lit <= 0.01) return;
-      // the diamond bead as totality breaks: the last of the light through one notch of the rim
       const dl = seg(t, 1.46, 1.7);
       if (dl > 0 && dl < 1) {
         const k = Math.sin(dl * Math.PI);

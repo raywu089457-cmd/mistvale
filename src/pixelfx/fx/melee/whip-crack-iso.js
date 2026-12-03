@@ -10,8 +10,8 @@
 //   - the pop's ring and the scuff are 2:1 marks on the floor at the strike's own depth, split off behind the hero;
 //   - the sparks are thrown in 3-D and die on the floor at the depth of the strike.
 // 1 px = 1 character sprite px. aim is a floor angle: 0 = screen right, PI/2 = down the screen toward the viewer.
-import { Rng, fit, clamp, smooth, ease, TAU, WHITE, sparkle, hex } from "../../core/index.js";
-import { FLOOR, bandFloor } from "../_iso.js";
+import { Rng, fit, clamp, smooth, ease, TAU, WHITE } from "../../core/index.js";
+import { FLOOR, bandFloor, setDepth, shiftAt } from "../_iso.js";
 import { star, sliver } from "./_lib.js";
 
 export const meta = {
@@ -22,7 +22,7 @@ export const meta = {
   origin: [100, 150],
   duration: 0.56,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: {
@@ -238,17 +238,137 @@ export function create(o) {
     if (t < CRACK + 0.06) p.glow(HX, HY, 4, C[4], 0.16 * (1 - clamp(t / (CRACK + 0.06))));
   }
 
+  function ptUVH(s, t) {
+    const e = Math.max(1, ext(t)), f = clamp(s / e), ph = ease.inQuad(phase(t));
+    const kink = Math.exp(-Math.pow((s - e * (0.3 + 0.66 * ph)) / (3 + 2.4 * f), 2)) * (1 - ph * ph * ph);
+    const h = HIP + (HIT - HIP) * f - 3.6 * Math.sin(Math.PI * f) + 5.6 * kink;
+    const v = 2.4 * Math.sin(2 * Math.PI * f) * (1 - 0.4 * f);
+    return [s, v, h];
+  }
+
+  function lash3D(p, fpUV, t) {
+    const rec = smooth(CRACK + 0.02, CRACK + 0.02 + RECOIL, t);
+    const fade = 1 - smooth(CRACK + RECOIL - 0.02, CRACK + RECOIL + 0.07, t);
+    if (fade <= 0) return;
+    const e = REACH - (REACH - 11) * rec, step = 1 + 2.8 * rec;
+    const near = t > CRACK - 0.07 ? 1 - clamp((CRACK - t) / 0.07) : 0;
+    const pt3 = (s, tt) => {
+      const [su, sv, sh] = ptUVH(s, tt), pt0 = fpUV(su, sv);
+      return pt0 ? [pt0.x, pt0.y - sh, pt0.dvz] : null;
+    };
+    let prev = null, prevS = 0;
+    for (let s = 0; s <= e + 0.01; s += step) {
+      const f = clamp(s / Math.max(1, e)), q = pt3(Math.min(s, e), t);
+      if (!q) continue;
+      const x = q[0], yy = q[1] + 7 * rec * Math.sin(Math.PI * f), dvz = q[2];
+      if (prev) {
+        setDepth(p, (prev[2] + dvz) * 0.5);
+        const hot = f > 0.86 && near > 0.05;
+        const col = hot ? WHITE : f < 0.3 ? C[3] : f < 0.62 ? C[4] : f < 0.88 ? C[5] : C[6];
+        p.line(prev[0], prev[1], x, yy, col, fade);
+        p.line(prev[0], prev[1] + 1, x, yy + 1, f < 0.4 ? C[1] : C[2], fade * 0.75);
+        if (prevS < 0.02) p.px(prev[0], prev[1], WHITE);
+      }
+      prev = [x, yy, dvz]; prevS = f;
+    }
+    if (t < CRACK) {
+      const e2 = ext(t), ph = ease.inQuad(phase(t)), ks = e2 * (0.3 + 0.66 * ph);
+      const kq = pt3(ks, t);
+      if (kq) { setDepth(p, kq[2]); p.glow(kq[0], kq[1], 5, C[5], 0.28 * (1 - ph * 0.5)); }
+      for (const [lag, c, a] of [[0.03, C[2], 0.4], [0.015, C[3], 0.55]]) {
+        const tt = Math.max(ROLL0, t - lag), ee = ext(tt);
+        let pp = null;
+        for (let s = 0; s <= ee; s += 2.5) {
+          const q = pt3(s, tt);
+          if (!q) continue;
+          if (pp) { setDepth(p, (pp[2] + q[2]) * 0.5); p.line(pp[0], pp[1], q[0], q[1], c, a * fade); }
+          pp = q;
+        }
+      }
+      if (t >= CRACK - 0.075) {
+        let pPrev = pt3(ext(t), t);
+        for (let lag = 0.008; lag <= 0.034; lag += 0.008) {
+          const tt = Math.max(ROLL0, t - lag), q = pt3(ext(tt), tt);
+          if (!q || !pPrev) { pPrev = q; continue; }
+          const k = 1 - lag / 0.04;
+          setDepth(p, (pPrev[2] + q[2]) * 0.5);
+          p.line(pPrev[0], pPrev[1], q[0], q[1], k > 0.5 ? WHITE : C[6], k);
+          pPrev = q;
+        }
+      }
+    }
+  }
+
   return {
     update(dt) { T += dt; },
-    drawBack(p, tt) {
+    drawBack(p, tt, opts) {
+      if (opts?.part) return;
       const t = Math.min(tt ?? T, D);
       if (t >= D) return;
       behind(p, t);
       backT = t;
     },
-    draw(p, tt) {
+    draw(p, tt, opts) {
       const t = Math.min(tt ?? T, D);
       if (t >= D) return;
+      const part = opts?.part;
+      if (part === "floor-decal") {
+        ring(p, t, TZ < 0);
+        scuff(p, t, TZ < 0);
+        const floorY = TZ * FL;
+        for (const q of SPARK) {
+          const age = t - q.t0;
+          if (age < 0 || age >= q.life) continue;
+          const y = TY + q.vy * age + 0.5 * 540 * age * age;
+          if (y >= floorY && y < 27) p.dot(TX + q.vx * age, floorY, C[4], 0.45 * (1 - age / q.life));
+        }
+        return;
+      }
+      if (part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject;
+        const fpUV = (u, v) => fp(u * ax - v * az, u * az + v * ax);
+        const prevDepth = p.depthByte;
+        lash3D(p, fpUV, t);
+        const tPt = fpUV(REACH, 0);
+        if (tPt) {
+          shiftAt(p, tPt.x - FX, tPt.y - FY, tPt.dvz, () => {
+            pop(p, t);
+            const floorY = TZ * FL;
+            for (const q of SPARK) {
+              const age = t - q.t0;
+              if (age < 0 || age >= q.life) continue;
+              const u = age / q.life, k = 1 - u;
+              const x = TX + q.vx * age, y = TY + q.vy * age + 0.5 * 540 * age * age;
+              if (y >= floorY || y > 27) continue;
+              const vx = q.vx, vy = q.vy + 540 * age, l = Math.hypot(vx, vy) || 1, len = Math.min(4, 1 + l * 0.02);
+              p.px(x, y, u < 0.35 ? WHITE : q.c);
+              p.dot(x - (vx / l) * len, y - (vy / l) * len, C[4], 0.5 * k);
+            }
+          });
+        }
+        const dustItems = [];
+        for (const d of DUST) {
+          const age = t - d.t0;
+          if (age < 0 || age > d.life) continue;
+          const t2 = Math.min(age, d.life), e = Math.exp(-2.4 * t2), dist = (d.sp * (1 - e)) / 2.4;
+          const u = d.u + d.du * dist, v = d.v + d.dv * dist * 0.7;
+          const h = d.h + (d.rise * (1 - Math.exp(-1.2 * t2))) / 1.2 + 0.5 * t2;
+          const pt = fpUV(u, v);
+          if (!pt) continue;
+          const k = age / d.life, r = d.r0 + d.r1 * ease.outCubic(clamp(age / 0.12));
+          const a = Math.min(0.3, d.a * Math.pow(1 - k, 1.5) * clamp(age / 0.03) * 1.6);
+          if (a > 0.01) dustItems.push({ pt, h, r, a, c: d.c });
+        }
+        dustItems.sort((a, b) => b.pt.dvz - a.pt.dvz);
+        for (const it of dustItems) { setDepth(p, it.pt.dvz); p.disc(it.pt.x, it.pt.y - it.h, it.r, it.c, it.a); }
+        if (t < CRACK + 0.06) {
+          const hPt = fpUV(HU, 0);
+          if (hPt) { setDepth(p, hPt.dvz); p.glow(hPt.x, hPt.y - HIP, 4, C[4], 0.16 * (1 - clamp(t / (CRACK + 0.06)))); }
+        }
+        p.depthByte = prevDepth;
+        return;
+      }
+      // 2D fallback
       if (backT !== t) behind(p, t);
       backT = -1e9;
       front(p, t);

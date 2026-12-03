@@ -13,7 +13,7 @@
 //     on the floor.
 // 1 px = 1 character sprite px. aim is a floor angle: 0 = screen right, PI/2 = down the screen toward the viewer.
 import { Rng, fit, clamp, smooth, ease, TAU, WHITE, sparkle } from "../../core/index.js";
-import { FLOOR, bandFloor, floorShadow } from "../_iso.js";
+import { FLOOR, bandFloor, floorShadow, setDepth, shiftAt } from "../_iso.js";
 import { through, slash, slashEnd, onSwing, travel, sliver } from "./_lib.js";
 
 export const meta = {
@@ -24,7 +24,7 @@ export const meta = {
   origin: [100, 150],
   duration: 0.68,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   actor: 2,
@@ -223,36 +223,87 @@ export function create(o) {
     }
   };
 
+  const drawSlashesAndCross = (p, t, fade) => {
+    down.hot = up.hot = 0;
+    const flash = t >= CLOSE - 0.005 && t < CLOSE + 0.05;
+    slash(p, down, t);
+    slash(p, up, t);
+    rim(p, down, t, flash);
+    rim(p, up, t, flash);
+    for (const [s, e] of [[down, ends[0]], [up, ends[1]]]) {
+      const g = t - s.t0 - s.sweep * 0.6;
+      if (g > 0 && g < 0.2) sparkle(p, e.x, e.y, 3 * ease.outBack(Math.min(1, g / 0.05)) * (1 - g / 0.2), C[5], WHITE, 0.3 * fade);
+    }
+    for (const s of SPARKS) {
+      const age = t - s.t0;
+      if (age < 0 || age >= s.life) continue;
+      const x = s.x + s.vx * age, y = s.y + s.vy * age + 0.5 * 380 * age * age;
+      if (y > -0.5) continue;
+      const k = 1 - age / s.life, sp = Math.hypot(s.vx, s.vy + 380 * age) || 1, len = Math.min(5, 1.4 + sp * 0.016);
+      p.line(x - (s.vx / sp) * len, y - ((s.vy + 380 * age) / sp) * len, x, y, k > 0.55 ? C[6] : C[4], 0.9 * k * fade);
+      if (k > 0.45) p.glow(x, y, 3, C[5], 0.12 * k * fade);
+    }
+    crossDraw(p, t, fade);
+  };
+
   return {
     update(dt) { T += dt; },
-    draw(p, tt) {
+    draw(p, tt, opts) {
       const t = tt ?? T;
       const fade = 1 - smooth(0.56, 0.66, t);
       if (fade <= 0) return;
+      const part = opts?.part;
+      if (part === "floor-decal") {
+        floorDraw(p, t, fade);
+        for (const b of CHIPS) {
+          const age = t - b.t0;
+          if (age < 0 || age > b.life - b.t0) continue;
+          const [u, v, h] = tossAt(b, age);
+          if (h > 0.4) continue;
+          const [x, y] = P(u, v, 0), k = clamp(1 - age / (b.life - b.t0));
+          p.dot(x, y, k > 0.4 ? C[3] : C[2], 0.6 * k * fade);
+        }
+        return;
+      }
+      if (part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject;
+        const fpUV = (u, v) => fp(u * ca - v * sa, u * sa + v * ca);
+        const pF = fpUV(FWD, 0);
+        const items = [];
+        for (const b of CHIPS) {
+          const age = t - b.t0;
+          if (age < 0 || age > b.life - b.t0) continue;
+          const [u, v, h] = tossAt(b, age);
+          if (h <= 0.4) continue;
+          const pt = fpUV(u, v);
+          if (!pt) continue;
+          const k = clamp(1 - age / (b.life - b.t0));
+          items.push({
+            dvz: pt.dvz,
+            draw: () => {
+              setDepth(p, pt.dvz);
+              const x = pt.x, y = pt.y - h;
+              p.px(x, y, age < 0.04 ? WHITE : age < 0.14 ? C[5] : b.c);
+              if (age < 0.1) p.glow(x, y, 3, C[4], 0.12 * k * fade);
+            },
+          });
+        }
+        if (pF) {
+          items.push({
+            dvz: pF.dvz,
+            draw: () => shiftAt(p, pF.x - FX, pF.y - FY, pF.dvz, () => drawSlashesAndCross(p, t, fade)),
+          });
+        }
+        items.sort((a, b) => b.dvz - a.dvz);
+        const prevDepth = p.depthByte;
+        for (const it of items) it.draw();
+        p.depthByte = prevDepth;
+        return;
+      }
+      // 2D fallback
       floorDraw(p, t, fade);
       chipDraw(p, t, fade);
-      // the X closes: both rims flash white (a crisp white X), light breaks off the crossing
-      down.hot = up.hot = 0;
-      const flash = t >= CLOSE - 0.005 && t < CLOSE + 0.05;
-      slash(p, down, t);
-      slash(p, up, t);
-      rim(p, down, t, flash);
-      rim(p, up, t, flash);
-      // glints at the ends of the strokes, as each cut reaches full stretch
-      for (const [s, e] of [[down, ends[0]], [up, ends[1]]]) {
-        const g = t - s.t0 - s.sweep * 0.6;
-        if (g > 0 && g < 0.2) sparkle(p, e.x, e.y, 3 * ease.outBack(Math.min(1, g / 0.05)) * (1 - g / 0.2), C[5], WHITE, 0.3 * fade);
-      }
-      for (const s of SPARKS) {
-        const age = t - s.t0;
-        if (age < 0 || age >= s.life) continue;
-        const x = s.x + s.vx * age, y = s.y + s.vy * age + 0.5 * 380 * age * age;
-        if (y > -0.5) continue;
-        const k = 1 - age / s.life, sp = Math.hypot(s.vx, s.vy + 380 * age) || 1, len = Math.min(5, 1.4 + sp * 0.016);
-        p.line(x - (s.vx / sp) * len, y - ((s.vy + 380 * age) / sp) * len, x, y, k > 0.55 ? C[6] : C[4], 0.9 * k * fade);
-        if (k > 0.45) p.glow(x, y, 3, C[5], 0.12 * k * fade);
-      }
-      crossDraw(p, t, fade);
+      drawSlashesAndCross(p, t, fade);
     },
   };
 }

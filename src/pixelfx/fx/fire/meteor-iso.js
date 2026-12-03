@@ -15,6 +15,7 @@
 // 1 px = 1 character sprite px (32 x 16 px tiles).
 import { Particles, Lights, P, PF, Rng, fit, band, flare, clamp, smooth, ease, noise, noise2, rand, TAU, WHITE, hex, mix, scale, rgb } from "../../core/index.js";
 import { hotFirst, flameBlade, flameTongue, simDraw, floorLight, firePuff, spark, LAYERS } from "./_lib.js";
+import { pixelSet, setPx, drawSet, setDepth } from "../_iso.js";
 
 export const meta = {
   name: "Meteor (iso)",
@@ -24,7 +25,7 @@ export const meta = {
   origin: [240, 290],
   duration: 5,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: {
@@ -90,9 +91,25 @@ export function create(o) {
       return dx * -0.6 + dy * -0.8 > 0 ? RK[2] : d / rr > 0.6 ? RK[0] : RK[1];
     });
   };
+  // precompute the crater bowl's static noise/crumble fields once so 60 FPS draws use drawSet() directly
+  const CRY = Math.ceil(CR * FL), crX = [], crY = [], crD = [], crK = [], crEnd = [], crGl = [];
+  for (let y = -CRY; y <= CRY; y++)
+    for (let x = -CR; x <= CR; x++) {
+      const dx = (x + 0.5) / CR, dy = (y + 0.5) / (CR * FL), d = Math.sqrt(dx * dx + dy * dy);
+      if (d > 1) continue;
+      crX.push(x); crY.push(y); crD.push(d);
+      crK.push(0.5 + 0.4 * noise2(x * 0.15, y * 0.3, S + 5) + 0.1 * (rand(x * 31 + y, S + 5) - 0.5));
+      crEnd.push(rand(x * 17 + 300, y * 131 + 300, S + 9));
+      crGl.push((x & 3) === 0 && (y & 1) === 0 ? 1 : 0);
+    }
+  const CN = crX.length, CX = Int16Array.from(crX), CY = Int16Array.from(crY), CD = Float32Array.from(crD);
+  const CK = Float32Array.from(crK), CEND = Float32Array.from(crEnd), CGL = Uint8Array.from(crGl);
+  const CSET = pixelSet(CN, [-CR, -CRY, CR, CRY]);
+  let cKey = "", cGlows = [];
+
   // a thrown rock, lit from the fire, crumbling grain by grain when it is done
-  const rock = (p, b) => {
-    const r = 0.6 + b.s * 0.75, x = sx(b), y = sy(b), gone = clamp((t - b.crumble) / 0.45), heat = clamp(1 - (t - HIT) / 1.6);
+  const rock = (p, b, x = sx(b), y = sy(b), drawShadow = true) => {
+    const r = 0.6 + b.s * 0.75, gone = clamp((t - b.crumble) / 0.45), heat = clamp(1 - (t - HIT) / 1.6);
     if (gone >= 1) return;
     p.shade(x - r - 1, y - r - 1, x + r + 1, y + r + 1, (px, py, out) => {
       const dx = px - x, dy = py - y, d = Math.hypot(dx * 1.15, dy);
@@ -102,26 +119,40 @@ export function create(o) {
       out.a = 1;
       out.c = d > r ? OUTLINE : lit < -0.4 ? (heat > 0.5 ? mix(st.light, H[4], heat - 0.3) : st.light) : lit > 0.6 ? st.shade : st.body;
     });
-    if (b.h > 0.5) p.px(x, b.z * FL, mix(SOOT2, st.shade, 0.3));   // its shadow on the floor while it flies
+    if (drawShadow && b.h > 0.5) p.px(x, b.z * FL, mix(SOOT2, st.shade, 0.3));   // its shadow on the floor while it flies
   };
-  // the crater: a 2:1 bowl of hot rock cooling to soot, its lip of broken floor heaped round it, settling at the end
-  const crater = (p) => {
+  // the crater bowl: a 2:1 bowl of hot rock cooling to soot, settling at the end (flush on floor)
+  const craterBowl = (p) => {
     if (t < HIT) return;
-    const a = t - HIT, end = 1 - smooth(D - 1, D - 0.15, t), rx = CR * Math.min(1, a / 0.08), ry = rx * FL;
-    for (let y = -Math.ceil(ry); y <= Math.ceil(ry); y++)
-      for (let x = Math.floor(-rx); x <= Math.ceil(rx); x++) {
-        const dx = (x + 0.5) / rx, dy = (y + 0.5) / ry, d = Math.sqrt(dx * dx + dy * dy);
-        if (d > 1 || rand(x * 17 + 300, y * 131 + 300, S + 9) > end) continue;
-        // the melt cools in patches and cracks, not as static: mostly a smooth field, a little grain
-        const k = 0.5 + 0.4 * noise2(x * 0.15, y * 0.3, S + 5) + 0.1 * (rand(x * 31 + y, S + 5) - 0.5), T = Math.pow(clamp(1 - a / 2.6), 1.3) * (1.25 - d) - k * 0.35;
+    const a = t - HIT, end = 1 - smooth(D - 1, D - 0.15, t), s = Math.min(1, a / 0.08);
+    if (s <= 0 || end <= 0) return;
+    const key = s < 1 ? `s${Math.round(s * 30)}` : `${Math.floor(a * 30)}/${Math.round(end * 30)}`;
+    if (key !== cKey) {
+      cKey = key;
+      CSET.n = 0;
+      cGlows = [];
+      const cool = Math.pow(clamp(1 - a / 2.6), 1.3);
+      for (let i = 0; i < CN; i++) {
+        const d = s < 1 ? CD[i] / s : CD[i];
+        if (d > 1 || CEND[i] > end) continue;
+        const k = CK[i], T = cool * (1.25 - d) - k * 0.35;
         if (T > 0.06) {
           const c = H[Math.min(8, Math.floor((1 - Math.min(1, T)) * 8))];
-          p.dot(x, y, c, 1);
-          if ((x & 3) === 0 && (y & 1) === 0) p.glow(x + 0.5, y, 7, c, 0.2 * T * end);
-        } else p.dot(x, y, d < 0.55 ? SOOT : SOOT2, d < 0.95 - k * 0.3 ? 1 : 1 - d);
+          setPx(CSET, CX[i], CY[i], c, 1);
+          if (CGL[i] && 0.2 * T * end > 0.008) cGlows.push(CX[i] + 0.5, CY[i], c, 0.2 * T * end);
+        } else {
+          setPx(CSET, CX[i], CY[i], d < 0.55 ? SOOT : SOOT2, d < 0.95 - k * 0.3 ? 1 : 1 - d);
+        }
       }
-    // the lip: broken floor heaped round the rim in clumps with gaps between them, every column of it touching the
-    // next; the far side's inner face looks at us and catches the glow from the bowl
+    }
+    drawSet(p, CSET);
+    for (let i = 0; i < cGlows.length; i += 4) p.glow(cGlows[i], cGlows[i + 1], 7, cGlows[i + 2], cGlows[i + 3]);
+  };
+  // the lip: broken floor heaped round the rim in clumps with gaps between them
+  const craterLip = (p) => {
+    if (t < HIT) return;
+    const a = t - HIT, end = 1 - smooth(D - 1, D - 0.15, t), rx = CR * Math.min(1, a / 0.08), ry = rx * FL;
+    if (rx <= 0 || end <= 0) return;
     const n = Math.round(TAU * Math.sqrt((rx * rx + ry * ry) / 2) * 1.3), glow = clamp(1 - a / 2);
     for (let i = 0; i < n; i++) {
       const th = (i / n) * TAU, heap = noise(th * 14 + 1.7, S + 8) * 0.6 + noise(th * 34, S + 12) * 0.4;
@@ -132,6 +163,29 @@ export function create(o) {
       for (let j = 0; j < hh; j++) p.dot(x, y - j, j === hh - 1 ? mix(st.light, H[4], (far ? 0.65 : 0.15) * glow) : j === 0 && !far ? OUTLINE : st.shade, 1);
     }
   };
+  const craterLip3D = (p, fp, side) => {
+    if (t < HIT) return;
+    const a = t - HIT, end = 1 - smooth(D - 1, D - 0.15, t), rx = CR * Math.min(1, a / 0.08), ry = rx * FL;
+    if (rx <= 0 || end <= 0) return;
+    const n = Math.round(TAU * Math.sqrt((rx * rx + ry * ry) / 2) * 1.3), glow = clamp(1 - a / 2);
+    const cols = [];
+    for (let i = 0; i < n; i++) {
+      const th = (i / n) * TAU, heap = noise(th * 14 + 1.7, S + 8) * 0.6 + noise(th * 34, S + 12) * 0.4;
+      if (heap < -0.15) continue;
+      const e = 1.02 + 0.05 * heap, fx = Math.cos(th) * rx * e, fz = Math.sin(th) * rx * e;
+      if (rand(Math.round(fx) + 500, Math.round(fz * FL) + 500, S + 21) > end) continue;
+      const pt = fp(fx, fz);
+      if (!pt || (side === "back" ? pt.dvz <= 0 : pt.dvz > 0)) continue;
+      cols.push({ pt, hh: 1 + Math.round(3.4 * clamp(heap + 0.15)), far: pt.dvz > 0 });
+    }
+    cols.sort((u, v) => v.pt.dvz - u.pt.dvz);
+    for (const c of cols) {
+      setDepth(p, c.pt.dvz);
+      const x = Math.round(c.pt.x), y = Math.round(c.pt.y);
+      for (let j = 0; j < c.hh; j++) p.dot(x, y - j, j === c.hh - 1 ? mix(st.light, H[4], (c.far ? 0.65 : 0.15) * glow) : j === 0 && !c.far ? OUTLINE : st.shade, 1);
+    }
+  };
+  const crater = (p) => { craterBowl(p); craterLip(p); };
   const throw3 = (b) => { b.vx ??= 0; b.vz ??= 0; b.vh ??= 0; b.drag ??= 0.4; b.bounce ??= 0.3; b.id = thrown.length; thrown.push(b); return b; };
   // out every way round the strike: a heading on the floor, a speed along it, a speed up
   const outward = (lo, hi, uLo, uHi, bias = 0.2) => {
@@ -139,10 +193,11 @@ export function create(o) {
     return { vx: Math.cos(a) * sp + bias * sp, vz: Math.sin(a) * sp, vh: R.range(uLo, uHi), a };
   };
   // dust kicked up where something lands, rolling out over the floor
-  const dust = (x, y, n, sp) => {
+  const dust = (fx, fz, n, sp) => {
+    const x = fx, y = fz * FL;
     for (let i = 0; i < n; i++) {
       const a = R.range(0, TAU), v = R.range(sp * 0.4, sp);
-      ps.spawn(P.DUST, x + Math.cos(a) * 1.5, y + Math.sin(a) * 0.75 - 0.5, Math.cos(a) * v, Math.sin(a) * v * FL - R.range(2, 10), R.range(0.3, 0.6), st.dust, R.range(1.3, 2.6));
+      ps.spawnAt(fx, fz, P.DUST, x + Math.cos(a) * 1.5, y + Math.sin(a) * 0.75 - 0.5, Math.cos(a) * v, Math.sin(a) * v * FL - R.range(2, 10), R.range(0.3, 0.6), st.dust, R.range(1.3, 2.6));
     }
   };
 
@@ -171,13 +226,14 @@ export function create(o) {
         for (let i = 0; i < 15; i++) ps.spawn(P.FIRE, R.range(-14, 14), R.range(-4, 4) - 6, R.range(-20, 20), -R.range(140, 240), R.range(0.8, 1.25), 0, R.range(7, 10), R.range(0, 0.12), PF.SMOKES | PF.BIG);
         // the smoke column, rising out of the whole mouth of the crater
         for (let i = 0; i < 32; i++) {
-          const a = R.range(0, TAU), d = R.range(8, 36);
-          ps.spawn(P.SMOKE, Math.cos(a) * d, Math.sin(a) * d * FL - R.range(6, 26), Math.cos(a) * R.range(20, 70), -R.range(30, 110), R.range(1.8, 2.8), 0, R.range(10, 15), R.range(0.15, 0.5), PF.BIG);
+          const a = R.range(0, TAU), d = R.range(8, 36), fx = Math.cos(a) * d, fz = Math.sin(a) * d;
+          ps.spawnAt(fx, fz, P.SMOKE, fx, fz * FL - R.range(6, 26), Math.cos(a) * R.range(20, 70), -R.range(30, 110), R.range(1.8, 2.8), 0, R.range(10, 15), R.range(0.15, 0.5), PF.BIG);
         }
         // the ground surge: dust rolling out over the floor every way from the strike
         for (let i = 0; i < 46; i++) {
-          const a = R.range(0, TAU), sp = R.range(120, 270);
-          ps.spawn(P.SMOKE, Math.cos(a) * 28, Math.sin(a) * 14 - R.range(1, 4), Math.cos(a) * sp, Math.sin(a) * sp * FL - R.range(2, 12), R.range(1.2, 2.0), st.dust, R.range(6, 10), R.range(0, 0.06), PF.BIG);
+          const a = R.range(0, TAU), sp = R.range(120, 270), fx = Math.cos(a) * 28, fz = Math.sin(a) * 28;
+          const q = ps.spawnAt(fx, fz, P.SMOKE, fx, fz * FL - R.range(1, 4), Math.cos(a) * sp, Math.sin(a) * sp * FL - R.range(2, 12), R.range(1.2, 2.0), st.dust, R.range(6, 10), R.range(0, 0.06), PF.BIG);
+          q._surge = true; q._vfz = Math.sin(a) * sp;
         }
         for (let i = 0; i < 56; i++) {
           const a = R.range(0, TAU), sp = R.range(80, 280);
@@ -191,12 +247,12 @@ export function create(o) {
         for (let i = 0; i < 20; i++) {
           const v = outward(90, 230, 90, 200, 0.12);
           throw3({ kind: "brand", x: 0, z: 0, h: 6, ...v, g: 320, drag: 0.5, bounce: 0.2, burn: R.range(1.3, 2.3), n: i * 37 + 5,
-            onLand: (b) => { b.lit = t; dust(sx(b), sy(b), 2, 24); } });
+            onLand: (b) => { b.lit = t; dust(b.x, b.z, 2, 24); } });
         }
         for (let i = 0; i < 48; i++) {
           const v = outward(50, 180, 140, 300, 0.12);
           throw3({ kind: "rock", x: R.range(-16, 16), z: R.range(-16, 16), h: 3, ...v, g: 520, drag: 0.4, bounce: 0.3, s: R.int(1, 3), a: R.range(0, TAU),
-            crumble: R.range(3.4, 4.3), onLand: (b) => dust(sx(b), sy(b), 3, 30) });
+            crumble: R.range(3.4, 4.3), onLand: (b) => dust(b.x, b.z, 3, 30) });
         }
         for (let i = 0; i < 100; i++) {
           // most of the grit falls back round the crater; only a few grains carry far
@@ -206,6 +262,13 @@ export function create(o) {
       }
       for (const b of thrown) step3(b, dt);
       ps.update(dt);
+      for (const q of ps.list) {
+        if (q._surge && q.delay <= 0) {
+          q._vfz -= q._vfz * 1.6 * dt;
+          q.fz += q._vfz * dt;
+          q.fx = q.x;
+        }
+      }
       lights.update(dt);
     },
     drawBack(p) {
@@ -215,7 +278,63 @@ export function create(o) {
       if (k > 0 && k < 1) band(p, 0, 0.5, 200 * ease.outCubic(k), FL, Math.max(1, 7 * (1 - k)), 1.15 - k, [st.body, st.light, H[4], H[1]], (g) => Math.sin(g) < 0);
       drawThrown(p, false);
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        if (t < HIT) {
+          const b = at(t), near = 1 - b.h / FROM.h;
+          floorLight(p, b.x, b.z * FL, 28 + 0.6 * b.h, (28 + 0.6 * b.h) * FL, GLOW, 0.7 * near * near);
+          return;
+        }
+        craterBowl(p);
+        const k = (t - HIT) / 0.6;
+        if (k > 0 && k < 1) band(p, 0, 0.5, 200 * ease.outCubic(k), FL, Math.max(1, 7 * (1 - k)), 1.15 - k, [st.body, st.light, H[4], H[1]], () => true, k < 0.12);
+        const shCol = mix(SOOT2, st.shade, 0.3);
+        for (const b of thrown) {
+          if (b.kind === "rock" && b.h > 0.5 && t < b.crumble + 0.45) p.px(b.x, b.z * FL, shCol);
+        }
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) {
+          const prevDepth = p.depthByte;
+          simDraw(p, ps, H, "back", fp);
+          craterLip3D(p, fp, "back");
+          drawThrown3D(p, fp, "back");
+          setDepth(p, 0);
+          if (t < HIT) {
+            const b = at(t), x = b.x, y = b.z * FL - b.h, NZ = (rate, seed = 0, off = 0) => noise(t * rate + off, seed);
+            [[72, 12, 0], [54, 13, -5], [54, 13, 5], [34, 14, 0], [44, 9, -9], [44, 9, 9]].forEach(([L, w, off], i) => {
+              const n = (S + i) * 13;
+              flameBlade(p, x - uy * off, y + ux * off, -ux, -uy, L * (0.85 + 0.25 * NZ(5, n)), w, NZ(3, n + 3) * 5, NZ, n, H, LAYERS, 0.7, 2.4);
+            });
+            meteor(p, x, y, 12, 0);
+            p.glow(x, y, 80, GLOW, 0.6);
+            p.glow(x, y, 22, H[1], 0.45);
+          } else {
+            const a = t - HIT, cool = clamp(a / 2.8), gone = smooth(D - 1.1, D - 0.2, t);
+            if (gone < 1) {
+              meteor(p, 0, -2, 10, cool, gone);
+              p.glow(0, -4, 38, GLOW, 0.4 * (1 - cool) * (1 - gone));
+            }
+          }
+          craterLip3D(p, fp, "front");
+          drawThrown3D(p, fp, "front");
+          simDraw(p, ps, H, "front", fp);
+          setDepth(p, 0);
+          const f = (t - HIT) / 0.08;
+          if (f > 0 && f < 1) {
+            p.circle(0, -8, 16 * (1 - f * 0.3) + 2, H[3]);
+            p.circle(0, -8, 16 * (1 - f * 0.3), f < 0.5 ? H[1] : H[2]);
+            p.circle(0, -8, 10 * (1 - f * 0.3), f < 0.5 ? WHITE : H[1]);
+          }
+          const fr = (t - HIT) / 0.24;
+          if (fr > 0 && fr < 1) flare(p, 0, -8, 70 * Math.pow(1 - fr, 1.4), 1 - fr, [H[6], H[4], H[2], H[1]]);
+          lights.draw(p, fp);
+          p.depthByte = prevDepth;
+          return;
+        }
+      }
       const k = (t - HIT) / 0.6;
       if (k > 0 && k < 1) band(p, 0, 0.5, 200 * ease.outCubic(k), FL, Math.max(1, 7 * (1 - k)), 1.15 - k, [st.body, st.light, H[4], H[1]], (g) => Math.sin(g) >= 0, k < 0.12);
       if (t < HIT) {
@@ -273,6 +392,43 @@ export function create(o) {
           firePuff(p, x - b.vx * 0.02, y - (b.vz * FL - b.vh) * 0.02, 0.45, 1.6, 0.3, H, 0.1);
         } else {
           // on the floor: it keeps burning, smaller and redder, until it goes out
+          const k = 1 - (t - b.lit) / b.burn;
+          if (k <= 0) continue;
+          p.px(x - 1, y, SOOT2), p.px(x, y, k > 0.3 ? H[3] : H[6]), p.px(x + 1, y, SOOT2);
+          const h = 2 + 7 * Math.pow(k, 0.7) * (0.8 + 0.2 * NZ(6, b.n));
+          if (k > 0.12) flameTongue(p, x, y - 0.5, h, 1.4 + 0.8 * k, NZ(2.4, b.n + 3) * 1.5, NZ, b.n, H, LAYERS, 0.4, 0.8);
+          p.glow(x, y - 2, 8, H[3], 0.3 * k);
+        }
+      }
+    }
+  }
+
+  function drawThrown3D(p, fp, side) {
+    const end = 1 - smooth(D - 1, D - 0.15, t), NZ = (rate, seed = 0, off = 0) => noise(t * rate + off, seed);
+    const age = t - HIT, list = [];
+    for (const b of thrown) {
+      const pt = fp(b.x, b.z);
+      if (!pt || (side === "back" ? pt.dvz <= 0 : pt.dvz > 0)) continue;
+      list.push({ b, pt });
+    }
+    list.sort((u, v) => v.pt.dvz - u.pt.dvz);
+    for (const { b, pt } of list) {
+      setDepth(p, pt.dvz);
+      const x = pt.x, y = pt.y - b.h;
+      if (b.kind === "spark") {
+        const k = 1 - age / b.life;
+        if (k > 0) spark(p, x, y, b.vx, b.vz * FL - b.vh, k, SPK);
+      } else if (b.kind === "rock") {
+        rock(p, b, x, y, false);
+      } else if (b.kind === "grit") {
+        if (b.settle > end) continue;
+        p.px(x, y, b.c);
+        if (b.s > 1) p.px(x + 1, y, b.h > 0 ? b.c : OUTLINE);
+      } else if (b.kind === "brand") {
+        if (!b.lit) {
+          firePuff(p, x, y, 0.8, 2.2, 0.1, H, 0.2);
+          firePuff(p, x - b.vx * 0.02, y - (b.vz * FL - b.vh) * 0.02, 0.45, 1.6, 0.3, H, 0.1);
+        } else {
           const k = 1 - (t - b.lit) / b.burn;
           if (k <= 0) continue;
           p.px(x - 1, y, SOOT2), p.px(x, y, k > 0.3 ? H[3] : H[6]), p.px(x + 1, y, SOOT2);

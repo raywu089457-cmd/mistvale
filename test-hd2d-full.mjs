@@ -823,6 +823,162 @@ const stats = {};
   stats.screenOverlay = 'ok';
 }
 
+// ───────────────────────── 火龍捲＋冰柱 3D 地形貼合（ground decal + air-3d per-pixel depth）─────────────────
+{
+  const { SPRITE_PROGRAMS } = await import('./src/hd2d-full/sprites.js');
+  const { createFrame, clearFrame, clearFrameRect, createFx, resolveOptions } = await import('./src/pixelfx/core/fx.js');
+  const { Painter } = await import('./src/pixelfx/core/painter.js');
+  const burning = await import('./src/pixelfx/fx/fire/burning-ground.js');
+  const cinder = await import('./src/pixelfx/fx/fire/cinder-cyclone-iso.js');
+  const fireRing = await import('./src/pixelfx/fx/fire/fire-ring-iso.js');
+  const groundBlast = await import('./src/pixelfx/fx/explosions/ground-blast.js');
+  const meteor = await import('./src/pixelfx/fx/fire/meteor-iso.js');
+  const nuke = await import('./src/pixelfx/fx/explosions/nuke-iso.js');
+  const iceSpikes = await import('./src/pixelfx/fx/ice/ice-spikes-iso.js');
+  const frostNova = await import('./src/pixelfx/fx/ice/frost-nova-iso.js');
+  const icicleFall = await import('./src/pixelfx/fx/ice/icicle-fall-iso.js');
+  const blizzard = await import('./src/pixelfx/fx/ice/blizzard-vortex-iso.js');
+
+  for (const [label, mod] of [
+    ['burning-ground', burning], ['cinder-cyclone', cinder], ['fire-ring', fireRing],
+    ['ground-blast', groundBlast], ['meteor', meteor], ['nuke', nuke],
+    ['ice-spikes', iceSpikes], ['frost-nova', frostNova], ['icicle-fall', icicleFall], ['blizzard', blizzard],
+  ]) {
+    assert.equal(mod.meta.fps, 60, `${label} meta.fps must be 60`);
+  }
+
+  // 1. Shader programs exported & terrain-only / water-cutoff guards intact
+  const decProg = SPRITE_PROGRAMS.find(p => p[0] === 'spriteDecal');
+  const dfxProg = SPRITE_PROGRAMS.find(p => p[0] === 'spriteDepthFx');
+  assert.ok(decProg && dfxProg, 'spriteDecal and spriteDepthFx programs exported');
+  assert.ok(decProg[2].includes('(flags & 4) == 0') && decProg[2].includes('wp.y <= 0.04'), 'decal masks terrain flag 4 and excludes water');
+  assert.ok(dfxProg[2].includes('uDepthMap') && dfxProg[2].includes('128.0'), 'depthFx decodes per-pixel dvz depth map');
+
+  // 2. Painter opt-in per-pixel depth buffer: nearest (smallest non-zero) wins on add & clearFrame / clearFrameRect resets
+  const fD = createFrame(16, 16);
+  fD.depth = new Uint8Array(16 * 16);
+  const pD = new Painter(fD).place(8, 8);
+  pD.depthByte = 160; pD.px(0, 0, 0xff7828);
+  assert.equal(fD.depth[8 * 16 + 8], 160);
+  pD.depthByte = 110; pD.px(0, 0, 0xffdc50);
+  assert.equal(fD.depth[8 * 16 + 8], 110);
+  pD.depthByte = 190; pD.px(0, 0, 0xb43c14);
+  assert.equal(fD.depth[8 * 16 + 8], 190);
+  pD.depthByte = 140; pD.light(0, 0, 0x282814, 0.5);   // additive keeps nearer (140 < 190)
+  assert.equal(fD.depth[8 * 16 + 8], 140);
+  clearFrameRect(fD, { x0: 8, y0: 8, x1: 8, y1: 8 });
+  assert.equal(fD.color[8 * 16 + 8], 0, 'clearFrameRect zeroes color');
+  assert.equal(fD.light[8 * 16 + 8], 0, 'clearFrameRect zeroes light');
+  assert.equal(fD.depth[8 * 16 + 8], 0, 'clearFrameRect zeroes depth');
+  pD.depthByte = 140; pD.px(0, 0, 0xff7828);
+  clearFrame(fD);
+  assert.equal(fD.depth[8 * 16 + 8], 0, 'clearFrame zeroes depth buffer');
+
+  // 3. burning-ground layers + floorProject slope & null (water) filtering
+  const countInk = (fr) => {
+    let n = 0, minY = fr.h, maxX = -1, minDepth = 255, maxDepth = 0;
+    for (let y = 0; y < fr.h; y++) for (let x = 0; x < fr.w; x++) {
+      const i = y * fr.w + x;
+      if ((fr.color[i] | fr.light[i]) !== 0) {
+        n++; if (y < minY) minY = y; if (x > maxX) maxX = x;
+        const d = fr.depth ? fr.depth[i] : 0;
+        if (d > 0) { if (d < minDepth) minDepth = d; if (d > maxDepth) maxDepth = d; }
+      }
+    }
+    return { n, minY, maxX, minDepth, maxDepth };
+  };
+  const bBase = resolveOptions(burning.meta, { radius: 2, growth: 1, fuel: 1, ash: 1 });
+  const fG = createFrame(272, 320);
+  burning.draw(new Painter(fG).place(136, 258), 2.1, { ...bBase, layer: 'ground' });
+  const fFl = createFrame(340, 460); fFl.depth = new Uint8Array(340 * 460);
+  const slopeProj = (fx, fz) => ({ x: fx, y: fz * 0.5 + fx * 0.25, dvz: -fz * 0.04 });
+  burning.draw(new Painter(fFl).place(170, 270), 2.1, { ...bBase, layer: 'flames', floorProject: slopeProj });
+  const sG = countInk(fG), sFl = countInk(fFl);
+  assert.ok(sG.n > 500, 'ground layer draws burn surface');
+  assert.ok(sFl.n > 500, 'flames layer draws vertical flames');
+  assert.ok(sFl.minDepth < 120 && sFl.maxDepth > 136, `flames encode both near(<128) and far(>128) dvz: ${sFl.minDepth}..${sFl.maxDepth}`);
+  // Water cutoff: return null on fx > 0 → all flame tongues on right half skipped
+  const fHalf = createFrame(340, 460); fHalf.depth = new Uint8Array(340 * 460);
+  burning.draw(new Painter(fHalf).place(170, 270), 2.1, { ...bBase, layer: 'flames', floorProject: (fx, fz) => (fx > 0 ? null : slopeProj(fx, fz)) });
+  const sHalf = countInk(fHalf);
+  assert.ok(sHalf.n > 200 && sHalf.n < sFl.n * 0.72, `null water projection clips right half flames (${sHalf.n} vs ${sFl.n})`);
+  assert.ok(sHalf.maxX < 185, `no distant flames drawn on water side (maxX=${sHalf.maxX})`);
+
+  // 4. cinder-cyclone-iso modes: backward compat ("floor"/"air") + 3D ("floor-decal"/"air-3d")
+  const cBase = resolveOptions(cinder.meta, {});
+  const fDec = createFrame(272, 320);
+  cinder.draw(new Painter(fDec).place(136, 258), 2.1, { ...cBase, part: 'floor-decal' });
+  const fAir3D = createFrame(340, 460); fAir3D.depth = new Uint8Array(340 * 460);
+  cinder.draw(new Painter(fAir3D).place(170, 270), 2.1, { ...cBase, part: 'air-3d', floorProject: slopeProj });
+  const sDec = countInk(fDec), sAir3D = countInk(fAir3D);
+  assert.ok(sDec.n > 800 && sAir3D.n > 1500, 'cinder-cyclone floor-decal and air-3d render richly');
+  assert.ok(sAir3D.minDepth < 120 && sAir3D.maxDepth > 136, 'air-3d encodes full near..far depth range');
+  // Legacy 2D fallback parts unchanged
+  const fLegF = createFrame(272, 320);
+  cinder.draw(new Painter(fLegF).place(136, 258), 2.1, { ...cBase, part: 'floor' });
+  const fLegA = createFrame(272, 320);
+  cinder.draw(new Painter(fLegA).place(136, 258), 2.1, { ...cBase, part: 'air' });
+  assert.ok(countInk(fLegF).n > 1000 && countInk(fLegA).n > 1000, 'legacy floor/air parts stay intact');
+
+  // 5. All 4 Frost Sorcerer ice FX + 4 remaining fire/explosion FX: floor-decal + air-3d + water clipping + legacy 2D
+  const checkTerrain3D = (name, mod, sampleT, optsExtra = {}, expectWideDepth = true, minFloor = 150, minAir = 200) => {
+    const [w, h] = mod.meta.size, [ox, oy] = mod.meta.origin;
+    const fx = createFx(mod, { x: ox, y: oy, ...optsExtra });
+    for (let s = 0; s < Math.round(sampleT * 60); s++) fx.update(1 / 60);
+    const fB = createFrame(w, h);
+    fB.tracked = true; fB.dx0 = w; fB.dy0 = h; fB.dx1 = -1; fB.dy1 = -1;
+    fx.options.part = 'floor-decal'; fx.options.floorProject = null;
+    fx.draw(fB, 'front');
+    assert.ok(fB.dx1 >= fB.dx0 && fB.dy1 >= fB.dy0, `${name} tracked bounds recorded on floor-decal`);
+    const fA = createFrame(w + 68, h + 156); fA.depth = new Uint8Array((w + 68) * (h + 156));
+    fA.tracked = true; fA.dx0 = w + 68; fA.dy0 = h + 156; fA.dx1 = -1; fA.dy1 = -1;
+    fx.options.x = ox + 34; fx.options.y = oy + 48;
+    fx.options.part = 'air-3d'; fx.options.floorProject = slopeProj;
+    fx.draw(fA, 'front');
+    assert.ok(fA.dx1 >= fA.dx0 && fA.dy1 >= fA.dy0, `${name} tracked bounds recorded on air-3d`);
+    const sB = countInk(fB), sA = countInk(fA);
+    assert.ok(sB.n > minFloor, `${name} floor-decal renders floor (${sB.n} > ${minFloor})`);
+    assert.ok(sA.n > minAir, `${name} air-3d renders 3D elements (${sA.n} > ${minAir})`);
+    if (expectWideDepth) {
+      assert.ok(sA.minDepth < 126 && sA.maxDepth > 130, `${name} encodes near..far depth (${sA.minDepth}..${sA.maxDepth})`);
+    } else {
+      assert.ok(sA.minDepth >= 1 && sA.maxDepth <= 255 && sA.maxDepth > 0, `${name} encodes valid depth bytes (${sA.minDepth}..${sA.maxDepth})`);
+    }
+    // Water cutoff check (null projection skips submerged points cleanly without crashing)
+    const fW = createFrame(w + 68, h + 156); fW.depth = new Uint8Array((w + 68) * (h + 156));
+    fx.options.part = 'air-3d'; fx.options.floorProject = (x, z) => (x > 8 ? null : slopeProj(x, z));
+    fx.draw(fW, 'front');
+    const sW = countInk(fW);
+    assert.ok(sW.n <= sA.n, `${name} null water projection clips cleanly (${sW.n} <= ${sA.n})`);
+    // Legacy 2D fallback (part = undefined, drawBack + draw)
+    const f2B = createFrame(w, h), f2F = createFrame(w, h);
+    fx.options.x = ox; fx.options.y = oy; fx.options.part = undefined; fx.options.floorProject = null;
+    fx.draw(f2B, 'back'); fx.draw(f2F, 'front');
+    assert.ok(countInk(f2B).n + countInk(f2F).n > 300, `${name} legacy 2D drawBack/draw intact`);
+  };
+  checkTerrain3D('ice/ice-spikes-iso', iceSpikes, 0.95, { aim: 0.7 }, false);   // aims into +fz (nearer: dvz < 0)
+  checkTerrain3D('ice/frost-nova-iso', frostNova, 1.15, {}, true);
+  checkTerrain3D('ice/icicle-fall-iso', icicleFall, 1.85, {}, true);   // post-ring splash (drawSet-only) + shattering shards
+  checkTerrain3D('ice/blizzard-vortex-iso', blizzard, 2.0, {}, true);
+  checkTerrain3D('fire/fire-ring-iso', fireRing, 1.0, {}, true);
+  checkTerrain3D('explosions/ground-blast', groundBlast, 0.28, {}, true);
+  checkTerrain3D('fire/meteor-iso (incoming)', meteor, 0.45, {}, false, 80, 200);
+  checkTerrain3D('fire/meteor-iso (crater)', meteor, 1.15, {}, true);
+  checkTerrain3D('explosions/nuke-iso (mushroom)', nuke, 1.35, {}, true);
+  // Nuke blinding flash frame (t < FLASH) must write air-3d wash cleanly with tracked bounds
+  {
+    const [w, h] = nuke.meta.size, [ox, oy] = nuke.meta.origin;
+    const fx = createFx(nuke, { x: ox + 28, y: oy + 16 });
+    fx.update(0.02);
+    const fA = createFrame(w + 56, h + 124); fA.depth = new Uint8Array((w + 56) * (h + 124));
+    fA.tracked = true; fA.dx0 = fA.w; fA.dy0 = fA.h; fA.dx1 = -1; fA.dy1 = -1;
+    fx.options.part = 'air-3d'; fx.options.floorProject = slopeProj;
+    fx.draw(fA, 'front');
+    assert.ok(fA.dx1 >= fA.dx0 && fA.dy1 >= fA.dy0 && countInk(fA).n > 10000, 'nuke flash frame tracked wash & core');
+  }
+  stats.cinderTerrain3D = 'ok';
+}
+
 console.log(`PASS: hd2d-full modules — params(PG ${PARAMS.PG_FLOATS} floats, time sweep step ${stats.timeStep.toFixed(3)}), LUT ×40 (${stats.lutBuildMs.toFixed(1)} ms each, skin hue ${stats.skinHue.map(v => v.toFixed(1)).join('..')}°), `
   + `sprite normals 256² ${stats.normalMs256.toFixed(1)} ms (mirror diff ${stats.mirrorAsym}, max adjacent angle ${stats.maxAdjacentNormalAngle.toFixed(2)} rad), `
   + `fov desktop ${stats.fov.desktop.toFixed(1)}° portrait v ${stats.fov.portrait.toFixed(1)}°, bake ${stats.bakeVerts} verts ${stats.bakeMs.toFixed(0)} ms, governor flips ${stats.governorFlips}, fx ${stats.fxCount} ids.`);

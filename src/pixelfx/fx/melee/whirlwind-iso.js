@@ -5,8 +5,8 @@
 // breaks into a dotted trace; sparks are thrown all round in three dimensions and land on the floor at their own
 // depth, while a ring of dust lifts off the 2:1 floor and the ground takes the spin's light.
 import { Rng, fit, clamp, smooth, ease, rand, TAU, WHITE, sparkle } from "../../core/index.js";
-import { FLOOR, bandFloor, ringNoise } from "../_iso.js";
-import { swing, onSwing, smear, trace, glowAlong, travel } from "./_lib.js";
+import { FLOOR, bandFloor, ringNoise, setDepth, shiftAt } from "../_iso.js";
+import { swing, onSwing, smear, trace, glowAlong } from "./_lib.js";
 
 export const meta = {
   name: "Whirlwind (iso)",
@@ -16,7 +16,7 @@ export const meta = {
   origin: [100, 150],
   duration: 0.75,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   actor: 2,
@@ -170,28 +170,107 @@ export function create(o) {
     p.disc(q.x, q.z * FL - h, q.r + age * 7, C[4], 0.24 * (1 - u) * (1 - u));
   }
 
-  // behind the hero: the far half of the ring, the floor marks, and everything falling behind him
-  function behind(p) {
-    ring(p, -1);
+  function floorMarks(p, withLanded) {
     const f = 1 - smooth(0.3, 0.6, t);
     if (t > 0.02 && f > 0) {
-      bandFloor(p, 0, 0, 19, 7, 0.16 * f, C);                 // the dust ring on the 2:1 floor
+      bandFloor(p, 0, 0, 19, 7, 0.16 * f, C);
       bandFloor(p, 0, 0, 28, 3, 0.09 * f, C);
-      for (let i = 0; i < 44; i++) {                          // its dotted, uneven edge
+      for (let i = 0; i < 44; i++) {
         const a = (i / 44) * TAU, rr = 20 + 4 * ringNoise(a * 2, 1.5, 7);
         p.dot(Math.cos(a) * rr, Math.sin(a) * rr * FL, C[4], 0.16 * f * (0.45 + 0.55 * ringNoise(a * 3, 2, 11)));
       }
       for (const q of grit) if (t >= q.t0) p.dot(q.x, q.y, q.c, q.k * f);
     }
     if (t > 0.03 && t < 0.55) p.glow(0, 4, 17, C[3], 0.16 * (1 - t / 0.55));
+    if (withLanded) {
+      for (const q of sparks) {
+        const age = t - q.tb;
+        if (age < q.tl || age > q.life) continue;
+        const age2 = age - q.tl, h2 = q.hop * age2 - 0.5 * q.g * age2 * age2;
+        if (h2 > 0) continue;
+        const u = age / q.life, sc2 = q.chip ? C[3] : S[2];
+        p.dot(q.lx, q.lz * FL, sc2, 0.45 * (1 - u));
+      }
+    }
+  }
+
+  // behind the hero: the far half of the ring, the floor marks, and everything falling behind him
+  function behind(p) {
+    ring(p, -1);
+    floorMarks(p, false);
     for (const q of dust) if (q.z < 0) puff(p, q);
     for (const q of sparks) flier(p, q, true);
   }
 
   return {
     update(dt) { t += dt; },
-    drawBack(p) { behind(p); backT = t; },
-    draw(p) {
+    drawBack(p, _tt, opts) { if (opts?.part) return; behind(p); backT = t; },
+    draw(p, _tt, opts) {
+      const part = opts?.part;
+      if (part === "floor-decal") {
+        floorMarks(p, true);
+        return;
+      }
+      if (part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject, o0 = fp(0, 0);
+        const items = [];
+        if (o0) {
+          items.push({ dvz: o0.dvz + 0.12, draw: () => shiftAt(p, o0.x, o0.y, o0.dvz + 0.12, () => ring(p, -1)) });
+          items.push({ dvz: o0.dvz - 0.12, draw: () => shiftAt(p, o0.x, o0.y, o0.dvz - 0.12, () => ring(p, 1)) });
+        }
+        for (const q of twinkles) {
+          if (q.z < 0) continue;
+          const age = t - q.t0;
+          if (age < 0 || age > q.life) continue;
+          const pt = fp(q.x, q.z);
+          if (!pt) continue;
+          const k = 1 - age / q.life, arm = 5 * Math.min(1, age / 0.06);
+          items.push({ dvz: pt.dvz, draw: () => { setDepth(p, pt.dvz); sparkle(p, pt.x, pt.y - q.h, arm * k, q.c, C[3], 0.55 * k); } });
+        }
+        for (const q of dust) {
+          const age = t - q.t0;
+          if (age < 0 || age > q.life) continue;
+          const pt = fp(q.x, q.z);
+          if (!pt) continue;
+          const u = age / q.life, h = q.rise * age;
+          items.push({ dvz: pt.dvz, draw: () => { setDepth(p, pt.dvz); p.disc(pt.x, pt.y - h, q.r + age * 7, C[4], 0.24 * (1 - u) * (1 - u)); } });
+        }
+        for (const q of sparks) {
+          const age = t - q.tb;
+          if (age < 0 || age > q.life) continue;
+          const u = age / q.life, sc = q.chip ? C[3] : S[0], sc2 = q.chip ? C[3] : S[2], gl = q.chip ? C[3] : S[1];
+          if (age < q.tl) {
+            const h = q.h0 + q.vh * age - 0.5 * q.g * age * age;
+            const x = q.x0 + q.vx * age, z = q.z0 + q.vz * age;
+            const pt = fp(x, z);
+            if (!pt) continue;
+            const vy = q.vz * FL - (q.vh - q.g * age), l = Math.hypot(q.vx, vy) || 1;
+            const len = Math.min(q.big ? 7 : 5, 1 + l * 0.02) * (q.chip ? 0.6 : 1);
+            items.push({
+              dvz: pt.dvz,
+              draw: () => {
+                setDepth(p, pt.dvz);
+                const sy = pt.y - h;
+                p.px(pt.x, sy, u < 0.15 ? WHITE : u < 0.55 ? sc : sc2);
+                p.dot(pt.x - (q.vx / l) * len, sy - (vy / l) * len, sc2, 0.6 * (1 - u * 0.8));
+                if (u < 0.5) p.glow(pt.x, sy, q.big ? 4 : 3, gl, (q.big ? 0.36 : 0.3) * (1 - 2 * u));
+              },
+            });
+          } else {
+            const age2 = age - q.tl, h2 = q.hop * age2 - 0.5 * q.g * age2 * age2;
+            if (h2 <= 0) continue;
+            const pt = fp(q.lx, q.lz);
+            if (!pt) continue;
+            items.push({ dvz: pt.dvz, draw: () => { setDepth(p, pt.dvz); p.px(pt.x, pt.y - h2, u < 0.6 ? sc : S[3]); } });
+          }
+        }
+        items.sort((a, b) => b.dvz - a.dvz);
+        const prevDepth = p.depthByte;
+        for (const it of items) it.draw();
+        p.depthByte = prevDepth;
+        return;
+      }
+      // 2D fallback
       if (backT !== t) behind(p);
       backT = -1e9;
       ring(p, 1);

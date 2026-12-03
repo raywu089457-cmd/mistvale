@@ -21,6 +21,7 @@
 // Copyright (c) 2026 Hugo Duprez.
 import { Particles, Lights, P, Rng, fit, sparkle, clamp, smooth, ease, rng, rand, TAU, WHITE, hex, mix, GRAVITY } from "../../core/index.js";
 import { VOLT, PLASMA, SOOT, SOOT2, zigzag, stroke, crackle, trace, spark, heat } from "./_lib.js";
+import { setDepth } from "../_iso.js";
 
 export const meta = {
   name: "Chain lightning (iso)",
@@ -30,7 +31,7 @@ export const meta = {
   origin: [240, 165],
   duration: 1.8,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   over: true,
@@ -109,7 +110,7 @@ export function create(o) {
       // the charge gathers at the hand
       if (t < WIND && R.chance(70 * dt)) {
         const a = R.range(0, TAU), d = R.range(10, 24), T = R.range(0.06, 0.1), v = (d * 3) / (Math.exp(3 * T) - 1);
-        ps.spawn(P.STREAK, sx(HAND) + Math.cos(a) * d, sy(HAND) + Math.sin(a) * d, -Math.cos(a) * v, -Math.sin(a) * v, T, R.chance(0.5) ? C[6] : C[5]);
+        ps.spawnAt(HAND.x, HAND.z, P.STREAK, sx(HAND) + Math.cos(a) * d, sy(HAND) + Math.sin(a) * d, -Math.cos(a) * v, -Math.sin(a) * v, T, R.chance(0.5) ? C[6] : C[5]);
       }
       for (const [i, q] of HOPS.entries()) {
         const x = sx(q), y = sy(q);
@@ -117,16 +118,16 @@ export function create(o) {
           hit[i] = true;
           // it lands: light, sparks thrown on along the way it came and every way, hot drops, a glint, smoke
           const p0 = pts[i], dx = q.x - p0.x, dz = q.z - p0.z, dl = Math.hypot(dx, dz) || 1;
-          lights.add(x, y, 56, C[4], 0.85, 0.22);
-          lights.add(x, y, 16, WHITE, 0.7, 0.08);
-          if (i === 0) lights.add(sx(HAND), sy(HAND), 40, C[4], 0.6, 0.15);
+          lights.addAt(q.x, q.z, x, y, 56, C[4], 0.85, 0.22);
+          lights.addAt(q.x, q.z, x, y, 16, WHITE, 0.7, 0.08);
+          if (i === 0) lights.addAt(HAND.x, HAND.z, sx(HAND), sy(HAND), 40, C[4], 0.6, 0.15);
           for (let j = 0; j < 18; j++) {
             const on_ = R.chance(0.6), a = on_ ? Math.atan2(dz, dx) + R.range(-1.1, 1.1) : R.range(0, TAU), sp = R.range(70, 230), up = R.range(-0.3, 0.8);
             fling(q, Math.cos(a) * sp * (1 - Math.abs(up) * 0.5), Math.sin(a) * sp * (1 - Math.abs(up) * 0.5), up * sp + 40, R.range(0.15, 0.4));
           }
           for (let j = 0; j < 5; j++) fling({ x: q.x + R.range(-2, 2), z: q.z, h: Math.max(1, q.h - 2) }, R.range(-50, 50), R.range(-30, 30), R.range(-20, 60), R.range(0.5, 0.9), true);
-          if (!q.floor) ps.spawn(P.STAR, x + R.range(-4, 4), y - R.range(3, 7), 0, -6, R.range(0.25, 0.4), C[6], R.range(1.5, 2.5));
-          for (let j = 0; j < 2; j++) ps.spawn(P.SMOKE, x + R.range(-4, 4), y + R.range(-2, 3), R.range(-6, 6), -R.range(8, 16), R.range(0.7, 1), mix(ASH, C[2], 0.35), R.range(2, 3.5), R.range(0.1, 0.25));
+          if (!q.floor) ps.spawnAt(q.x, q.z, P.STAR, x + R.range(-4, 4), y - R.range(3, 7), 0, -6, R.range(0.25, 0.4), C[6], R.range(1.5, 2.5));
+          for (let j = 0; j < 2; j++) ps.spawnAt(q.x, q.z, P.SMOKE, x + R.range(-4, 4), y + R.range(-2, 3), R.range(-6, 6), -R.range(8, 16), R.range(0.7, 1), mix(ASH, C[2], 0.35), R.range(2, 3.5), R.range(0.1, 0.25));
           void dl;
         }
         // while the chain holds: sparks shed off the link, spit from the floor where the target grounds
@@ -148,8 +149,8 @@ export function create(o) {
             const a = R.range(0, TAU), sp = R.range(40, 140);
             fling(q, Math.cos(a) * sp, Math.sin(a) * sp, R.range(0, 80) + 30, R.range(0.12, 0.3));
           }
-          ps.spawn(P.SMOKE, x, y, R.range(-4, 4), -R.range(10, 16), R.range(0.55, 0.7), mix(ASH, C[2], 0.35), R.range(2.5, 3.5));
-          lights.add(x, y, 30, C[4], 0.5, 0.12);
+          ps.spawnAt(q.x, q.z, P.SMOKE, x, y, R.range(-4, 4), -R.range(10, 16), R.range(0.55, 0.7), mix(ASH, C[2], 0.35), R.range(2.5, 3.5));
+          lights.addAt(q.x, q.z, x, y, 30, C[4], 0.5, 0.12);
         }
       }
       // the sparks: falling, slowed by the air, bouncing where they meet the floor
@@ -178,7 +179,116 @@ export function create(o) {
       }
       ps.draw(p, "back");
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        for (const [i, g] of ground.entries()) {
+          const a = t - on(i);
+          if (a < 0) continue;
+          const T0 = Math.min(1, a / 0.2) * Math.pow(clamp(1 - (t - off(i)) / 0.7), 1.3) * 0.9;
+          scorch(p, g.x, g.z * FL, HOPS[i].floor ? 10 : 7, T0, smooth(1.35, 1.72, t), S0 + i);
+        }
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) {
+          const prevDepth = p.depthByte;
+          const f = Math.floor(t * 30 + 1e-4), f2 = f >> 1;
+          const projPt = (q) => {
+            const pt = fp(q.x, q.z);
+            return pt ? { x: pt.x, y: pt.y - q.h, dvz: pt.dvz } : { x: q.x, y: q.z * FL - q.h, dvz: 0 };
+          };
+          const P3 = pts.map(projPt);
+          const G3 = ground.map((g) => fp(g.x, g.z) || { x: g.x, y: g.z * FL, dvz: 0 });
+          const shape3D = (i, ff, salt = 0) => {
+            const r = rng(o.seed, 31 + salt, i, ff), a = pts[i], b = pts[i + 1], pa = P3[i], pb = P3[i + 1];
+            const L = Math.hypot(b.x - a.x, b.z - a.z, b.h - a.h);
+            const mx = (pa.x + pb.x) / 2 + r.range(-2, 2), my = (pa.y + pb.y) / 2 - L * r.range(0.05, 0.15);
+            const p0 = zigzag(r, pa.x, pa.y, mx, my, 0.2, 0.4), p1 = zigzag(r, mx, my, pb.x, pb.y, 0.2, 0.4);
+            return { paths: [{ pts: [...p0.paths[0].pts, ...p1.paths[0].pts.slice(1)], w: 1 }, ...p0.paths.slice(1), ...p1.paths.slice(1)] };
+          };
+          ps.draw(p, "back", fp);
+          const kh = t < WIND ? t / WIND : level(0, t), hx = P3[0].x, hy = P3[0].y;
+          if (kh > 0.02) {
+            setDepth(p, P3[0].dvz - 0.08);
+            const r = (1.2 + 1.6 * kh + Math.sin(t * 53) * 0.4) * Math.min(1, kh * 1.5);
+            p.circle(hx, hy, r + 1.2, C[4]);
+            p.circle(hx, hy, r, C[6]);
+            p.circle(hx, hy, r * 0.5, WHITE);
+            p.glow(hx, hy, 18, C[4], 0.6 * kh);
+            if (t > WIND * 0.5) {
+              const r2 = rng(o.seed, 5, f), a = r2.range(0, TAU), d = r2.range(4, 8);
+              crackle(p, zigzag(r2, hx, hy, hx + Math.cos(a) * d, hy + Math.sin(a) * d, 0.4, 0.3), 0.6 * kh, C, 0.3);
+            }
+          }
+          for (const [i, q] of HOPS.entries()) {
+            const t0 = WIND + i * GAP, pa = P3[i], pb = P3[i + 1], x = pb.x, y = pb.y;
+            const linkDvz = Math.min(pa.dvz, pb.dvz) - 0.08;
+            setDepth(p, linkDvz);
+            if (t >= t0 && t < on(i)) {
+              const u = ease.outQuad((t - t0) / LEAP), b = shape3D(i, -1), trunk = { paths: [b.paths[0]] };
+              stroke(p, trunk, 1, C, 0.75, { upTo: u });
+              const tp = b.paths[0].pts, [px, py] = tp[Math.min(tp.length - 1, Math.floor(u * (tp.length - 1)))];
+              p.circle(px, py, 2, WHITE);
+              p.glow(px, py, 16, C[5], 0.7);
+            }
+            const k = level(i, t);
+            if (k > 0) stroke(p, shape3D(i, f2), k, C, 0.75);
+            else if (t >= off(i) + BREAK && t < off(i) + BREAK + 0.35) {
+              const g = 1 - (t - off(i) - BREAK) / 0.35, b = shape3D(i, Math.floor((off(i) + BREAK) * 15));
+              trace(p, b.paths[0].pts, g > 0.5 ? C[4] : C[2], g * 0.9);
+            }
+            setDepth(p, pb.dvz - 0.08);
+            const a = t - on(i);
+            if (a >= 0 && a < 0.09) {
+              const qq = a / 0.09;
+              p.circle(x, y, 6 * (1 - qq) + 1.5, C[5]);
+              p.circle(x, y, 5 * (1 - qq), WHITE);
+              sparkle(p, x, y, Math.round(10 * (1 - qq)), C[6], C[4], 0.6);
+            }
+            if (k > 0.05 && !q.floor) {
+              const r = (2.6 + Math.sin(t * 47 + i) * 0.7) * k;
+              p.circle(x, y, r + 1.5, C[2]);
+              p.circle(x, y, r + 0.7, C[5]);
+              p.circle(x, y, r * 0.6, WHITE);
+              p.glow(x, y, 26, C[4], 0.6 * k);
+              p.glow(x, y, 8, C[6], 0.5 * k);
+              const r2 = rng(o.seed, 11, i, f);
+              for (let j = 0; j < (t - on(i) < 0.12 ? 2 : 1); j++) {
+                const a0 = r2.range(0, TAU), a1 = a0 + r2.sign() * r2.range(0.5, 1), d0 = r2.range(4, 6), d1 = r2.range(5, 8);
+                crackle(p, zigzag(r2, x + Math.cos(a0) * d0, y + Math.sin(a0) * d0, x + Math.cos(a1) * d1, y + Math.sin(a1) * d1, 0.35, 0), r2.range(0.45, 0.7) * k, C, 0.25);
+              }
+              if (r2.next() < 0.3 * k) {
+                const gx = G3[i].x + r2.range(-3, 3), gy = G3[i].y;
+                crackle(p, zigzag(r2, x + r2.range(-2, 2), y + 3, gx, gy - 0.5, 0.3, 0.35), 0.75 * k, C, 0.35);
+                p.glow(gx, gy - 1, 12, C[5], 0.5 * k);
+                p.px(gx, gy - 1, WHITE);
+              }
+            } else if (k > 0.05) {
+              p.glow(x, y - 1, 16, C[5], 0.6 * k);
+              p.px(x, y - 1, WHITE);
+            }
+          }
+          const spList = [];
+          for (const s of sparks) {
+            const pt = fp(s.x, s.z);
+            if (pt) spList.push({ s, pt });
+          }
+          spList.sort((a, b) => b.pt.dvz - a.pt.dvz);
+          for (const { s, pt } of spList) {
+            setDepth(p, pt.dvz);
+            const k = s.life / s.max, x = pt.x, y = pt.y - s.h;
+            if (s.hot) {
+              p.px(x, y, k > 0.6 ? WHITE : k > 0.3 ? C[6] : C[4]);
+              p.glow(x, y, 3, C[5], 0.4 * k);
+            } else spark(p, x, y, s.vx, s.vz * FL - s.vh, k, o.sparks);
+          }
+          ps.draw(p, "front", fp);
+          lights.draw(p, fp);
+          p.depthByte = prevDepth;
+          return;
+        }
+      }
       const f = Math.floor(t * 30 + 1e-4), f2 = f >> 1, hx = sx(HAND), hy = sy(HAND);
       // the hand: a node that swells while the charge gathers and holds the chain
       const kh = t < WIND ? t / WIND : level(0, t);

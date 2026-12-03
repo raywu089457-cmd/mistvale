@@ -80,6 +80,7 @@ function blendInto(F, j, d, c, a) {
 }
 export function drawSet(p, S) {
   const n = S.n, X = S.X, Y = S.Y, A = S.A, CC = S.C;
+  if (!n) return;
   if (p.sn !== 0 || p.cs !== 1) {
     for (let i = 0; i < n; i++) p.blend(X[i], Y[i], CC[i], A[i]);
     return;
@@ -88,6 +89,17 @@ export function drawSet(p, S) {
   // a local pixel X lands on screen column floor(tx + (X + 0.5) fx): bx + X, or bx - 1 - X mirrored
   const bx = Math.floor(p.tx + 0.5) - p.ox, by = Math.floor(p.ty + 0.5) - p.oy;
   const sx0 = fx > 0 ? bx + B[0] : bx - 1 - B[2], sx1 = fx > 0 ? bx + B[2] : bx - 1 - B[0];
+  if (p.trk) {
+    const f = p.frame;
+    const x0 = Math.max(0, sx0), x1 = Math.min(w - 1, sx1);
+    const y0 = Math.max(0, by + B[1]), y1 = Math.min(h - 1, by + B[3]);
+    if (x0 <= x1 && y0 <= y1) {
+      if (x0 < f.dx0) f.dx0 = x0;
+      if (x1 > f.dx1) f.dx1 = x1;
+      if (y0 < f.dy0) f.dy0 = y0;
+      if (y1 > f.dy1) f.dy1 = y1;
+    }
+  }
   if (fade === 1 && sx0 >= 0 && sx1 < w && by + B[1] >= 0 && by + B[3] < h) {
     // wholly on the frame: every offset worked out once for this frame width and facing
     const key = `${w}/${fx}`, LIN = S.LIN, PRE = S.PRE, base = by * w + bx;
@@ -109,6 +121,17 @@ export function drawSet(p, S) {
     if (d === 0 && fade === 1) F[j] = S.PRE[i];
     else blendInto(F, j, d, CC[i], a);
   }
+}
+
+/** Encode a view-depth delta (dvz) into the R8 depth byte (1..255, 128 = origin plane). */
+export const encodeDvz = (dvz) => Math.max(1, Math.min(255, Math.round(128 + dvz * 20)));
+export const setDepth = (p, dvz) => { if (p.D) p.depthByte = encodeDvz(dvz); };
+/** Run fn with painter shifted by (dx, dy) and depthByte set for dvz, restoring both afterwards. */
+export function shiftAt(p, dx, dy, dvz, fn) {
+  const tx0 = p.tx, ty0 = p.ty, db0 = p.depthByte;
+  p.tx += dx; p.ty += dy;
+  if (p.D && dvz !== null && dvz !== undefined) p.depthByte = encodeDvz(dvz);
+  try { fn(); } finally { p.tx = tx0; p.ty = ty0; p.depthByte = db0; }
 }
 
 // Particles flying in 3D: x across, z into the floor (toward us), h up; on screen (x, z * FLOOR - h). The kinds and
@@ -181,6 +204,34 @@ export class Fly3 {
     else this.ps.draw(p, null);
     L.length = 0;
   }
+  /** 3D terrain-projected draw: anchors each particle to fp(q.x, q.z), sorts back-to-front, and writes per-pixel R8 depth. */
+  draw3D(p, fp, keep, fn) {
+    if (!fp) return this.draw(p, keep, fn);
+    const L = this.ps.list;
+    L.length = 0;
+    const entries = [];
+    for (const q of this.list) {
+      if (q.delay > 0) continue;
+      const pt = fp(q.x, q.z);
+      if (!pt || (keep && !keep(q, pt))) continue;
+      entries.push({ q, pt });
+    }
+    if (!entries.length) return;
+    entries.sort((a, b) => b.pt.dvz - a.pt.dvz);
+    for (const { q, pt } of entries) {
+      const v = q.v;
+      v.x = pt.x; v.y = pt.y - q.h; v.vx = q.vx; v.vy = q.vz * FLOOR - q.vh; v.life = q.life; v.max = q.max;
+      v._depthByte = encodeDvz(pt.dvz);
+      L.push(v);
+    }
+    this.ps.t = this.t;
+    const prevDepth = p.depthByte;
+    if (fn) fn(this.ps);
+    else this.ps.draw(p, null);
+    p.depthByte = prevDepth;
+    for (let i = 0; i < L.length; i++) L[i]._depthByte = 0;
+    L.length = 0;
+  }
   /** cut every life to end by `left` seconds from now (an effect's tail) */
   cap(left) {
     for (const q of this.list) if (q.life + q.delay > left) q.life = Math.max(0.001, left - q.delay);
@@ -196,7 +247,8 @@ export class Fly3 {
  * reach (px the ring runs), coreR, colours white/hot/mid, rim (ring ramp), crack (crack colour), dust (colour),
  * seed, rings, crackN, dustN.
  */
-export function crash(p, age, o = {}) {
+/** Floor-only portion of crash() for 3D terrain floor-decal: core disc, shock rings, cracks and low ground glow. */
+export function crashFloor(p, age, o = {}) {
   if (age < 0) return;
   const x0 = o.x ?? 0, y0 = (o.z ?? 0) * FLOOR;
   const R1 = o.reach ?? 40, r0 = o.r0 ?? 4;
@@ -204,7 +256,6 @@ export function crash(p, age, o = {}) {
   const rim = o.rim ?? [white, hot, mid, 0xffff6a20, 0xffb04018, 0x646a3430];
   const crack = o.crack ?? 0xffffd28a, seed = o.seed ?? 1;
   const coreLife = o.coreLife ?? 0.17;
-  // the core: a squashed disc of white and heat that collapses as the ring leaves it
   const ck = 1 - age / coreLife;
   if (ck > 0) {
     const rr = (o.coreR ?? 10) * (0.3 + ck * 1.15), ry = rr * FLOOR;
@@ -216,7 +267,6 @@ export function crash(p, age, o = {}) {
       }
     p.glow(x0, y0, rr * 1.7, mid, 0.28 * ck);
   }
-  // the rings: the first races out, the second follows dimmer and slower
   const ringLife = o.ringLife ?? 0.44, rings = o.rings ?? 2;
   for (let i = 0; i < rings; i++) {
     const a = age - i * 0.06, k = a / ringLife;
@@ -225,7 +275,6 @@ export function crash(p, age, o = {}) {
     const th = (i ? 1.2 : 1.9) * (1 - k) + 0.25;
     bandFloor(p, x0, y0, r, th, 0.62 * (1 - k) * (1 - k), rim, () => true);
   }
-  // the cracks: a fan of jittered walks out through the floor plane, brighter near the point of impact
   const life = o.crackLife ?? 0.5, ck2 = age / life;
   if (ck2 < 1) {
     const n = o.crackN ?? 9;
@@ -240,8 +289,39 @@ export function crash(p, age, o = {}) {
       }
     }
   }
-  // a low glow on the ground that outlives the flash
   p.glow(x0, y0, R1 * 0.55, mid, 0.18 * Math.max(0, 1 - age / 0.5));
+}
+
+/** Air-only portion of crash() for 3D terrain air-3d: rising dust crown anchored per puff on the terrain surface. */
+export function crashAir3D(p, fp, age, o = {}) {
+  if (age < 0 || !fp) return;
+  const x0 = o.x ?? 0, z0 = o.z ?? 0;
+  const R1 = o.reach ?? 40, r0 = o.r0 ?? 4, seed = o.seed ?? 1;
+  const dn = o.dustN ?? 6, dust = o.dust ?? 0xff6b5a42;
+  const puffs = [];
+  for (let i = 0; i < dn; i++) {
+    const a = (i / dn) * Math.PI * 2 + noise2(i, seed + 5, 2) * 0.6;
+    const t0 = 0.02 + i * 0.012, k = (age - t0) / 0.42;
+    if (k < 0 || k > 1) continue;
+    const fx = x0 + Math.cos(a) * (r0 + R1 * 0.45 * k), fz = z0 + Math.sin(a) * (r0 + R1 * 0.45 * k);
+    const pt = fp(fx, fz);
+    if (!pt) continue;
+    puffs.push({ pt, rr: 2 + k * 7, hh: Math.sin(k * Math.PI) * 9, alpha: 0.34 * (1 - k) * (1 - k) });
+  }
+  puffs.sort((a, b) => b.pt.dvz - a.pt.dvz);
+  const prevDepth = p.depthByte;
+  for (const q of puffs) {
+    setDepth(p, q.pt.dvz);
+    p.ellipse(q.pt.x, q.pt.y - q.hh, q.rr, q.rr * FLOOR, dust, q.alpha);
+  }
+  p.depthByte = prevDepth;
+}
+
+export function crash(p, age, o = {}) {
+  if (age < 0) return;
+  crashFloor(p, age, o);
+  const x0 = o.x ?? 0, y0 = (o.z ?? 0) * FLOOR;
+  const R1 = o.reach ?? 40, r0 = o.r0 ?? 4, seed = o.seed ?? 1;
   // dust thrown up in a crown, drifting out and up
   const dn = o.dustN ?? 6, dust = o.dust ?? 0xff6b5a42;
   for (let i = 0; i < dn; i++) {

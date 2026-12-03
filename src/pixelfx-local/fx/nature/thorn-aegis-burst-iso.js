@@ -9,7 +9,7 @@
 // the shield with the briar on it that stays on the paladin while the buff lasts, is ./thorn-aegis-iso.js.
 // 1 px = 1 character sprite px.
 import { P, Rng, fit, clamp, smooth, ease, TAU, WHITE, rand } from "../../../pixelfx/core/index.js";
-import { FLOOR, bandFloor, Fly3 } from "../../../pixelfx/fx/_iso.js";
+import { FLOOR, bandFloor, Fly3, shiftAt } from "../../../pixelfx/fx/_iso.js";
 import { dustRing } from "../../../pixelfx/fx/impacts/_lib.js";
 import { GOLD } from "../../../pixelfx/fx/holy/_lib.js";
 
@@ -21,7 +21,7 @@ export const meta = {
   origin: [144, 110],
   duration: 1.6,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: {
@@ -107,8 +107,87 @@ export function create(o) {
       ps.draw(p, (q) => q.z < 0);
       for (const s of THORNS) if (s.z < 0) horn(p, s);
     },
-    draw(p) {
+    draw(p, tt, opts) {
       if (t >= D) return;
+      if (opts?.part === "floor-decal") {
+        const fk = 1 - clamp(t / 0.22);
+        if (fk > 0) p.ellipse(0, 0, 10 + 22 * (1 - fk), (10 + 22 * (1 - fk)) * FLOOR, Au[6], 0.7 * fk);
+        const u = clamp((t - 0.02) / 0.34), rr = 6 + (reach - 6) * ease.outCubic(u);
+        if (u < 1) bandFloor(p, 0, 0, rr, 3 + 4 * (1 - u), 0.7 * (1 - u * 0.6), ["#123818", "#2f7a2a", "#6cb83a", "#c8f070", "#f4ffd0"], () => true);
+        const edge = (u >= 1 ? 1 : u) * (1 - smooth(0.7, 1.25, t));
+        if (edge > 0.02) {
+          dustRing(p, 0, 0, reach, 3.2, 0.22 * edge, S[4], { sy: FLOOR, ph: 2.3, brk: 0.3 + 0.5 * smooth(0.6, 1.2, t), lit: 0.4 });
+          bandFloor(p, 0, 0, reach, 1.5, 0.45 * edge, ["#1d4a1a", "#2f7a2a", "#6cb83a", "#c8f070"], (g) => rand(Math.round(g * 40), 9) > 0.25);
+        }
+        for (const s of THORNS) {
+          const g = grown(s), k = sunk(s);
+          if (g <= 0 || k >= 1) continue;
+          const r0 = Math.max(6, s.d - 10), steps = Math.ceil(s.d - r0);
+          for (let j = 0; j <= steps; j += 1) {
+            const d = r0 + j, x = Math.cos(s.a) * d, y = Math.sin(s.a) * d * FLOOR, hot = clamp(1 - (s.d - d) / 10) * (1 - k);
+            p.dot(x, y, hot > 0.5 ? G[3] : G[1], 0.6 * (1 - k));
+            if (rand(j + s.seed, 3) < 0.4) p.dot(x + 1, y, S[2], 0.7 * (1 - k));
+          }
+          const footX = s.x, footY = s.z * FLOOR, sx2 = s.w * 0.7 + 3, sy2 = sx2 * FLOOR;
+          p.ellipse(footX, footY, sx2, sy2, S[3], 1 - k);
+          p.ellipse(footX, footY, sx2 * 0.65, sy2 * 0.65, S[1], 1 - k);
+          const age = t - s.at, lk = clamp((age - 0.04) / 0.16) * (1 - k);
+          if (lk > 0.05)
+            for (const [side, spread] of [[-1, 1.3], [1, 1.0], [1, 1.9]]) {
+              const la = s.a + side * spread, len = (4 + s.w * 0.5) * lk;
+              for (let uu = 1; uu <= len; uu += 1) {
+                const w = Math.max(0.5, (1 - uu / len) * 1.5 + 0.3);
+                for (let s2 = -w; s2 <= w; s2 += 1) {
+                  const px = footX + Math.cos(la) * uu - Math.sin(la) * s2 * 0.9;
+                  const py = footY + (Math.sin(la) * uu + Math.cos(la) * s2 * 0.9) * FLOOR - (uu / len) * 1.4;
+                  p.px(px, py, s2 > w * 0.5 ? G[0] : uu > len * 0.7 ? G[2] : G[1]);
+                }
+              }
+            }
+        }
+        return;
+      }
+      if (opts?.part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject;
+        const o0 = fp(0, 0), fk = 1 - clamp(t / 0.22);
+        if (fk > 0 && o0) shiftAt(p, o0.x, o0.y, o0.dvz, () => p.glow(0, -10, 26, Au[5], 0.5 * fk));
+        const items = [];
+        for (const s of THORNS) {
+          const g = grown(s), k = sunk(s), hh = s.h * g;
+          if (g <= 0 || k >= 1) continue;
+          const pt = fp(s.x, s.z);
+          if (!pt) continue;
+          items.push({ dvz: pt.dvz, fn: () => shiftAt(p, pt.x - s.x, pt.y - s.z * FLOOR, pt.dvz, () => {
+            const ex = Math.cos(s.a), ey = Math.sin(s.a) * FLOOR, footX = s.x, footY = s.z * FLOOR, base = k * s.h;
+            const white = t - s.at < 0.035;
+            for (let v = 0; v <= hh; v += 1) {
+              const f = clamp(v / Math.max(1, s.h), 0, 1), along = s.lean * f + s.hook * f * f * f;
+              const cx = footX + ex * along, cy = footY + ey * along - v + base;
+              if (cy > footY + 0.5) continue;
+              const hw = (s.w / 2) * Math.pow(1 - f, 1.25) + 0.4 + Math.sin(v * 1.9 + s.seed) * 0.35 * (1 - f);
+              for (let u = -hw; u <= hw; u += 1) {
+                if (white) { p.px(cx + u, cy, WHITE); continue; }
+                const q = (u + hw) / (2 * hw);
+                let i = q < 0.08 ? 6 : q < 0.2 ? 5 : q < 0.3 ? 6 : q < 0.44 ? 4 : q < 0.72 ? 3 : 2;
+                if (f > 0.88) i = q < 0.5 ? 7 : 5;
+                p.px(cx + u, cy, W[i]);
+                if (q > 0.7 && f < 0.45 && ((v + s.seed) & 3) === 0) p.blend(cx + u, cy, G[1], 0.5);
+              }
+            }
+            if (!white && hh > 12) {
+              const f0 = 0.45, aa = s.lean * f0 + s.hook * f0 * f0 * f0, hw0 = (s.w / 2) * Math.pow(1 - f0, 0.8);
+              const bx = footX + ex * aa + hw0 * 0.7, by = footY + ey * aa - hh * f0 + base;
+              for (let u = 1; u < s.w * 0.45; u += 1) p.px(bx + u * 0.75, by - u * 0.85, u > s.w * 0.28 ? W[3] : W[5]);
+            }
+            const age = t - s.at;
+            if (age < 0.3) p.glow(footX, footY - hh * 0.5, hh * 0.6 + 6, G[2], 0.4 * (1 - age / 0.3));
+          }) });
+        }
+        items.sort((a, b) => b.dvz - a.dvz);
+        for (const it of items) it.fn();
+        ps.draw3D(p, fp);
+        return;
+      }
       for (const s of THORNS) if (s.z >= 0) horn(p, s);
       ps.draw(p, (q) => q.z >= 0);
     },

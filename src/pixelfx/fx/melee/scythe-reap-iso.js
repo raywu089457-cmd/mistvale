@@ -20,7 +20,7 @@
 // 1 px = 1 character sprite px (32 x 16 px floor tiles). aim is a floor angle: 0 = screen right, PI/2 = down the
 // screen toward the viewer.
 import { Rng, fit, clamp, smooth, ease, TAU, WHITE, mix, hex, noise2 } from "../../core/index.js";
-import { FLOOR, bandFloor, floorShadow } from "../_iso.js";
+import { FLOOR, setDepth } from "../_iso.js";
 import { stone } from "./_lib.js";
 import { soft } from "../fire/_lib.js";
 
@@ -32,7 +32,7 @@ export const meta = {
   origin: [120, 150],
   duration: 0.9,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: {
@@ -259,17 +259,195 @@ export function create(o) {
     }
   };
 
+  const crescent3D = (p, fpUV, t) => {
+    const ph = phiHead(t), swept = Math.abs(ph - PHI0);
+    if (swept < 0.02) return;
+    const N = Math.max(6, Math.ceil((swept * 34) / 0.55));
+    const slices = [];
+    for (let i = 0; i <= N; i++) {
+      const s = i / N, phi = ph + (PHI0 - ph) * s, age = t - passTime(phi);
+      if (age < 0) continue;
+      const aAge = 1 - clamp(age / 0.26, 0, 1);
+      if (aAge <= 0.02) continue;
+      const fresh = clamp(1 - age / 0.05), blade = clamp(1 - s * 3.4);
+      const taper = 0.5 + 0.5 * Math.pow(Math.sin(Math.PI * clamp(s * 0.9 + 0.06, 0, 1)), 0.5);
+      const th = (5.2 + 5.2 * blade) * taper;
+      const [u0, v0] = foot(phi, ROUT), [u1, v1] = foot(phi, ROUT - th);
+      const p0 = fpUV(u0, v0), p1 = fpUV(u1, v1);
+      if (!p0 || !p1) continue;
+      slices.push({ phi, aAge, fresh, blade, th, p0, p1, dvz: (p0.dvz + p1.dvz) * 0.5 });
+    }
+    slices.sort((a, b) => b.dvz - a.dvz);
+    for (const sl of slices) {
+      const rows = Math.max(2, Math.round(sl.th / 0.5));
+      for (let j = 0; j <= rows; j++) {
+        const e = j / rows, r = ROUT - sl.th * e;
+        const x = sl.p0.x + (sl.p1.x - sl.p0.x) * e;
+        const y = (sl.p0.y + (sl.p1.y - sl.p0.y) * e) - hAt(r);
+        if (sl.aAge < 0.96 && noise2(x * 0.34, y * 0.44, 5) * 0.5 + 0.5 > 0.18 + sl.aAge * 0.86) continue;
+        setDepth(p, sl.p0.dvz + (sl.p1.dvz - sl.p0.dvz) * e);
+        if (e < 0.16) { p.px(x, y, sl.fresh > 0.55 ? WHITE : mix(F[6], F[5], 0.35)); continue; }
+        const a = sl.aAge * (sl.blade > 0.25 ? 0.95 : 0.62 + 0.36 * sl.aAge);
+        if (e < 0.26) { p.dot(x, y, mix(F[3], F[4], 0.35 + 0.3 * sl.fresh), a); continue; }
+        if (e < 0.9) { p.dot(x, y, mix(F[2], F[1], 0.55), a); continue; }
+        p.dot(x, y, mix(F[2], F[3], 0.5), a * 0.7);
+      }
+    }
+  };
+
   return {
     update(dt) { T += dt; },
-    drawBack(p, tt) {
+    drawBack(p, tt, opts) {
+      if (opts?.part) return;
       const t = tt ?? T;
       if (t >= D) return;
       crescent(p, t, false);
       wispDraw(p, t, false);
     },
-    draw(p, tt) {
+    draw(p, tt, opts) {
       const t = tt ?? T;
       if (t >= D) return;
+      const part = opts?.part;
+      if (part === "floor-decal") {
+        shaved(p, t);
+        const ga = clamp((D - t) / 0.2, 0, 1);
+        if (ga > 0) for (const b of SHARDS) {
+          const age = t - b.t0;
+          if (age <= 0 || age > b.end + 0.06) continue;
+          const [u, v, h] = tossAt(b, age);
+          if (h > 0.4) continue;
+          const [x, y] = P(u, v, 0);
+          p.dot(x, y, b.c, ga);
+          if (b.s > 1) p.dot(x + 0.7, y + 0.4, mix(b.c, F[3], 0.35), ga);
+        }
+        return;
+      }
+      if (part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject;
+        const fpUV = (u, v) => fp(u * ax - v * az, u * az + v * ax);
+        const prevDepth = p.depthByte;
+        if (t < WIND + 0.02) {
+          const b = clamp(t / WIND);
+          if (b > 0) {
+            for (let r = RIN; r <= ROUT; r += 0.7) {
+              const [u, v] = foot(PHI0, r), pt = fpUV(u, v);
+              if (pt) { setDepth(p, pt.dvz); p.dot(pt.x, pt.y - hAt(r), r > ROUT - 1.2 ? F[6] : F[3], 0.35 + 0.55 * b); }
+            }
+            const [tu, tv] = foot(PHI0, ROUT), gPt = fpUV(tu, tv);
+            if (gPt) {
+              setDepth(p, gPt.dvz);
+              const gx = gPt.x, gy = gPt.y - hAt(ROUT), L = (2 + 6 * b) * (0.9 + 0.1 * Math.sin(t * 60));
+              for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let d = 0.4; d <= L; d += 0.55) p.dot(gx + dx * d, gy + dy * d, d < L * 0.4 ? WHITE : F[5], 1 - (0.55 * d) / L);
+              p.px(gx, gy, WHITE);
+              p.glow(gx, gy, 4 + 5 * b, F[5], 0.1 + 0.14 * b);
+            }
+          }
+        }
+        crescent3D(p, fpUV, t);
+        const ph = phiHead(t);
+        if (Math.abs(ph - PHI0) >= 0.02) {
+          const k = 1 - clamp((t - LIFE) / 0.12, 0, 1);
+          if (k > 0) {
+            const [tu, tv] = foot(ph, ROUT), tPt = fpUV(tu, tv);
+            if (tPt) {
+              setDepth(p, tPt.dvz);
+              const x = tPt.x, y = tPt.y - hAt(ROUT);
+              p.px(x, y, WHITE);
+              p.dot(x + 1, y, F[6], 0.8 * k); p.dot(x, y - 1, F[6], 0.8 * k);
+              p.glow(x, y, 7, mix(F[5], WHITE, 0.3), 0.22 * k);
+            }
+            const steps = Math.max(5, Math.round((ROUT - RIN) * 1.4));
+            for (let i = 0; i <= steps; i++) {
+              const r = RIN + ((ROUT - RIN) * i) / steps, [bu, bv] = foot(ph, r), bPt = fpUV(bu, bv);
+              if (bPt) { setDepth(p, bPt.dvz); p.dot(bPt.x, bPt.y - hAt(r), i / steps > 0.6 ? WHITE : F[6], 0.5 + 0.5 * (i / steps) * k); }
+            }
+          }
+        }
+        const items = [];
+        for (const d of PUFFS) {
+          const age = t - d.t0;
+          if (age <= 0 || age >= d.dur) continue;
+          const [u, v, h] = puffAt(d, age), pt = fpUV(u, v);
+          if (!pt) continue;
+          const k = age / d.dur, r = d.r0 + d.r1 * ease.outCubic(clamp(age / 0.1));
+          const a = Math.min(0.34, d.a * Math.pow(1 - k, 1.3) * clamp(age / 0.02) * 2.5);
+          if (a <= 0.012) continue;
+          items.push({
+            dvz: pt.dvz,
+            draw: () => {
+              setDepth(p, pt.dvz);
+              const x = pt.x, y = pt.y - h;
+              soft(p, x, y, r, mix(DUST, SOOT, 0.15), a);
+              soft(p, x - r * 0.2, y - r * 0.3, r * 0.6, mix(DUST, WHITE, 0.28), a * 0.5);
+            },
+          });
+        }
+        const ga = clamp((D - t) / 0.2, 0, 1);
+        if (ga > 0) for (const b of SHARDS) {
+          const age = t - b.t0;
+          if (age <= 0 || age > b.end + 0.06) continue;
+          const [u, v, h] = tossAt(b, age);
+          if (h <= 0.4) continue;
+          const pt = fpUV(u, v);
+          if (!pt) continue;
+          items.push({
+            dvz: pt.dvz,
+            draw: () => {
+              setDepth(p, pt.dvz);
+              const x = pt.x, y = pt.y - h;
+              p.dot(x, y, b.c, ga);
+              if (b.s > 1) p.dot(x + 0.7, y + 0.4, mix(b.c, F[3], 0.35), ga);
+              if (h > 2) p.dot(x - 0.6, y - 0.4, mix(b.c, WHITE, 0.5), ga * 0.7);
+            },
+          });
+        }
+        for (const w of WISPS) {
+          const age = t - w.t0;
+          if (age <= 0 || age >= w.life) continue;
+          const a = w.a * Math.pow(1 - age / w.life, 1.2) * clamp(age / 0.03);
+          if (a <= 0.01) continue;
+          const [u0, v0] = wispAt(w, Math.max(0, age * 0.08)), pRef = fpUV(u0, v0);
+          if (!pRef) continue;
+          items.push({
+            dvz: pRef.dvz,
+            draw: () => {
+              const steps = 8;
+              for (let i = 0; i <= steps; i++) {
+                const aa = age * (i / steps), [u, v, h] = wispAt(w, aa), pt = fpUV(u, v);
+                if (!pt) continue;
+                setDepth(p, pt.dvz);
+                const x = pt.x, y = pt.y - h, q = i / steps;
+                const c = q > 0.8 ? mix(F[3], F[4], 0.45) : q > 0.45 ? mix(F[2], F[3], 0.35) : mix(SOOT, F[2], 0.45);
+                p.dot(x, y, c, a * (0.4 + 0.6 * q));
+                if (i === 0) p.dot(x, y + 1, mix(DUST, F[5], 0.35), a * 0.7);
+              }
+              const wt = wispAt(w, age), ptEnd = fpUV(wt[0], wt[1]);
+              if (ptEnd) { setDepth(p, ptEnd.dvz); p.dot(ptEnd.x, ptEnd.y - wt[2], mix(F[4], F[5], 0.45), a * 0.9); }
+            },
+          });
+        }
+        if (t < LIFE + 0.06) for (const s of TIPS) {
+          const age = t - s.t0;
+          if (age < 0 || age > s.life) continue;
+          const [su, sv] = foot(s.phi, ROUT), pt = fpUV(su, sv);
+          if (!pt) continue;
+          const k = 1 - age / s.life;
+          items.push({
+            dvz: pt.dvz,
+            draw: () => {
+              setDepth(p, pt.dvz);
+              const x = pt.x, y = pt.y - hAt(ROUT);
+              p.dot(x - 1, y, s.c, 0.8 * k); p.dot(x, y + 1, s.c, 0.8 * k);
+              if (k > 0.5) p.glow(x, y, 5, F[5], 0.16 * k);
+            },
+          });
+        }
+        items.sort((a, b) => b.dvz - a.dvz);
+        for (const it of items) it.draw();
+        p.depthByte = prevDepth;
+        return;
+      }
+      // 2D fallback
       if (t < WIND + 0.02) wind(p, t);
       crescent(p, t, true);
       tip(p, t);

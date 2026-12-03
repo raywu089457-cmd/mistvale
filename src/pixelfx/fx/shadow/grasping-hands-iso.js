@@ -5,7 +5,7 @@
 // claw-tips; back claws are dimmed, front claws catch the light.
 // 1 px = 1 character sprite px (32 x 16 px tiles).
 import { fit, clamp, smooth, ease, Rng, TAU, WHITE } from "../../core/index.js";
-import { FLOOR, bandFloor } from "../_iso.js";
+import { FLOOR, bandFloor, setDepth, shiftAt } from "../_iso.js";
 import { floorLight } from "../fire/_lib.js";
 import { VOID } from "./_lib.js";
 
@@ -19,7 +19,7 @@ export const meta = {
   origin: [61, 73],
   duration: D,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: VOID, aim: 0, seed: 5 },
@@ -28,7 +28,7 @@ export const meta = {
 export function create(o) {
   const C = fit(o.palette, 8), S = o.seed ?? 5, RNG = new Rng(S);
   const aim = o.aim ?? 0;
-  const SX = Math.cos(aim) * AHEAD, SY = Math.sin(aim) * AHEAD * FL; // the aim point: floor and screen
+  const SX = Math.cos(aim) * AHEAD, SZ = Math.sin(aim) * AHEAD, SY = SZ * FL; // the aim point: floor and screen
   let t = 0;
 
   // ---- six claws, spread on the floor round the aim point, each with its own reach, lean and moment
@@ -93,9 +93,11 @@ export function create(o) {
   for (const h of hands) {
     for (let k = 0; k < 2; k++) {
       const g = RNG.range(0, TAU), r = RNG.range(1.4, 3.6);
+      const dx = Math.cos(g) * r, dz = Math.sin(g) * r;
       dust.push({
-        x: h.bx + Math.cos(g) * r,
-        y: h.by + Math.sin(g) * r * FL,
+        x: h.bx + dx,
+        y: h.by + dz * FL,
+        fz: SZ + h.bz + dz,
         t0: k === 0 ? h.t0 + 0.02 : h.t0 + h.rise + h.hold,
         rise: RNG.range(5, 10),
         drift: RNG.range(-2, 2),
@@ -109,7 +111,8 @@ export function create(o) {
   const motes = [];
   for (let i = 0; i < 7; i++) {
     const g = RNG.range(0, TAU), r = RNG.range(2, SPREAD + 6);
-    motes.push({ x: SX + Math.cos(g) * r, y: SY + Math.sin(g) * r * FL, phase: RNG.range(0, 1.2), life: RNG.range(0.55, 0.9), rise: RNG.range(9, 18), sw: RNG.range(-2, 2), bl: RNG.next() });
+    const fx = SX + Math.cos(g) * r, fz = SZ + Math.sin(g) * r;
+    motes.push({ x: fx, y: fz * FL, fz, phase: RNG.range(0, 1.2), life: RNG.range(0.55, 0.9), rise: RNG.range(9, 18), sw: RNG.range(-2, 2), bl: RNG.next() });
   }
 
   // how high a claw is right now
@@ -139,7 +142,7 @@ export function create(o) {
   }
 
   // one claw: dark arm out of the rip, small palm, two or three fingers and a thumb
-  function drawHand(p, h, t) {
+  function drawHand(p, h, t, withRip = true) {
     const age = t - h.t0;
     if (age < 0) return;
     const up = ease.outBack(clamp(age / h.rise), 1.5);
@@ -152,14 +155,16 @@ export function create(o) {
     const body = dim ? [C[0], C[1], C[2], C[3], C[4]] : [C[1], C[2], C[3], C[4], C[5]];
     const edge = dim ? C[2] : C[4];
     // the rip it comes out of stays after the claw has gone: a clean torn ring, solid, opening outward
-    const ripA = smooth(0, 0.1, age) * (1 - smooth(1.2, 1.5, t));
-    if (ripA > 0.3) {
-      const rw = 3.4 * s * (0.62 + 0.38 * Math.min(1, ripA));
-      p.ellipse(bx, by, rw, rw * 0.5, (d, ang) => {
-        if (d <= 0.6) return 0;
-        return Math.sin(ang) > 0.1 ? C[2] : C[1];
-      });
-      p.px(bx, by, C[0]);
+    if (withRip) {
+      const ripA = smooth(0, 0.1, age) * (1 - smooth(1.2, 1.5, t));
+      if (ripA > 0.3) {
+        const rw = 3.4 * s * (0.62 + 0.38 * Math.min(1, ripA));
+        p.ellipse(bx, by, rw, rw * 0.5, (d, ang) => {
+          if (d <= 0.6) return 0;
+          return Math.sin(ang) > 0.1 ? C[2] : C[1];
+        });
+        p.px(bx, by, C[0]);
+      }
     }
     if (hh < 1) return;
     const py = by - hh;
@@ -265,9 +270,61 @@ export function create(o) {
     update(dt) {
       t += dt;
     },
-    draw(p, tt) {
+    draw(p, tt, opts) {
       const t = tt;
       if (t >= END) return;
+      if (opts?.part === "floor-decal") {
+        drawFloor(p, t);
+        for (const h of hands) {
+          const age = t - h.t0;
+          if (age < 0) continue;
+          const ripA = smooth(0, 0.1, age) * (1 - smooth(1.2, 1.5, t));
+          if (ripA > 0.3) {
+            const rw = 3.4 * h.size * (0.62 + 0.38 * Math.min(1, ripA));
+            p.ellipse(h.bx, h.by, rw, rw * 0.5, (d, ang) => (d <= 0.6 ? 0 : Math.sin(ang) > 0.1 ? C[2] : C[1]));
+            p.px(h.bx, h.by, C[0]);
+          }
+        }
+        return;
+      }
+      if (opts?.part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject, pS = fp(SX, SZ);
+        const items = [];
+        let alive = 0;
+        for (const h of hands) if (heightOf(h, t) > 2) alive++;
+        const lk = alive / NH;
+        if (lk > 0 && pS) items.push({ dvz: pS.dvz + 0.05, fn: () => { setDepth(p, pS.dvz + 0.05); p.glow(pS.x, pS.y - 1 - 5 * lk, 12 + 3 * lk, C[4], 0.24 * lk); } });
+        for (const q of dust) {
+          const a = t - q.t0;
+          if (a < 0 || a > q.life) continue;
+          const u = a / q.life, pt = fp(q.x + q.drift * u, q.fz);
+          if (!pt) continue;
+          const rise = q.rise * ease.outQuad(u), s = 0.62 + 0.38 * (1 - smooth(0.6, 1, u)), r = (q.s + 1.5 + u * 1.6) * s;
+          items.push({ dvz: pt.dvz, fn: () => {
+            setDepth(p, pt.dvz);
+            p.disc(pt.x, pt.y - rise, r, q.bl < 0.5 ? C[2] : C[1], 1);
+            p.disc(pt.x, pt.y - rise, r * 0.6, C[0], 1);
+          } });
+        }
+        for (const q of motes) {
+          const a = ((t + q.phase) % q.life) / q.life;
+          if (a > 0.85) continue;
+          const pt = fp(q.x + q.sw * a, q.fz);
+          if (!pt) continue;
+          items.push({ dvz: pt.dvz, fn: () => { setDepth(p, pt.dvz); p.px(pt.x, pt.y - q.rise * ease.outQuad(a), q.bl < 0.35 ? C[6] : C[5]); } });
+        }
+        for (const h of hands) {
+          if (t < h.t0 || heightOf(h, t) < 1) continue;
+          const pt = fp(h.bx, SZ + h.bz);
+          if (!pt) continue;
+          items.push({ dvz: pt.dvz, fn: () => shiftAt(p, pt.x - h.bx, pt.y - h.by, pt.dvz, () => drawHand(p, h, t, false)) });
+        }
+        items.sort((a, b) => b.dvz - a.dvz);
+        const prevD = p.depthByte;
+        for (const it of items) it.fn();
+        p.depthByte = prevD;
+        return;
+      }
       drawFloor(p, t);
       // the spell's own light under the claws, so their dark shapes read against it
       let alive = 0;

@@ -11,7 +11,7 @@
 // The allies are the game's own characters: the effect draws no stand-in. 1 px = 1 character sprite px.
 import { Lights, P, Rng, fit, mix, sparkle, flare, clamp, smooth, seg, ease, rand, TAU, WHITE } from "../../core/index.js";
 import { GREEN, plus } from "./_lib.js";
-import { Fly3 } from "../_iso.js";
+import { Fly3, setDepth, shiftAt } from "../_iso.js";
 
 export const meta = {
   name: "Healing ring (iso)",
@@ -21,7 +21,7 @@ export const meta = {
   origin: [128, 132],
   duration: 2.9,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: GREEN, reach: 104, targets: [{ x: -52, z: -40, h: 28 }, { x: 60, z: 30, h: 28 }], seed: 6 },
@@ -49,15 +49,16 @@ export function create(o) {
   return {
     update(dt) {
       t += dt;
+      const dt30 = Math.min(1, dt * 120);
       // the seed gathers: motes slide in over the floor to a point that brightens
-      if (t < SEED - 0.04 && R.chance(0.7)) {
+      if (t < SEED - 0.04 && R.chance(0.7 * dt30)) {
         const a = R.range(0, TAU), D = R.range(24, 48), T = R.range(0.16, 0.24), v = (D * 3) / (Math.exp(3 * T) - 1), h = R.range(1, 8);
         fly.spawn(P.STREAK, Math.cos(a) * D, Math.sin(a) * D, h, -Math.cos(a) * v, -Math.sin(a) * v, -h / T, T, R.chance(0.5) ? C[6] : C[5]);
       }
       if (!released && t >= SEED) {
         released = true;
-        lights.add(0, -16, 76, C[5], 0.85, 0.55);
-        lights.add(0, -6, 28, WHITE, 0.8, 0.12);
+        lights.addAt(0, 0, 0, -16, 76, C[5], 0.85, 0.55);
+        lights.addAt(0, 0, 0, -6, 28, WHITE, 0.8, 0.12);
         for (let i = 0; i < 10; i++) fly.spawn(P.MOTE, R.range(-2, 2), R.range(-2, 2), R.range(2, 10), R.range(-25, 25), R.range(-15, 15), R.range(80, 170), R.range(0.3, 0.6), R.chance(0.5) ? WHITE : C[6], R.range(0.6, 1));
         for (let i = 0; i < 16; i++) {
           const a = R.range(0, TAU), sp = R.range(30, 90);
@@ -73,13 +74,13 @@ export function create(o) {
       for (const q of healed) {
         if (!q.done && t >= q.t0) {
           q.done = true;
-          lights.add(q.x, q.z * FL - q.h * 0.5, 40, C[5], 0.8, 0.5);
+          lights.addAt(q.x, q.z, q.x, q.z * FL - q.h * 0.5, 40, C[5], 0.8, 0.5);
         }
-        if (q.done && t < q.t0 + 0.7 && R.chance(0.7))
+        if (q.done && t < q.t0 + 0.7 && R.chance(0.7 * dt30))
           fly.spawn(R.chance(0.6) ? P.MOTE : P.STAR, q.x + R.range(-7, 7), q.z + R.range(-3, 3), R.range(0, q.h * 0.6), 0, 0, R.range(50, 110), R.range(0.3, 0.6), R.pick([WHITE, C[6], C[5]]), R.range(0.6, 1.3));
       }
       // dew rising off the glowing floor behind the ring
-      if (t > SEED + 0.1 && t < 1.9 && R.chance(0.35)) {
+      if (t > SEED + 0.1 && t < 1.9 && R.chance(0.35 * dt30)) {
         const fr = front(t), a = R.range(0, TAU), d = fr * Math.sqrt(R.next());
         fly.spawn(P.EMBER, Math.cos(a) * d, Math.sin(a) * d, 1, R.range(-5, 5), R.range(-3, 3), R.range(10, 30), R.range(0.5, 1), C[5], 1);
       }
@@ -94,7 +95,46 @@ export function create(o) {
       sprouts(p, true);
       fly.draw(p, (q) => q.z < 0);
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        wash(p);
+        ringFloor(p);
+        for (const q of healed) { feet(p, q, true); feet(p, q, false); }
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) {
+          const prevDepth = p.depthByte;
+          const o0 = fp(0, 0) || { x: 0, y: 0, dvz: 0 };
+          ringAir3D(p, fp);
+          shiftAt(p, o0.x, o0.y, o0.dvz - 0.04, () => {
+            if (t < SEED) {
+              const k = t / SEED;
+              sparkle(p, 0, -3, 2 + 4 * k * k, WHITE, C[6], 0.3 + 0.4 * k);
+              p.glow(0, -3, 10 + 16 * k, C[4], 0.5 * k);
+            } else if (t < SEED + 0.2) flare(p, 0, -3, 22 * Math.pow(1 - (t - SEED) / 0.2, 1.5), 1 - (t - SEED) / 0.2, C.slice(3));
+            const g = seg(t, SEED, SEED + 0.5);
+            if (g > 0 && g < 1) {
+              const top = -4 - 46 * ease.outCubic(Math.min(1, g * 2.2)) - 10 * g, bot = -2 - 50 * ease.inQuad(seg(g, 0.35, 1)), w = 1 + 2.4 * (1 - g);
+              if (bot - top > 2) {
+                p.beam(0, bot, 0, top, w * 2, (u, v) => (v < 0.45 ? WHITE : u > 0.8 ? C[5] : C[6]));
+                p.glowLine(0, bot, 0, top, 12, C[5], 0.55 * (1 - g));
+                sparkle(p, 0, top, 4 * (1 - g) + 1, WHITE, C[6], 0.5 * (1 - g));
+              }
+            }
+          });
+          for (const q of healed) {
+            const pt = fp(q.x, q.z);
+            if (pt) shiftAt(p, pt.x - q.x, pt.y - q.z * FL, pt.dvz - 0.04, () => surge(p, q));
+          }
+          sprouts3D(p, fp);
+          fly.draw3D(p, fp);
+          lights.draw(p, fp);
+          p.depthByte = prevDepth;
+          return;
+        }
+      }
       ring(p, false);
       for (const q of healed) feet(p, q, false);
       if (t < SEED) {
@@ -224,6 +264,73 @@ export function create(o) {
         for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) p.px(x + dx * (2 + v * 5), y + dy * (2 + v * 5) - v * 2, c);
       }
 
+      p.glow(x, y, 7 + L * 2, C[5], (back ? 0.2 : 0.34) * (a < end ? 1 : 1 - (a - end) / 0.15));
+    }
+  }
+
+  function ringFloor(p) {
+    if (t < SEED) return;
+    const u = seg(t, SEED, SEED + ROLL + 0.25), fr = front(t);
+    if (u >= 0.9) return;
+    const brk = seg(u, 0.86, 0.99);
+    const keep = (half) => (g) => Math.sign(Math.sin(g)) === half && (brk <= 0 || Math.sin(g * 3 + 1.7 + (t - SEED) * 7) > -1 + 1.9 * brk);
+    solidRing(p, 0, 0, fr, 4.5, keep(-1), false);
+    solidRing(p, 0, 0, fr, 4.5, keep(1), true);
+    for (let i = 0; i < 10; i++) {
+      const g = (i / 10) * TAU;
+      p.glow(Math.cos(g) * fr, Math.sin(g) * fr * FL, 16, C[4], 0.22);
+    }
+  }
+
+  function ringAir3D(p, fp) {
+    if (t < SEED) return;
+    const u = seg(t, SEED, SEED + ROLL + 0.25), fr = front(t);
+    if (u >= 0.9) return;
+    const brk = seg(u, 0.86, 0.99);
+    for (let j = 0, n = Math.ceil(fr * 1.1); j < n; j++) {
+      const g = (j / n) * TAU, near = Math.sin(g) >= 0;
+      const blade = Math.sin(g * 4 + t * 8 + (near ? 0 : 2.2));
+      if (blade < (near ? 0.1 : 0.5) || brk > 0.45) continue;
+      const pt = fp(Math.cos(g) * fr, Math.sin(g) * fr);
+      if (!pt) continue;
+      setDepth(p, pt.dvz);
+      const x = Math.round(pt.x), y = pt.y, h = Math.round((1.4 + 3.4 * (0.5 + 0.5 * blade)) * (near ? 1 : 0.6));
+      for (let i = 1; i <= h; i++) {
+        const cc = i >= h - 1 ? C[6] : i > h * 0.4 ? C[6] : near ? C[5] : C[4];
+        p.px(x - 1, y - i, cc); p.px(x, y - i, cc); p.px(x + 1, y - i, cc);
+      }
+    }
+    for (const r of riders) {
+      const g = r.a + r.w * (t - SEED) * 2.2, near = Math.sin(g) >= 0;
+      const pt = fp(Math.cos(g) * fr, Math.sin(g) * fr);
+      if (!pt) continue;
+      setDepth(p, pt.dvz);
+      const x = Math.round(pt.x), y = pt.y;
+      for (let dy = 0; dy <= 1; dy++) for (let dx = 0; dx <= 1; dx++) p.px(x + dx, y - 1 - dy, near ? C[6] : C[4]);
+      if (!near) p.px(x, y, C[5]);
+    }
+  }
+
+  function sprouts3D(p, fp) {
+    const list = [];
+    for (const s of sites) {
+      const a = t - s.t0;
+      if (a < 0 || a > s.life) continue;
+      const pt = fp(s.x, s.z);
+      if (pt) list.push({ s, a, pt });
+    }
+    list.sort((a, b) => b.pt.dvz - a.pt.dvz);
+    for (const { s, a, pt } of list) {
+      setDepth(p, pt.dvz);
+      const back = s.z < 0, u = a / s.life, h = s.rise * ease.outCubic(u) + (s.base ?? 0);
+      const x = pt.x + Math.sin(a * 4 + s.sway) * 1.5 * u, y = pt.y - 2 - h;
+      const pop = ease.outBack(clamp(a / 0.12), 2.6), end = s.life - 0.15, L = Math.max(1, Math.round(s.L * pop - (back ? 1 : 0)));
+      if (a < 0.05) { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) p.px(x + dx, y + dy, WHITE); p.glow(x, y, 8, C[5], 0.6); }
+      else if (a < end) solidPlus(p, Math.round(x), Math.round(y), Math.max(2, L), C[6], back);
+      else {
+        const v = (a - end) / 0.15, c = v < 0.4 ? WHITE : v < 0.85 ? C[6] : C[5];
+        for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) p.px(x + dx * (2 + v * 5), y + dy * (2 + v * 5) - v * 2, c);
+      }
       p.glow(x, y, 7 + L * 2, C[5], (back ? 0.2 : 0.34) * (a < end ? 1 : 1 - (a - end) / 0.15));
     }
   }

@@ -14,7 +14,7 @@
 // 1 px = 1 character sprite px (32 x 16 px tiles).
 import { Lights, P, Rng, fit, band, sparkle, clamp, smooth, lerp, ease, rand, mix, TAU, WHITE } from "../../core/index.js";
 import { floorLight } from "../fire/_lib.js";
-import { Fly3 } from "../_iso.js";
+import { Fly3, setDepth, shiftAt } from "../_iso.js";
 
 export const meta = {
   name: "Warp (iso)",
@@ -24,7 +24,7 @@ export const meta = {
   origin: [160, 196],
   duration: 3.1,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   actor: 2,
   pixels: 1,
@@ -75,10 +75,11 @@ export function create(o) {
   return {
     update(dt) {
       t += dt;
+      const dt30 = Math.min(1, dt * 120);
       // gathering: streaks in to his chest from all round; then, as the light crosses, in to where he'll land
       const gather = (cx, cz, h0, n) => {
         for (let i = 0; i < n; i++) {
-          if (!R.chance(0.7)) continue;
+          if (!R.chance(0.7 * dt30)) continue;
           const a = R.range(0, TAU), el = R.range(-0.3, 0.9), c = Math.sqrt(1 - el * el), D = R.range(26, 52), T = R.range(0.16, 0.26), v = (D * 3) / (Math.exp(3 * T) - 1);
           const ux = Math.cos(a) * c, uz = Math.sin(a) * c, h = Math.max(1, h0 + el * D);
           fly.spawn(P.STREAK, cx + ux * D, cz + uz * D, h, -ux * v, -uz * v, ((h0 - h) / D) * v, T, R.chance(0.5) ? C[6] : C[5]);
@@ -88,8 +89,8 @@ export function create(o) {
       if (t > CROSS0 - 0.2 && t < SLAM - 0.04) gather(BXw, BZw, 4, 1);
       if (t >= FLASH && !flashed) {
         flashed = true;
-        lights.add(0, -20, 80, C[4], 0.9, 0.5);
-        lights.add(0, -20, 30, WHITE, 0.8, 0.12);
+        lights.addAt(0, 0, 0, -20, 80, C[4], 0.9, 0.5);
+        lights.addAt(0, 0, 0, -20, 30, WHITE, 0.8, 0.12);
         for (let i = 0; i < 14; i++) fly.spawn(P.STAR, R.range(-14, 14), R.range(-8, 8), R.range(2, 40), R.range(-20, 20), R.range(-12, 12), R.range(10, 40), R.range(0.3, 0.6), R.chance(0.5) ? WHITE : C[6], R.range(0.8, 1.8));
       }
       // the body breaks into light from the head down, each bit drawn up into the beam and up it
@@ -110,7 +111,7 @@ export function create(o) {
       if (t >= LIFT && !lifted) {
         lifted = true;
         // the beam lets go of the floor: sparks thrown every way round, stars hanging in the air
-        lights.add(0, -2, 40, C[4], 0.7, 0.3);
+        lights.addAt(0, 0, 0, -2, 40, C[4], 0.7, 0.3);
         for (let i = 0; i < 22; i++) {
           const a = R.range(0, TAU), sp = R.range(50, 150), up = R.range(0.3, 1.2);
           fly.spawn(P.SPARK, R.range(-3, 3), R.range(-2, 2), 1, Math.cos(a) * sp, Math.sin(a) * sp, up * sp, R.range(0.2, 0.55));
@@ -120,8 +121,8 @@ export function create(o) {
       if (t >= SLAM && !slammed) {
         slammed = true;
         // the beam slams down where he lands: a flare of light, sparks and vapour thrown out every way round
-        lights.add(BX, BY - 40, 120, C[4], 1, 0.55);
-        lights.add(BX, BY - 10, 44, WHITE, 0.9, 0.14);
+        lights.addAt(BXw, BZw, BX, BY - 40, 120, C[4], 1, 0.55);
+        lights.addAt(BXw, BZw, BX, BY - 10, 44, WHITE, 0.9, 0.14);
         for (let i = 0; i < 34; i++) {
           const a = R.range(0, TAU), sp = R.range(70, 170), up = R.range(0.4, 1.6);
           fly.spawn(P.SPARK, BXw + Math.cos(a) * W * 0.5, BZw + Math.sin(a) * W * 0.5, 1, Math.cos(a) * sp, Math.sin(a) * sp, up * sp, R.range(0.25, 0.75));
@@ -135,19 +136,19 @@ export function create(o) {
       if (slammed && t < CLOSE) {
         if (t >= nextRing && nextRing < CLOSE - 0.3) rings.push({ t0: nextRing }), (nextRing += 0.17);
         const w = wIn();
-        if (R.chance(0.5)) fly.spawn(P.STREAK, BXw + R.range(-0.8, 0.8) * w, BZw, TOPH - R.range(9, 36), 0, 0, -R.range(60, 110), R.range(0.3, 0.45), R.chance(0.5) ? WHITE : C[6]);
-        if (R.chance(0.18)) {
+        if (R.chance(0.5 * dt30)) fly.spawn(P.STREAK, BXw + R.range(-0.8, 0.8) * w, BZw, TOPH - R.range(9, 36), 0, 0, -R.range(60, 110), R.range(0.3, 0.45), R.chance(0.5) ? WHITE : C[6]);
+        if (R.chance(0.18 * dt30)) {
           const a = R.range(0, TAU);
           fly.spawn(P.STAR, BXw + Math.cos(a) * w * R.range(0.8, 1.3), BZw + Math.sin(a) * w, R.range(4, 70), 0, 0, R.range(5, 20), R.range(0.3, 0.6), C[6], R.range(0.6, 1.8));
         }
-        if (R.chance(0.1)) {
+        if (R.chance(0.1 * dt30)) {
           const a = R.range(0, TAU), d = R.range(8, 16);
           fly.spawn(P.VAPOUR, BXw + Math.cos(a) * d, BZw + Math.sin(a) * d, R.range(0, 3), Math.cos(a) * R.range(20, 50), Math.sin(a) * R.range(20, 50), R.range(2, 8), R.range(0.5, 0.8), C[5], R.range(2.5, 4));
         }
       }
       if (t >= SNAP && !snapped) {
         snapped = true;
-        lights.add(BX, BY - 30, 50, C[5], 0.7, 0.25);
+        lights.addAt(BXw, BZw, BX, BY - 30, 50, C[5], 0.7, 0.25);
         for (let i = 0; i < 14; i++) fly.spawn(P.STAR, BXw + R.range(-4, 4), BZw + R.range(-3, 3), R.range(10, 100), R.range(-12, 12), R.range(-6, 6), R.range(-10, 10), R.range(0.3, 0.6), R.chance(0.5) ? WHITE : C[6], R.range(0.6, 1.6));
       }
       fly.update(dt);
@@ -163,7 +164,48 @@ export function create(o) {
       if (!bNear) landing(p);
       fly.draw(p, (q) => q.z < Math.min(0, BZw) - 4);
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        const k = clamp(t / FLASH), stay = 1 - smooth(LIFT, LIFT + 0.4, t);
+        if (stay > 0) {
+          band(p, 0, 0, lerp(26, 13, ease.outCubic(k)), FL, 1.5, (0.4 + 0.6 * k) * stay, [C[3], C[4], C[5], C[6]], (g) => Math.sin(g) < 0);
+          band(p, 0, 0, lerp(26, 13, ease.outCubic(k)), FL, 1.5, (0.4 + 0.6 * k) * stay, [C[3], C[5], C[6], WHITE], (g) => Math.sin(g) >= 0);
+        }
+        if (t > BREAK0 && t < GONE) floorLight(p, 0, 0, 22, 11, C[4], 0.35 * (1 - smooth(LIFT, GONE, t)));
+        floorIn(p, false);
+        floorIn(p, true);
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) {
+          const prevDepth = p.depthByte;
+          const o0 = fp(0, 0) || { x: 0, y: 0, dvz: 0 };
+          const o1 = fp(BXw, BZw) || { x: BX, y: BY, dvz: 0 };
+          const drawOut = () => shiftAt(p, o0.x, o0.y, o0.dvz - 0.06, () => leaving(p));
+          const drawIn = () => shiftAt(p, o1.x - BX, o1.y - BY, o1.dvz - 0.06, () => landing(p));
+          if (o0.dvz >= o1.dvz) { drawOut(); drawIn(); } else { drawIn(); drawOut(); }
+          const u = (t - CROSS0) / (SLAM - CROSS0);
+          if (u >= 0 && u <= 1.15) {
+            setDepth(p, Math.min(o0.dvz, o1.dvz) - 0.08);
+            const at = (v) => {
+              const s = ease.inOutSine(clamp(v));
+              return [lerp(o0.x, o1.x, s), lerp(o0.y - TOPH, o1.y - TOPH, s) - Math.sin(Math.PI * clamp(v)) * 10];
+            };
+            for (let d = 0; d < 14; d++) {
+              const v = u - d * 0.03;
+              if (v < 0 || v > 1) continue;
+              const [x, y] = at(v);
+              p.dot(x, y, d < 2 ? WHITE : d < 6 ? C[6] : C[5], 1 - d / 14);
+            }
+            if (u <= 1) { const [x, y] = at(u); p.glow(x, y, 12, C[5], 0.6); }
+          }
+          fly.draw3D(p, fp);
+          lights.draw(p, fp);
+          p.depthByte = prevDepth;
+          return;
+        }
+      }
       const k = clamp(t / FLASH), stay = 1 - smooth(LIFT, LIFT + 0.4, t);
       if (stay > 0) band(p, 0, 0, lerp(26, 13, ease.outCubic(k)), FL, 1.5, (0.4 + 0.6 * k) * stay, [C[3], C[5], C[6], WHITE], (g) => Math.sin(g) >= 0);
       leaving(p);

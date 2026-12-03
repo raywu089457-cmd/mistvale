@@ -10,7 +10,7 @@
 //     the storm it stands in (its own silhouette, lit from the leaves).
 // 1 px = 1 character sprite px (the floor is 32 x 16 px tiles).
 import { cycle, fit, rng, smooth, clamp, lerp, TAU, WHITE } from "../../core/index.js";
-import { FLOOR } from "../_iso.js";
+import { FLOOR, setDepth, shiftAt } from "../_iso.js";
 
 export const meta = {
   name: "Leaf storm (iso)",
@@ -20,7 +20,7 @@ export const meta = {
   origin: [62, 108],
   duration: 2.4,
   loop: true,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   actor: 2,
   pixels: 1,
@@ -155,8 +155,97 @@ export function create(o) {
       wind(p, C, t, o.seed * 5 + 2, true);
       leaves(p, L, t, o.seed * 7 + 3, true);
     },
-    draw(p, t) {
+    draw(p, t, opts) {
       if (!(t < D - 1e-6)) t = 0;
+      if (opts?.part === "floor-decal") {
+        p.glow(0, 2, 24, L[2], 0.11);
+        for (let j = 0; j < 6; j++) {
+          const R = rng(o.seed * 3 + 1 + 9, j), rr = R.range(12, 24), th0 = R.range(0, TAU) + (TAU * 3 * t) / meta.duration, span = R.range(0.5, 1);
+          for (let s = 0; s < span; s += 0.6 / rr) {
+            const th = th0 - s, sn = Math.sin(th);
+            p.dot(Math.cos(th) * rr, sn * rr * FLOOR, s < span * 0.4 ? C[3] : C[2], 1 - s / span);
+          }
+        }
+        return;
+      }
+      if (opts?.part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject;
+        const o0 = fp(0, 0);
+        const items = [];
+        if (o0) {
+          items.push({ dvz: o0.dvz + 0.05, fn: () => shiftAt(p, o0.x, o0.y, o0.dvz + 0.05, () => {
+            p.glow(0, -26, 44, C[4], 0.12);
+            if (rim) for (const [x, y] of rim.out) p.light(x, y, C[5], 0.24);
+          }) });
+          items.push({ dvz: o0.dvz - 0.05, fn: () => shiftAt(p, o0.x, o0.y, o0.dvz - 0.05, () => {
+            if (rim) for (const [x, y] of rim.edge) p.light(x, y, C[4], 0.3);
+          }) });
+        }
+        const dz0 = o0 ? o0.dvz : 0;
+        // lifted dust puffs
+        cycle(t, D, 14, o.seed * 3 + 1, (g) => g.range(0.6, 1.1), (age, life, R) => {
+          const k = age / life, th = R.range(0, TAU) + R.range(6, 9) * age;
+          const rr = R.range(10, 22) + k * 8, lift = 1 + k * R.range(2, 8), s = R.range(2, 3.5) * (0.6 + k);
+          const pt = fp(Math.cos(th) * rr, Math.sin(th) * rr);
+          if (!pt) return;
+          const back = pt.dvz > dz0;
+          items.push({ dvz: pt.dvz, fn: () => {
+            setDepth(p, pt.dvz);
+            p.disc(pt.x, pt.y - lift, s, back ? C[2] : C[3], (1 - k) * Math.min(1, k * 6) * 0.3);
+          } });
+        });
+        // wind bands
+        for (let j = 0; j < 13; j++) {
+          const R = rng(o.seed * 5 + 2, j), h0 = R.range(3, TOP - 2), r = ringR(h0) * R.range(0.9, 1.3), K = R.int(2, 3), span = R.range(0.7, 1.7);
+          const climb = R.range(2.4, 5.2) * (R.next() < 0.5 ? 1 : -1);
+          const head = R.range(0, TAU) + (TAU * K * t) / D;
+          for (let s = 0; s <= span; s += 0.5 / r) {
+            const th = head - s, fx = Math.cos(th) * r, fz = Math.sin(th) * r;
+            const pt = fp(fx, fz);
+            if (!pt) continue;
+            const back = pt.dvz > dz0, k = s / span, hy = pt.y - (h0 + (head - th) * climb);
+            const c = back ? (k < 0.25 ? C[3] : C[2]) : k < 0.09 ? C[5] : k < 0.32 ? C[4] : C[3];
+            items.push({ dvz: pt.dvz, fn: () => {
+              setDepth(p, pt.dvz);
+              if (k < 0.5) p.dot(pt.x, hy, c);
+              else p.blend(pt.x, hy, c, 1.5 * (1 - k));
+            } });
+          }
+          const hpt = fp(Math.cos(head) * r, Math.sin(head) * r);
+          if (hpt && hpt.dvz <= dz0) {
+            items.push({ dvz: hpt.dvz - 0.02, fn: () => {
+              setDepth(p, hpt.dvz - 0.02);
+              p.px(hpt.x, hpt.y - h0, WHITE);
+              p.glow(hpt.x, hpt.y - h0, 5, C[4], 0.16);
+            } });
+          }
+        }
+        // spiralling leaves
+        cycle(t, D, 28, o.seed * 7 + 3, (g) => g.range(1.5, 2.3), (age, life, R) => {
+          const k = age / life, turns = R.range(1.4, 2.2), th = R.range(0, TAU) + turns * TAU * k;
+          const h = lerp(1, TOP, Math.pow(k, 0.9)) + R.range(0, 6), fling = smooth(0.75, 1, k);
+          const rr = ringR(h) * R.range(0.85, 1.15) + fling * 22;
+          const pt = fp(Math.cos(th) * rr, Math.sin(th) * rr);
+          if (!pt) return;
+          const back = pt.dvz > dz0, a = Math.min(1, k * 7) * (1 - smooth(0.85, 1, k));
+          const spin = R.range(-9, 9) * age + th, fl = age * R.range(5, 11), oi = R.int(0, 2) * 4;
+          const pal = back ? [L[oi], L[oi], L[oi + 1], L[oi + 2]] : [L[oi], L[oi + 1], L[oi + 2], L[oi + 3]];
+          const len = R.range(6.5, 9), wid = R.range(2.4, 3.3);
+          items.push({ dvz: pt.dvz, fn: () => {
+            setDepth(p, pt.dvz);
+            drawLeaf(p, pt.x, pt.y - h, len, wid, spin, fl, pal, a);
+            if (!back && Math.abs(Math.cos(fl)) > 0.97) {
+              p.px(pt.x, pt.y - h, WHITE);
+              p.glow(pt.x, pt.y - h, 5, L[oi + 3], 0.35 * a);
+            }
+          } });
+        });
+        items.sort((a, b) => b.dvz - a.dvz);
+        const prevD = p.depthByte;
+        for (const it of items) it.fn();
+        p.depthByte = prevD;
+        return;
+      }
       if (rim) for (const [x, y] of rim.edge) p.light(x, y, C[4], 0.3);
       swirl(p, C, L, t, o.seed * 3 + 1, false);
       wind(p, C, t, o.seed * 5 + 2, false);

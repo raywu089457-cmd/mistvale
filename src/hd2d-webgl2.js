@@ -1659,6 +1659,287 @@ void main() {
   }
 }`;
 
+// 3D 地形貼合地板貼花著色器：由 uSceneMeta 還原每個地表像素的真實 3D 世界座標，將火龍捲地板層直接投影貼合起伏地表
+const DECAL3D_VS = `#version 300 es
+uniform vec4 uRectNdc;
+void main() {
+  float x = ((gl_VertexID & 1) == 0) ? uRectNdc.x : uRectNdc.z;
+  float y = ((gl_VertexID >> 1) == 0) ? uRectNdc.y : uRectNdc.w;
+  gl_Position = vec4(x, y, 0.0, 1.0);
+}`;
+
+const DECAL3D_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uDecalTex;
+uniform sampler2D uSceneMeta;
+uniform vec2 uFragView;
+uniform vec3 uCamPos;
+uniform vec3 uCamRight;
+uniform vec3 uCamUp;
+uniform vec3 uCamBack;
+uniform vec2 uFullSize;
+uniform vec2 uPrincipal;
+uniform float uFocalPx;
+uniform vec3 uCenter;
+uniform vec4 uOriginSize; // (ox, oy, texW, texH)
+uniform vec4 uBox;        // (x0, y0, x1+1, y1+1)
+uniform vec4 uParams;     // (pxPerWorld, alpha, floorSquash, maxHeightFade)
+uniform float uDither;
+uniform float uCW;
+uniform float uOctopath;
+uniform vec3 uMistTint;
+uniform vec3 uSunDir;
+uniform int uPointCount;
+uniform vec4 uPointPos[12];
+uniform vec3 uPointCol[12];
+
+layout(location = 0) out vec4 o;
+layout(location = 1) out vec4 oDepth;
+
+float bayer4(ivec2 p) {
+  int idx = ((p.y & 3) << 2) | (p.x & 3);
+  const float b[16] = float[16](
+     0.5/16.0,  8.5/16.0,  2.5/16.0, 10.5/16.0,
+    12.5/16.0,  4.5/16.0, 14.5/16.0,  6.5/16.0,
+     3.5/16.0, 11.5/16.0,  1.5/16.0,  9.5/16.0,
+    15.5/16.0,  7.5/16.0, 13.5/16.0,  5.5/16.0
+  );
+  return uDither > 0.5 ? b[idx] : 0.5;
+}
+
+float orderedBayer4(ivec2 p) {
+  int idx = ((p.y & 3) << 2) | (p.x & 3);
+  const float b[16] = float[16](
+     0.5/16.0,  8.5/16.0,  2.5/16.0, 10.5/16.0,
+    12.5/16.0,  4.5/16.0, 14.5/16.0,  6.5/16.0,
+     3.5/16.0, 11.5/16.0,  1.5/16.0,  9.5/16.0,
+    15.5/16.0,  7.5/16.0, 13.5/16.0,  5.5/16.0
+  );
+  return b[idx];
+}
+
+vec3 decalSpriteLight(vec3 wp) {
+  vec3 N = normalize(uCamBack);
+  float rough = ${OCTOPATH_RENDER.material.roughness.toFixed(3)};
+  float specular = ${OCTOPATH_RENDER.material.specular.toFixed(3)};
+  float metallic = ${OCTOPATH_RENDER.material.metallic.toFixed(3)};
+  float ndl = max(0.0, dot(N, uSunDir));
+  vec3 light = vec3(0.66) + vec3(1.08, 1.01, 0.92) * ndl * 0.34;
+  vec3 H = normalize(uSunDir + N);
+  float spec = pow(max(0.0, dot(N, H)), mix(96.0, 7.0, rough * rough))
+             * mix(0.68, 0.03, rough) * specular;
+  light += vec3(1.08, 1.01, 0.92) * spec * (1.0 - metallic * 0.5);
+  for (int i = 0; i < 12; i++) {
+    if (i >= uPointCount) break;
+    vec3 toL = uPointPos[i].xyz - wp;
+    float rad = max(1.0, uPointPos[i].w);
+    float d2 = dot(toL, toL);
+    if (d2 < rad * rad) {
+      float dL = sqrt(d2);
+      float att = pow(1.0 - dL / rad, 1.55);
+      light += uPointCol[i] * att * 0.82;
+    }
+  }
+  return light;
+}
+
+void main() {
+  vec2 suv = gl_FragCoord.xy / uFragView;
+  vec4 m = texture(uSceneMeta, suv);
+  // 只貼在真實 3D 陸地(0.60)與岩壁(0.95)：自動避開天空(0.0)、水面(0.25)與 3D 建築/樹木/柵欄(0.45)
+  if (m.b < 0.52) discard;
+
+  float terrainZ = (m.r * 255.0 * 256.0 + m.g * 255.0) / 65535.0 * ${MAX_VIEW_Z.toFixed(4)};
+  vec2 cssPos = vec2(suv.x * uFullSize.x, (1.0 - suv.y) * uFullSize.y);
+  vec2 ndc = vec2((cssPos.x - uPrincipal.x) / uFocalPx, (uPrincipal.y - cssPos.y) / uFocalPx);
+  vec3 wp = uCamPos + (-uCamBack + uCamRight * ndc.x + uCamUp * ndc.y) * terrainZ;
+
+  vec2 dXZ = wp.xz - uCenter.xz;
+  float dy = wp.y - uCenter.y;
+  float hFade = 1.0 - smoothstep(3.8, uParams.w, abs(dy));
+  if (hFade <= 0.004) discard;
+
+  vec2 backXZ = normalize(vec2(uCamBack.x, uCamBack.z));
+  float localRight = dot(dXZ, uCamRight.xz);
+  float localFront = dot(dXZ, backXZ);
+  vec2 texPx = uOriginSize.xy + vec2(localRight * uParams.x, localFront * uParams.x * uParams.z);
+  if (texPx.x < uBox.x || texPx.x > uBox.z || texPx.y < uBox.y || texPx.y > uBox.w) discard;
+
+  vec4 t = texture(uDecalTex, texPx / uOriginSize.zw);
+  float mulA = uParams.y * hFade;
+  float alpha = t.a * mulA;
+  if (alpha < 0.008) discard;
+
+  float shadeA = mulA;
+  if (uOctopath > 0.5 && alpha < 0.999) {
+    if (alpha < orderedBayer4(ivec2(gl_FragCoord.xy))) discard;
+    t.a = 1.0;
+    shadeA = 1.0;
+  }
+
+  float mistFactor = clamp((terrainZ - 105.0) / 145.0, 0.0, 1.0);
+  if (mistFactor > 0.01) {
+    float b = bayer4(ivec2(gl_FragCoord.xy));
+    float qm = uDither > 0.5 ? floor(mistFactor * 4.0 + b) / 4.0 : mistFactor;
+    t.rgb = mix(t.rgb, uMistTint * t.a, qm * 0.45);
+  }
+  if (uOctopath > 0.5) t.rgb *= decalSpriteLight(wp);
+
+  vec4 outC = t * shadeA;
+  if (uCW > 0.5) {
+    float a = max(outC.a, 1e-4);
+    vec3 srgb = clamp(outC.rgb / a, 0.0, 1.0);
+    vec3 lin = pow(srgb, vec3(2.0));
+    o = vec4(lin * outC.a, outC.a);
+  } else {
+    o = outC;
+  }
+  oDepth = vec4(0.0);
+}`;
+
+// 逐像素 3D 深度測試特效著色器：讓貼合起伏地形的直立火舌與旋風柱各自依實際地表深度做遮擋，不被自身斜坡切斷
+const DEPTH_SPRITE_VS = `#version 300 es
+uniform vec4 uRectCss;
+uniform vec4 uUV;
+uniform vec2 uFullSize;
+uniform vec2 uSubNdc;
+out vec2 vUV;
+void main() {
+  vec2 q = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
+  vec2 p = uRectCss.xy + uRectCss.zw * q;
+  vec2 ndc = vec2(p.x / uFullSize.x * 2.0 - 1.0, 1.0 - p.y / uFullSize.y * 2.0) + uSubNdc;
+  gl_Position = vec4(ndc, 0.0, 1.0);
+  vUV = mix(uUV.xy, uUV.zw, q);
+}`;
+
+const DEPTH_SPRITE_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+uniform sampler2D uDepthMap;
+uniform sampler2D uSceneMeta;
+uniform vec2 uFragView;
+uniform vec4 uDepthInfo; // (centerViewZ, depthTol, mistFactor, alpha)
+uniform vec3 uMistTint;
+uniform float uDither;
+uniform float uCW;
+uniform float uOctopath;
+uniform vec3 uCamPos;
+uniform vec3 uCamRight;
+uniform vec3 uCamUp;
+uniform vec3 uCamBack;
+uniform vec2 uFullSize;
+uniform vec2 uPrincipal;
+uniform float uFocalPx;
+uniform vec3 uSunDir;
+uniform int uPointCount;
+uniform vec4 uPointPos[12];
+uniform vec3 uPointCol[12];
+
+in vec2 vUV;
+layout(location = 0) out vec4 o;
+layout(location = 1) out vec4 oDepth;
+
+float bayer4(ivec2 p) {
+  int idx = ((p.y & 3) << 2) | (p.x & 3);
+  const float b[16] = float[16](
+     0.5/16.0,  8.5/16.0,  2.5/16.0, 10.5/16.0,
+    12.5/16.0,  4.5/16.0, 14.5/16.0,  6.5/16.0,
+     3.5/16.0, 11.5/16.0,  1.5/16.0,  9.5/16.0,
+    15.5/16.0,  7.5/16.0, 13.5/16.0,  5.5/16.0
+  );
+  return uDither > 0.5 ? b[idx] : 0.5;
+}
+
+float orderedBayer4(ivec2 p) {
+  int idx = ((p.y & 3) << 2) | (p.x & 3);
+  const float b[16] = float[16](
+     0.5/16.0,  8.5/16.0,  2.5/16.0, 10.5/16.0,
+    12.5/16.0,  4.5/16.0, 14.5/16.0,  6.5/16.0,
+     3.5/16.0, 11.5/16.0,  1.5/16.0,  9.5/16.0,
+    15.5/16.0,  7.5/16.0, 13.5/16.0,  5.5/16.0
+  );
+  return b[idx];
+}
+
+vec3 depthSpriteLight(float vz) {
+  vec3 N = normalize(uCamBack);
+  float rough = ${OCTOPATH_RENDER.material.roughness.toFixed(3)};
+  float specular = ${OCTOPATH_RENDER.material.specular.toFixed(3)};
+  float metallic = ${OCTOPATH_RENDER.material.metallic.toFixed(3)};
+  float ndl = max(0.0, dot(N, uSunDir));
+  vec3 light = vec3(0.66) + vec3(1.08, 1.01, 0.92) * ndl * 0.34;
+  vec3 H = normalize(uSunDir + N);
+  float spec = pow(max(0.0, dot(N, H)), mix(96.0, 7.0, rough * rough))
+             * mix(0.68, 0.03, rough) * specular;
+  light += vec3(1.08, 1.01, 0.92) * spec * (1.0 - metallic * 0.5);
+  vec2 frag = gl_FragCoord.xy / uFragView;
+  vec2 css = vec2(frag.x, 1.0 - frag.y) * uFullSize;
+  vec2 ndc = vec2((css.x - uPrincipal.x) / uFocalPx, (uPrincipal.y - css.y) / uFocalPx);
+  vec3 wp = uCamPos + (-uCamBack + uCamRight * ndc.x + uCamUp * ndc.y) * max(0.25, vz);
+  for (int i = 0; i < 12; i++) {
+    if (i >= uPointCount) break;
+    vec3 toL = uPointPos[i].xyz - wp;
+    float rad = max(1.0, uPointPos[i].w);
+    float d2 = dot(toL, toL);
+    if (d2 < rad * rad) {
+      float dL = sqrt(d2);
+      float att = pow(1.0 - dL / rad, 1.55);
+      light += uPointCol[i] * att * 0.82;
+    }
+  }
+  return light;
+}
+
+void main() {
+  vec4 t = texture(uTex, vUV);
+  float shadeA = uDepthInfo.w;
+  float alpha = t.a * shadeA;
+  if (alpha < 0.008) discard;
+
+  if (uOctopath > 0.5 && alpha < 0.999) {
+    if (alpha < orderedBayer4(ivec2(gl_FragCoord.xy))) discard;
+    t.a = 1.0;
+    shadeA = 1.0;
+  }
+
+  float dRaw = texture(uDepthMap, vUV).r;
+  float dvz = (dRaw > 0.002) ? ((dRaw * 255.0 - 128.0) / 20.0) : 0.0;
+  float pixViewZ = max(0.25, uDepthInfo.x + dvz);
+
+  vec2 suv = gl_FragCoord.xy / uFragView;
+  vec4 m = texture(uSceneMeta, suv);
+  if (m.b > 0.05) {
+    float terrainZ = (m.r * 255.0 * 256.0 + m.g * 255.0) / 65535.0 * ${MAX_VIEW_Z.toFixed(4)};
+    if (pixViewZ > terrainZ + uDepthInfo.y) discard;
+  }
+
+  float mistFactor = clamp((pixViewZ - 105.0) / 145.0, 0.0, 1.0);
+  if (mistFactor > 0.01) {
+    float b = bayer4(ivec2(gl_FragCoord.xy));
+    float qm = uDither > 0.5 ? floor(mistFactor * 4.0 + b) / 4.0 : mistFactor;
+    t.rgb = mix(t.rgb, uMistTint * t.a, qm * 0.45);
+  }
+  if (uOctopath > 0.5) t.rgb *= depthSpriteLight(pixViewZ);
+
+  vec4 outC = t * shadeA;
+  if (uCW > 0.5) {
+    float a = max(outC.a, 1e-4);
+    vec3 srgb = clamp(outC.rgb / a, 0.0, 1.0);
+    vec3 lin = pow(srgb, vec3(2.0));
+    o = vec4(lin * outC.a, outC.a);
+  } else {
+    o = outC;
+  }
+
+  if (outC.a >= 0.48) {
+    float normZ = clamp(pixViewZ / ${MAX_VIEW_Z.toFixed(4)}, 0.0, 1.0);
+    float u16 = floor(normZ * 65535.0 + 0.5);
+    oDepth = vec4(floor(u16 / 256.0) / 255.0, mod(u16, 256.0) / 255.0, 0.25, 1.0);
+  } else {
+    oDepth = vec4(0.0);
+  }
+}`;
+
 // ============================================================================
 // 真 3D 低多邊形建築與地圖物件(白皮書 §5):三色階平面著色 + MRT meta(部件位元組)+ 跟地形共用深度
 // ============================================================================
@@ -2802,7 +3083,8 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   // WEBGL2 RESOURCES & PIPELINES
   // ============================================================================
   let MAXU = 14, MAXT = 4096, lost = false;
-  let terrainProg, blitProg, postProg, shadowProg, spriteProg;
+  let terrainProg, blitProg, postProg, shadowProg, spriteProg, decalProg, depthSpriteProg;
+  let decalU = null, depthSpriteU = null;
   let emptyVao, spriteVao, spriteBuf, shadowVao, shadowBuf;
   let terrainTex, detailTex, maxMipTex, cloudTex, groundTex = null, villageTex = null;
   let hasGroundTex = false, hasVillageTex = false;
@@ -3227,6 +3509,8 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   }
 
   let texMap = new WeakMap();
+  let rgbaTexMap = new WeakMap();
+  let depthTexMap = new WeakMap();
   const reg = new Set();
   let bytes = 0, frame = 0, uploads = 0, draws = 0, inst = 0;
   const BUDGET = budgetMB * 1048576, uns = {};
@@ -3438,12 +3722,125 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     bytes -= e.bytes;
   }
 
-  function release(src) {
+  function ensureRgbaTex(src, rgbaU8, w, h, gen, dirtyRect) {
+    let rec = rgbaTexMap.get(src);
+    if (!rec) {
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      rec = { tex, w: 0, h: 0, gen: -1, bytes: 0 };
+      rgbaTexMap.set(src, rec);
+    }
+    if (rec.gen !== gen || rec.w !== w || rec.h !== h) {
+      gl.bindTexture(gl.TEXTURE_2D, rec.tex);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      if (rec.w === w && rec.h === h) {
+        if (dirtyRect && dirtyRect.x1 >= dirtyRect.x0 && dirtyRect.y1 >= dirtyRect.y0) {
+          const x0 = Math.max(0, dirtyRect.x0 | 0), y0 = Math.max(0, dirtyRect.y0 | 0);
+          const x1 = Math.min(w - 1, dirtyRect.x1 | 0), y1 = Math.min(h - 1, dirtyRect.y1 | 0);
+          const rw = x1 - x0 + 1, rh = y1 - y0 + 1;
+          if (rw === w && rh === h) {
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, rgbaU8);
+          } else {
+            gl.pixelStorei(gl.UNPACK_ROW_LENGTH, w);
+            gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x0);
+            gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y0);
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, rw, rh, gl.RGBA, gl.UNSIGNED_BYTE, rgbaU8);
+            gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+            gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+            gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+          }
+        } else {
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, rgbaU8);
+        }
+      } else {
+        bytes += w * h * 4 - rec.bytes;
+        rec.bytes = w * h * 4;
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgbaU8);
+        rec.w = w; rec.h = h;
+      }
+      rec.gen = gen;
+      uploads++;
+    }
+    return rec;
+  }
+
+  function ensureDepthTex(src, depthBytes, w, h, gen, dirtyRect) {
+    let rec = depthTexMap.get(src);
+    if (!rec) {
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      rec = { tex, w: 0, h: 0, gen: -1, bytes: 0 };
+      depthTexMap.set(src, rec);
+    }
+    if (rec.gen !== gen || rec.w !== w || rec.h !== h) {
+      gl.bindTexture(gl.TEXTURE_2D, rec.tex);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      if (rec.w === w && rec.h === h) {
+        if (dirtyRect && dirtyRect.x1 >= dirtyRect.x0 && dirtyRect.y1 >= dirtyRect.y0) {
+          const x0 = Math.max(0, dirtyRect.x0 | 0), y0 = Math.max(0, dirtyRect.y0 | 0);
+          const x1 = Math.min(w - 1, dirtyRect.x1 | 0), y1 = Math.min(h - 1, dirtyRect.y1 | 0);
+          const rw = x1 - x0 + 1, rh = y1 - y0 + 1;
+          if (rw === w && rh === h) {
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RED, gl.UNSIGNED_BYTE, depthBytes);
+          } else {
+            gl.pixelStorei(gl.UNPACK_ROW_LENGTH, w);
+            gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x0);
+            gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y0);
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, rw, rh, gl.RED, gl.UNSIGNED_BYTE, depthBytes);
+            gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+            gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+            gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+          }
+        } else {
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RED, gl.UNSIGNED_BYTE, depthBytes);
+        }
+      } else {
+        bytes += w * h - rec.bytes;
+        rec.bytes = w * h;
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, depthBytes);
+        rec.w = w; rec.h = h;
+      }
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      rec.gen = gen;
+      uploads++;
+    }
+    return rec.tex;
+  }
+
+  function invalidate(src) {
     const r = src && texMap.get(src);
     if (!r) return;
     if (r.clamp) free(r.clamp);
     if (r.rep) free(r.rep);
     texMap.delete(src);
+  }
+
+  function release(src) {
+    invalidate(src);
+    const rr = src && rgbaTexMap.get(src);
+    if (rr) {
+      if (rr.tex) gl.deleteTexture(rr.tex);
+      bytes -= rr.bytes || 0;
+      rgbaTexMap.delete(src);
+    }
+    const dr = src && depthTexMap.get(src);
+    if (dr) {
+      if (dr.tex) gl.deleteTexture(dr.tex);
+      bytes -= dr.bytes || 0;
+      depthTexMap.delete(src);
+    }
   }
 
   function evict() {
@@ -3692,12 +4089,26 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     MAXU = Math.max(2, Math.min(14, totalUnits - 2)); // reserve 1 unit for uSceneMeta
     MAXT = Math.max(1024, gl.getParameter(gl.MAX_TEXTURE_SIZE) | 0);
 
-    [terrainProg, blitProg, postProg, shadowProg, spriteProg] = compileProgramsBatch([
+    [terrainProg, blitProg, postProg, shadowProg, spriteProg, decalProg, depthSpriteProg] = compileProgramsBatch([
       [QUAD_VS, TERRAIN_FS],
       [QUAD_VS, BLIT_FS],
       [QUAD_VS, POST_FS],
       [SHADOW3D_VS, SHADOW3D_FS(MAXU)],
       [SPRITE_VS, SPRITE_FS(MAXU)],
+      [DECAL3D_VS, DECAL3D_FS],
+      [DEPTH_SPRITE_VS, DEPTH_SPRITE_FS],
+    ]);
+
+    const ul = (p, names) => Object.fromEntries(names.map(k => [k, gl.getUniformLocation(p, k)]));
+    decalU = ul(decalProg, [
+      'uRectNdc', 'uDecalTex', 'uSceneMeta', 'uFragView', 'uCamPos', 'uCamRight', 'uCamUp', 'uCamBack',
+      'uFullSize', 'uPrincipal', 'uFocalPx', 'uCenter', 'uOriginSize', 'uBox', 'uParams',
+      'uDither', 'uCW', 'uOctopath', 'uMistTint', 'uSunDir', 'uPointCount', 'uPointPos', 'uPointCol',
+    ]);
+    depthSpriteU = ul(depthSpriteProg, [
+      'uRectCss', 'uUV', 'uFullSize', 'uSubNdc', 'uTex', 'uDepthMap', 'uSceneMeta', 'uFragView',
+      'uDepthInfo', 'uMistTint', 'uDither', 'uCW', 'uOctopath', 'uCamPos', 'uCamRight', 'uCamUp', 'uCamBack',
+      'uPrincipal', 'uFocalPx', 'uSunDir', 'uPointCount', 'uPointPos', 'uPointCol',
     ]);
 
     emptyVao = gl.createVertexArray();
@@ -3753,6 +4164,15 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     gl.useProgram(postProg);
     gl.uniform1i(gl.getUniformLocation(postProg, 'uCompColor'), 0);
     gl.uniform1i(gl.getUniformLocation(postProg, 'uCompDepth'), 1);
+
+    gl.useProgram(decalProg);
+    gl.uniform1i(decalU.uDecalTex, 0);
+    gl.uniform1i(decalU.uSceneMeta, 1);
+
+    gl.useProgram(depthSpriteProg);
+    gl.uniform1i(depthSpriteU.uTex, 0);
+    gl.uniform1i(depthSpriteU.uDepthMap, 1);
+    gl.uniform1i(depthSpriteU.uSceneMeta, 2);
 
     uploadWorldTextures();
     white = { tex: mkTex(new Uint8Array([255, 255, 255, 255]), 0, 0, 1, 1, 1, 1, false), w: 1, h: 1, used: 0, bytes: 4 };
@@ -3859,7 +4279,10 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   // ============================================================================
   const mainList = { f: new Float32Array(SPRITE_FL * 2048), t: [], n: 0 };
   const shadow3DList = { f: new Float32Array(SHADOW_FL * 1024), t: [], n: 0 };
+  const groundDecals = [];
+  const depthSprites = [];
   let wantShadow = false, shadowAlpha = 0.56;
+  let lastDecalCount = 0, lastDepthSpriteCount = 0;
 
   // Current 3D depth state tagged onto emitted sprite quads
   let curViewZ = 0, curDepthTol = 1.2, curIsWorld = 0, curMist = 0;
@@ -4050,11 +4473,206 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     inst += L.n;
   }
 
-  function drawSpriteBatch(L) {
-    if (!L.n) return;
+  function makeFloorProject(cx, cz, pxPerWorld, artScale) {
+    if (lost || !Number.isFinite(cx) || !Number.isFinite(cz) || !(pxPerWorld > 0) || !(artScale > 0)) return null;
+    const cy0 = terrainHeight(cx, cz);
+    const p0 = project3D(cx, cy0, cz, true);
+    if (p0.behind) return null;
+    const k = artScale * p0.s;
+    if (!(k > 1e-4)) return null;
+    const invK = 1 / k;
+    const invPpw = 1 / pxPerWorld;
+    const rx = camRight[0], rz = camRight[2];
+    const bx = YAW_C, bz = YAW_S;
+    const p0x = p0.x, p0y = p0.y, p0vz = p0.vz;
+    return (fx, fz) => {
+      const wr = fx * invPpw, wf = fz * invPpw;
+      const wx = cx + rx * wr + bx * wf;
+      const wz = cz + rz * wr + bz * wf;
+      const wy = terrainHeight(wx, wz);
+      if (wy <= 0.05 || Math.abs(wy - cy0) > 4.8) return null;
+      const pr = project3D(wx, wy, wz, true);
+      if (pr.behind) return null;
+      return { x: (pr.x - p0x) * invK, y: (pr.y - p0y) * invK, dvz: pr.vz - p0vz };
+    };
+  }
+
+  function shiftFloorXZ(wx, wz, fx, fz, pxPerWorld) {
+    if (!Number.isFinite(wx) || !Number.isFinite(wz) || !(pxPerWorld > 0)) return { x: wx, z: wz };
+    const inv = 1 / pxPerWorld;
+    return {
+      x: wx + camRight[0] * (fx * inv) + YAW_C * (fz * inv),
+      z: wz + camRight[2] * (fx * inv) + YAW_S * (fz * inv),
+    };
+  }
+
+  function camSig() {
+    return camPitch.toFixed(2);
+  }
+
+  function drawGroundDecal3D(img, wx, wz, ox, oy, bb, pxPerWorld, alpha = 1, raw = null) {
+    if (!img || lost || !bb || !(pxPerWorld > 0) || !(alpha > 0)) return false;
+    const cy = terrainHeight(wx, wz);
+    const rMin = (bb.x0 - ox - 1) / pxPerWorld, rMax = (bb.x1 - ox + 2) / pxPerWorld;
+    const fMin = ((bb.y0 - oy - 1) * 2) / pxPerWorld, fMax = ((bb.y1 - oy + 2) * 2) / pxPerWorld;
+    const rx = camRight[0], rz = camRight[2];
+    const bx = YAW_C, bz = YAW_S;
+
+    let minH = cy, maxH = cy;
+    for (let j = 0; j < 5; j++) {
+      const f = fMin + (fMax - fMin) * (j / 4);
+      for (let i = 0; i < 5; i++) {
+        const r = rMin + (rMax - rMin) * (i / 4);
+        const h = terrainHeight(wx + rx * r + bx * f, wz + rz * r + bz * f);
+        if (h < minH) minH = h;
+        if (h > maxH) maxH = h;
+      }
+    }
+    minH = Math.max(0, minH - 0.5);
+    maxH = maxH + 0.5;
+
+    let sx0 = Infinity, sy0 = Infinity, sx1 = -Infinity, sy1 = -Infinity;
+    let anyBehind = false, behindCnt = 0;
+    for (let cr = 0; cr < 2; cr++) {
+      const r = cr ? rMax : rMin;
+      for (let cf = 0; cf < 2; cf++) {
+        const f = cf ? fMax : fMin;
+        const px = wx + rx * r + bx * f, pz = wz + rz * r + bz * f;
+        for (let ch = 0; ch < 2; ch++) {
+          const pr = project3D(px, ch ? maxH : minH, pz, true);
+          if (pr.behind) { anyBehind = true; behindCnt++; continue; }
+          if (pr.x < sx0) sx0 = pr.x;
+          if (pr.x > sx1) sx1 = pr.x;
+          if (pr.y < sy0) sy0 = pr.y;
+          if (pr.y > sy1) sy1 = pr.y;
+        }
+      }
+    }
+    if (behindCnt >= 8) return false;
+    let nx0, ny0, nx1, ny1;
+    if (anyBehind) {
+      nx0 = -1; ny0 = -1; nx1 = 1; ny1 = 1;
+    } else {
+      const pad = 6;
+      const x0 = Math.max(0, sx0 - pad), x1 = Math.min(cssW, sx1 + pad);
+      const y0 = Math.max(0, sy0 - pad), y1 = Math.min(cssH, sy1 + pad);
+      if (x1 <= x0 || y1 <= y0) return false;
+      nx0 = (x0 / cssW) * 2 - 1;
+      nx1 = (x1 / cssW) * 2 - 1;
+      ny0 = 1 - (y1 / cssH) * 2;
+      ny1 = 1 - (y0 / cssH) * 2;
+    }
+    const e = raw?.bytes ? ensureRgbaTex(img, raw.bytes, raw.w, raw.h, raw.gen, raw.dirty) : entry(img, false);
+    if (!e || e.tiles) return false;
+    groundDecals.push({
+      insertAt: mainList.n,
+      e, wx, wy: cy, wz, ox, oy,
+      bx0: bb.x0, by0: bb.y0, bx1: bb.x1 + 1, by1: bb.y1 + 1,
+      pxPerWorld, alpha,
+      nx0, ny0, nx1, ny1,
+    });
+    return true;
+  }
+
+  function drawDepthSprite3D(img, depthBytes, w, h, depthGen, sx, sy, sw, sh, dxCss, dyCss, dwCss, dhCss, centerViewZ, depthTol = 1.05, alpha = 1, raw = null) {
+    if (!img || !depthBytes || lost || !(sw > 0 && sh > 0 && dwCss > 0 && dhCss > 0) || !(alpha > 0)) return false;
+    if (dxCss + dwCss < -4 || dxCss > cssW + 4 || dyCss + dhCss < -4 || dyCss > cssH + 4) return false;
+    const e = raw?.bytes ? ensureRgbaTex(img, raw.bytes, raw.w, raw.h, raw.gen, raw.dirty) : entry(img, false);
+    if (!e || e.tiles) return false;
+    const depthTex = ensureDepthTex(img, depthBytes, w, h, depthGen, raw?.dirty || null);
+    depthSprites.push({
+      insertAt: mainList.n,
+      e, depthTex,
+      dxCss, dyCss, dwCss, dhCss,
+      u0: sx / e.w, v0: sy / e.h, u1: (sx + sw) / e.w, v1: (sy + sh) / e.h,
+      vz: Math.max(0.25, centerViewZ || 1),
+      depthTol, alpha,
+    });
+    return true;
+  }
+
+  function mistTintRGB() {
+    const lookX = -camBack[0], lookZ = -camBack[2], ll = Math.hypot(lookX, lookZ) || 1;
+    const sl = Math.hypot(SUN_DIR[0], SUN_DIR[2]) || 1;
+    const align = ((lookX / ll) * (SUN_DIR[0] / sl) + (lookZ / ll) * (SUN_DIR[2] / sl)) * 0.5 + 0.5;
+    return [0.62 + align * 0.34, 0.52 + align * 0.24, 0.74 - align * 0.16];
+  }
+
+  function drawGroundDecalItem(d, cwActive, mist) {
+    gl.useProgram(decalProg);
+    gl.bindVertexArray(emptyVao);
+    gl.uniform4f(decalU.uRectNdc, d.nx0, d.ny0, d.nx1, d.ny1);
+    gl.uniform2f(decalU.uFragView, cwActive ? sceneW : W, cwActive ? sceneH : H);
+    gl.uniform3fv(decalU.uCamPos, cwActive ? renderCamPos : camPos);
+    gl.uniform3fv(decalU.uCamRight, camRight);
+    gl.uniform3fv(decalU.uCamUp, camUp);
+    gl.uniform3fv(decalU.uCamBack, camBack);
+    gl.uniform2f(decalU.uFullSize, cssW, cssH);
+    gl.uniform2f(decalU.uPrincipal, prinX, prinY);
+    gl.uniform1f(decalU.uFocalPx, focalPx);
+    gl.uniform3f(decalU.uCenter, d.wx, d.wy, d.wz);
+    gl.uniform4f(decalU.uOriginSize, d.ox, d.oy, d.e.w, d.e.h);
+    gl.uniform4f(decalU.uBox, d.bx0, d.by0, d.bx1, d.by1);
+    gl.uniform4f(decalU.uParams, d.pxPerWorld, d.alpha, 0.5, 5.4);
+    gl.uniform1f(decalU.uDither, ditherOn ? 1 : 0);
+    gl.uniform1f(decalU.uCW, cwActive ? 1 : 0);
+    gl.uniform1f(decalU.uOctopath, !cwActive && octopathOn && octopathStrength > 0.01 ? 1 : 0);
+    gl.uniform3f(decalU.uMistTint, mist[0], mist[1], mist[2]);
+    gl.uniform3fv(decalU.uSunDir, SUN_DIR);
+    gl.uniform1i(decalU.uPointCount, pointLightCount);
+    if (pointLightCount > 0) {
+      gl.uniform4fv(decalU.uPointPos, pointPosArr);
+      gl.uniform3fv(decalU.uPointCol, pointColArr);
+    }
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, d.e.tex);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, sceneMetaTex);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    draws++; inst++;
+  }
+
+  function drawDepthSpriteItem(d, cwActive, mist) {
+    gl.useProgram(depthSpriteProg);
+    gl.bindVertexArray(emptyVao);
+    gl.uniform4f(depthSpriteU.uRectCss, d.dxCss, d.dyCss, d.dwCss, d.dhCss);
+    gl.uniform4f(depthSpriteU.uUV, d.u0, d.v0, d.u1, d.v1);
+    gl.uniform2f(depthSpriteU.uFullSize, cssW, cssH);
+    gl.uniform2f(
+      depthSpriteU.uSubNdc,
+      cwActive ? (cwSub[0] * 2) / Math.max(1, sceneW) : 0,
+      cwActive ? (cwSub[1] * 2) / Math.max(1, sceneH) : 0
+    );
+    gl.uniform2f(depthSpriteU.uFragView, cwActive ? sceneW : W, cwActive ? sceneH : H);
+    const mistFactor = Math.max(0, Math.min(1, (d.vz - 105) / 145));
+    gl.uniform4f(depthSpriteU.uDepthInfo, d.vz, d.depthTol, mistFactor, d.alpha);
+    gl.uniform3f(depthSpriteU.uMistTint, mist[0], mist[1], mist[2]);
+    gl.uniform1f(depthSpriteU.uDither, ditherOn ? 1 : 0);
+    gl.uniform1f(depthSpriteU.uCW, cwActive ? 1 : 0);
+    gl.uniform1f(depthSpriteU.uOctopath, !cwActive && octopathOn && octopathStrength > 0.01 ? 1 : 0);
+    gl.uniform3fv(depthSpriteU.uCamPos, cwActive ? renderCamPos : camPos);
+    gl.uniform3fv(depthSpriteU.uCamRight, camRight);
+    gl.uniform3fv(depthSpriteU.uCamUp, camUp);
+    gl.uniform3fv(depthSpriteU.uCamBack, camBack);
+    gl.uniform2f(depthSpriteU.uPrincipal, prinX, prinY);
+    gl.uniform1f(depthSpriteU.uFocalPx, focalPx);
+    gl.uniform3fv(depthSpriteU.uSunDir, SUN_DIR);
+    gl.uniform1i(depthSpriteU.uPointCount, pointLightCount);
+    if (pointLightCount > 0) {
+      gl.uniform4fv(depthSpriteU.uPointPos, pointPosArr);
+      gl.uniform3fv(depthSpriteU.uPointCol, pointColArr);
+    }
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, d.e.tex);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, d.depthTex);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, sceneMetaTex);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    draws++; inst++;
+  }
+
+  function drawSpriteBatch(L, fromIdx = 0, toIdx = L.n) {
+    const lo = Math.max(0, fromIdx | 0), hi = Math.min(L.n, toIdx | 0);
+    if (hi <= lo) return;
     const F = L.f, T = L.t, batches = [];
-    let start = 0, units = [], used = new Map();
-    for (let i = 0; i < L.n; i++) {
+    let start = lo, units = [], used = new Map();
+    for (let i = lo; i < hi; i++) {
       const t = T[i];
       let u = used.get(t);
       if (u === undefined) {
@@ -4068,9 +4686,10 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
       }
       F[i * SPRITE_FL + 7] = u;
     }
-    batches.push([start, L.n, units]);
+    batches.push([start, hi, units]);
 
     const cwActive = cwOn && cwReady;
+    const mist = mistTintRGB();
     gl.useProgram(spriteProg);
     gl.bindVertexArray(spriteVao);
     gl.uniform2f(gl.getUniformLocation(spriteProg, 'uView'), W, H);
@@ -4096,36 +4715,50 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
       gl.uniform4fv(gl.getUniformLocation(spriteProg, 'uPointPos'), pointPosArr);
       gl.uniform3fv(gl.getUniformLocation(spriteProg, 'uPointCol'), pointColArr);
     }
-
-    // Mist tint follows camera look azimuth relative to sun
-    const lookX = -camBack[0], lookZ = -camBack[2], ll = Math.hypot(lookX, lookZ) || 1;
-    const sl = Math.hypot(SUN_DIR[0], SUN_DIR[2]) || 1;
-    const align = ((lookX / ll) * (SUN_DIR[0] / sl) + (lookZ / ll) * (SUN_DIR[2] / sl)) * 0.5 + 0.5;
-    gl.uniform3f(
-      gl.getUniformLocation(spriteProg, 'uMistTint'),
-      0.62 + align * 0.34,
-      0.52 + align * 0.24,
-      0.74 - align * 0.16
-    );
+    gl.uniform3f(gl.getUniformLocation(spriteProg, 'uMistTint'), mist[0], mist[1], mist[2]);
 
     gl.activeTexture(gl.TEXTURE0 + MAXU);
     gl.bindTexture(gl.TEXTURE_2D, sceneMetaTex);
 
     gl.bindBuffer(gl.ARRAY_BUFFER, spriteBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, F.subarray(0, L.n * SPRITE_FL), gl.STREAM_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, F.subarray(lo * SPRITE_FL, hi * SPRITE_FL), gl.STREAM_DRAW);
     for (const [s, e, us] of batches) {
       for (let k = 0; k < us.length; k++) {
         gl.activeTexture(gl.TEXTURE0 + k);
         gl.bindTexture(gl.TEXTURE_2D, us[k].tex);
       }
-      const o = s * SPRITE_FL * 4;
+      const o = (s - lo) * SPRITE_FL * 4;
       for (let a = 0; a < 6; a++) {
         gl.vertexAttribPointer(a, 4, gl.FLOAT, false, SPRITE_FL * 4, o + a * 16);
       }
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, e - s);
       draws++;
     }
-    inst += L.n;
+    inst += hi - lo;
+  }
+
+  function drawMainWithExtras() {
+    if (!groundDecals.length && !depthSprites.length) {
+      drawSpriteBatch(mainList, 0, mainList.n);
+      return;
+    }
+    const cwActive = cwOn && cwReady;
+    const mist = mistTintRGB();
+    const extras = [];
+    for (let i = 0; i < groundDecals.length; i++) extras.push({ at: groundDecals[i].insertAt, ord: i, kind: 'decal', item: groundDecals[i] });
+    for (let i = 0; i < depthSprites.length; i++) extras.push({ at: depthSprites[i].insertAt, ord: groundDecals.length + i, kind: 'depth', item: depthSprites[i] });
+    extras.sort((a, b) => (a.at - b.at) || (a.ord - b.ord));
+    let cursor = 0;
+    for (const ex of extras) {
+      const cut = Math.max(cursor, Math.min(mainList.n, ex.at));
+      if (cut > cursor) {
+        drawSpriteBatch(mainList, cursor, cut);
+        cursor = cut;
+      }
+      if (ex.kind === 'decal') drawGroundDecalItem(ex.item, cwActive, mist);
+      else drawDepthSpriteItem(ex.item, cwActive, mist);
+    }
+    if (cursor < mainList.n) drawSpriteBatch(mainList, cursor, mainList.n);
   }
 
   function begin(w, h, nextElapsed = 0, highQ = true) {
@@ -4138,6 +4771,8 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     if (canvas.height !== H) canvas.height = H;
     mainList.n = 0; mainList.t.length = 0;
     shadow3DList.n = 0; shadow3DList.t.length = 0;
+    groundDecals.length = 0;
+    depthSprites.length = 0;
     frame++; draws = inst = 0;
     wantShadow = false;
     curIsWorld = 0; curMist = 0;
@@ -4296,7 +4931,9 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
 
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      drawSpriteBatch(mainList);
+      lastDecalCount = groundDecals.length;
+      lastDepthSpriteCount = depthSprites.length;
+      drawMainWithExtras();
 
       // CW Pass 4: 40-tap 黃金角螺旋散景景深（附 8-tap 前景快篩）→ cwDofFbo
       gl.bindFramebuffer(gl.FRAMEBUFFER, cwDofFbo);
@@ -4413,7 +5050,9 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
       // Pass 4: Composite 3D Ground Shadows + Depth-Tested Upright 2D Pixel Billboards & VFX into compFbo
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      drawSpriteBatch(mainList);
+      lastDecalCount = groundDecals.length;
+      lastDepthSpriteCount = depthSprites.length;
+      drawMainWithExtras();
 
       // Pass 5: Octopath post (FXAA + focus-region DoF + Bloom + fixed gamma/vignette).
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -4648,7 +5287,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     try { onLost(); } catch (err) { console.error(err); }
   });
   canvas.addEventListener('webglcontextrestored', () => {
-    texMap = new WeakMap(); reg.clear(); bytes = 0;
+    texMap = new WeakMap(); rgbaTexMap = new WeakMap(); depthTexMap = new WeakMap(); reg.clear(); bytes = 0;
     groundTex = villageTex = sceneColorTex = sceneMetaTex = shadowFboTex = compColorTex = compDepthTex = terrainTex = detailTex = maxMipTex = cloudTex = null;
     cwTexA = cwTexH = cwAtmoTex = cwLitColorTex = cwLitDepthTex = cwDofTex = cwBloomATex = cwBloomA2Tex = cwBloomBTex = cwBloomB2Tex = cwFinalTex = null;
     cwAtmoFbo = cwLitFbo = cwDofFbo = cwBloomAFbo = cwBloomA2Fbo = cwBloomBFbo = cwBloomB2Fbo = cwFinalFbo = null;
@@ -4760,7 +5399,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
 
   return {
     isHD2D: true,
-    gl, canvas, ctx, begin, composite, present, release, invalidate: release,
+    gl, canvas, ctx, begin, composite, present, release, invalidate,
     // Cinderwatch 渲染管線 API
     setCinderwatch,
     setCwStrength,
@@ -4811,6 +5450,11 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     getDepthTag,
     restoreDepthTag,
     castShadow3D,
+    makeFloorProject,
+    shiftFloorXZ,
+    camSig,
+    drawGroundDecal3D,
+    drawDepthSprite3D,
     setPointLights,
     setSceneBoost: on => { sceneBoostOn = !!on; },
     setDither: on => { ditherOn = !!on; },
@@ -4834,6 +5478,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     setShadowClip: on => { shadowClipOn = !!on; },
     stats: () => ({
       mode: cwOn && cwReady ? 'hd2d-cinderwatch' : octopathOn ? 'hd2d-octopath' : 'hd2d-webgl2', lost, draws, instances: inst, shadows3D: shadow3DList.n,
+      groundDecals: lastDecalCount, depthSprites: lastDepthSpriteCount,
       textures: reg.size, mb: +(bytes / 1048576).toFixed(1), uploads,
       sceneRes: [sceneW, sceneH], yawDeg: Math.round((camYaw * 180) / Math.PI), mesh3D: meshLive(),
       pitchDeg: Math.round((camPitch * 180) / Math.PI),

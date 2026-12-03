@@ -6,7 +6,7 @@
 // sides, half of it toward the viewer. Shavings and sparks are thrown off the edge in three dimensions, fall and
 // land on the floor at their own depth; the floor takes a faint scuff, a little light and a lift of dust.
 import { Rng, fit, clamp, smooth, ease, WHITE, sparkle } from "../../core/index.js";
-import { FLOOR, bandFloor } from "../_iso.js";
+import { FLOOR, bandFloor, setDepth, shiftAt } from "../_iso.js";
 
 export const meta = {
   name: "Sword slash (iso)",
@@ -16,7 +16,7 @@ export const meta = {
   origin: [100, 150],
   duration: 0.66,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   actor: 2,
@@ -187,8 +187,7 @@ export function create(o) {
     p.disc(q.x, q.y, q.r + age * 8, C[4], 0.26 * (1 - u) * (1 - u));
   }
 
-  // slow fall of the dust to its own depth: a puff is a screen blob round a floor point
-  function behind(p) {
+  function floorMarks(p, withLanded) {
     if (t > 0.03) {
       const f = 1 - smooth(0.34, 0.58, t);
       if (f > 0) {
@@ -198,14 +197,91 @@ export function create(o) {
       for (const q of scuff) if (t >= q.t0) p.dot(q.x, q.y, q.c, q.k * f);
     }
     if (t > 0.02 && t < 0.46) p.glow(ca * 9, sa * 9 * FL, 10, C[3], 0.18 * (1 - t / 0.46));
+    if (withLanded) {
+      for (const q of fliers) {
+        const age = t - q.tb;
+        if (age < q.tl || age > q.life) continue;
+        const age2 = age - q.tl, h2 = q.hop * age2 - 0.5 * q.g * age2 * age2;
+        if (h2 > 0) continue;
+        const u = age / q.life;
+        p.dot(q.lx, q.lz * FL, q.spark ? S[2] : q.c2, 0.5 * (1 - u));
+      }
+    }
+  }
+
+  // slow fall of the dust to its own depth: a puff is a screen blob round a floor point
+  function behind(p) {
+    floorMarks(p, false);
     for (const q of dust) if (q.z < 0) puff(p, q);
     for (const q of fliers) flier(p, q, true);
   }
 
   return {
     update(dt) { t += dt; },
-    drawBack(p) { behind(p); backT = t; },
-    draw(p) {
+    drawBack(p, _tt, opts) { if (opts?.part) return; behind(p); backT = t; },
+    draw(p, _tt, opts) {
+      const part = opts?.part;
+      if (part === "floor-decal") {
+        floorMarks(p, true);
+        return;
+      }
+      if (part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject, o0 = fp(0, 0);
+        const items = [];
+        if (o0) {
+          items.push({
+            dvz: o0.dvz - 0.08,
+            draw: () => shiftAt(p, o0.x, o0.y, o0.dvz - 0.08, () => {
+              arc(p, E1, false);
+              arc(p, A1, false);
+              glint(p, false);
+            }),
+          });
+        }
+        for (const q of dust) {
+          const age = t - q.t0;
+          if (age < 0 || age > q.life) continue;
+          const pt = fp(q.x, q.z);
+          if (!pt) continue;
+          const u = age / q.life;
+          items.push({ dvz: pt.dvz, draw: () => { setDepth(p, pt.dvz); p.disc(pt.x, pt.y, q.r + age * 8, C[4], 0.26 * (1 - u) * (1 - u)); } });
+        }
+        for (const q of fliers) {
+          const age = t - q.tb;
+          if (age < 0 || age > q.life) continue;
+          const u = age / q.life;
+          if (age < q.tl) {
+            const h = q.h0 + q.vh * age - 0.5 * q.g * age * age;
+            const x = q.x0 + q.vx * age, z = q.z0 + q.vz * age;
+            const pt = fp(x, z);
+            if (!pt) continue;
+            const vy = q.vz * FL - (q.vh - q.g * age), l = Math.hypot(q.vx, vy) || 1;
+            const len = q.spark ? Math.min(5, 1 + l * 0.02) : 2.4;
+            items.push({
+              dvz: pt.dvz,
+              draw: () => {
+                setDepth(p, pt.dvz);
+                const sy = pt.y - h;
+                p.px(pt.x, sy, u < 0.12 ? WHITE : q.spark && u < 0.5 ? S[0] : q.c);
+                p.dot(pt.x - (q.vx / l) * len, sy - (vy / l) * len, q.spark ? S[2] : q.c2, 0.6 * (1 - u * 0.8));
+                if (u < 0.5) p.glow(pt.x, sy, 3, q.spark ? S[1] : q.c, 0.3 * (1 - 2 * u));
+              },
+            });
+          } else {
+            const age2 = age - q.tl, h2 = q.hop * age2 - 0.5 * q.g * age2 * age2;
+            if (h2 <= 0) continue;
+            const pt = fp(q.lx, q.lz);
+            if (!pt) continue;
+            items.push({ dvz: pt.dvz, draw: () => { setDepth(p, pt.dvz); p.px(pt.x, pt.y - h2, u < 0.6 ? q.c : q.c2); } });
+          }
+        }
+        items.sort((a, b) => b.dvz - a.dvz);
+        const prevDepth = p.depthByte;
+        for (const it of items) it.draw();
+        p.depthByte = prevDepth;
+        return;
+      }
+      // 2D fallback
       if (backT !== t) behind(p);
       backT = -1e9;
       arc(p, E1, false);

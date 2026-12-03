@@ -13,7 +13,7 @@
 // 'spark' = hot sparks and embers); melee/steel-arc-iso is this same cut with a steel/red palette and sparks.
 // 1 px = 1 character sprite px. aim is a floor angle: 0 = screen right, PI/2 = down the screen toward the viewer.
 import { P, Rng, fit, clamp, ease, TAU, WHITE, sparkle } from "../../../pixelfx/core/index.js";
-import { FLOOR, bandFloor, Fly3 } from "../../../pixelfx/fx/_iso.js";
+import { FLOOR, bandFloor, Fly3, setDepth } from "../../../pixelfx/fx/_iso.js";
 import { GOLD } from "../../../pixelfx/fx/holy/_lib.js";
 
 const STREAK_GOLD = ["#7a3a2c", "#c4652e", "#ffd25e", "#fff0a0"];
@@ -25,7 +25,7 @@ export const meta = {
   origin: [102, 96],
   duration: 0.74,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: GOLD, aim: 0, reach: 75, span: 150, seed: 6, streak: STREAK_GOLD, shed: "star" },
@@ -41,7 +41,6 @@ export function create(o) {
   const inner = RR * 0.5, streak = Array.isArray(o.streak) && o.streak.length >= 4 ? o.streak : STREAK_GOLD, sparks = o.shed === "spark";
   const fly = new Fly3({ rng: R, sparks: [WHITE, C[6], C[5], C[4]] });
   const P3 = (r, a, h) => [Math.cos(a) * r, Math.sin(a) * r * FLOOR - h];
-  // the edge's angle at time t, and when it passed angle a
   const headA = (t) => a0 + span * ease.outCubic(clamp((t - T0) / SWEEP));
   const passed = (a) => { const u = clamp((a - a0) / span); return T0 + SWEEP * (1 - Math.cbrt(1 - u)); };
   let t = 0, shed = 0;
@@ -49,7 +48,6 @@ export function create(o) {
   return {
     update(dt) {
       t += dt;
-      // the crescent sheds light as it fades: stars and motes off its rim, drifting up and out
       const want = Math.floor(clamp((t - T0) / (SWEEP + HOLD + FADE)) * 26);
       while (shed < want) {
         shed++;
@@ -60,11 +58,20 @@ export function create(o) {
       if (D - t < 0.2) fly.cap(Math.max(0.001, D - t - 0.02));
       fly.update(dt);
     },
-    drawBack(p) { if (t < D) { floor(p); blade(p, false); fly.draw(p, (q) => q.z < 0); } },
-    draw(p) { if (t < D) { blade(p, true); fly.draw(p, (q) => q.z >= 0); } },
+    drawBack(p, _tt, opts) { if (opts?.part) return; if (t < D) { floor(p); blade(p, false); fly.draw(p, (q) => q.z < 0); } },
+    draw(p, _tt, opts) {
+      if (t >= D) return;
+      const part = opts?.part;
+      if (part === "floor-decal") { floor(p); return; }
+      if (part === "air-3d" && opts.floorProject) {
+        blade3D(p, opts.floorProject);
+        fly.draw3D(p, opts.floorProject);
+        return;
+      }
+      blade(p, true); fly.draw(p, (q) => q.z >= 0);
+    },
   };
 
-  // the gold streak the arc lays on the floor under itself (all of it lies on the floor, so it goes in the back)
   function floor(p) {
     const k = clamp(1 - (t - T0 - SWEEP - HOLD) / 0.35) * clamp((t - T0) / 0.04);
     if (k <= 0) return;
@@ -74,7 +81,58 @@ export function create(o) {
     });
   }
 
-  // the crescent: every sample on the swept fan, faded by how long ago the edge passed it
+  function blade3D(p, fp) {
+    if (t < T0) return;
+    const hA = headA(t), da = 0.55 / RR;
+    const slices = [];
+    for (let a = a0; a <= hA; a += da) {
+      const age = t - passed(a), k = (age < HOLD ? 1 : Math.exp(-(age - HOLD) / 0.09)) * (age < HOLD + FADE + SWEEP ? 1 : 0);
+      if (k < 0.04) continue;
+      const lead = clamp(1 - (hA - a) / span), r0 = RR - (RR - inner) * (0.35 + 0.65 * lead) * Math.min(1, k * 1.4);
+      const ca = Math.cos(a), sa = Math.sin(a), rm = (r0 + RR) * 0.5;
+      const p0 = fp(ca * r0, sa * r0), pm = fp(ca * rm, sa * rm), p1 = fp(ca * RR, sa * RR);
+      if (!p0 || !pm || !p1) continue;
+      slices.push({ a, k, r0, p0, pm, p1, dvz: pm.dvz });
+    }
+    slices.sort((a, b) => b.dvz - a.dvz);
+    const prevDepth = p.depthByte;
+    for (const s of slices) {
+      const spanR = Math.max(1, RR - s.r0);
+      for (let r = s.r0; r <= RR; r += 1) {
+        const q = (r - s.r0) / spanR;
+        let x, y, dvz;
+        if (q < 0.5) {
+          const f = q * 2;
+          x = s.p0.x + (s.pm.x - s.p0.x) * f;
+          y = s.p0.y + (s.pm.y - s.p0.y) * f;
+          dvz = s.p0.dvz + (s.pm.dvz - s.p0.dvz) * f;
+        } else {
+          const f = (q - 0.5) * 2;
+          x = s.pm.x + (s.p1.x - s.pm.x) * f;
+          y = s.pm.y + (s.p1.y - s.pm.y) * f;
+          dvz = s.pm.dvz + (s.p1.dvz - s.pm.dvz) * f;
+        }
+        setDepth(p, dvz);
+        const h = HIP - (1 - q) * 3;
+        const c = q > 0.86 ? WHITE : q > 0.6 ? C[6] : q > 0.3 ? C[5] : C[4];
+        p.blend(x, y - h, c, (q > 0.86 ? 1 : 0.35 + 0.6 * q) * s.k);
+      }
+      if (s.k > 0.6 && ((s.a * 37) | 0) % 5 === 0) {
+        setDepth(p, s.p1.dvz);
+        p.light(s.p1.x, s.p1.y - HIP, C[5], 0.35 * s.k);
+      }
+    }
+    if (t < T0 + SWEEP + HOLD) {
+      const tip = fp(Math.cos(hA) * RR, Math.sin(hA) * RR);
+      if (tip) {
+        setDepth(p, tip.dvz);
+        sparkle(p, tip.x, tip.y - HIP, 3.5, WHITE, C[6], 0.9);
+        p.glow(tip.x, tip.y - HIP, 10, C[5], 0.5);
+      }
+    }
+    p.depthByte = prevDepth;
+  }
+
   function blade(p, front) {
     const hA = headA(t);
     if (t < T0) return;
@@ -84,17 +142,15 @@ export function create(o) {
       if (k < 0.04) continue;
       const depth = Math.sin(a);
       if ((depth >= 0) !== front) continue;
-      // the crescent is thick at the head and thins along its tail
       const lead = clamp(1 - (hA - a) / span), r0 = RR - (RR - inner) * (0.35 + 0.65 * lead) * Math.min(1, k * 1.4);
       for (let r = r0; r <= RR; r += 1) {
-        const q = (r - r0) / Math.max(1, RR - r0);                 // 0 inner edge .. 1 outer rim
+        const q = (r - r0) / Math.max(1, RR - r0);
         const [x, y] = P3(r, a, HIP - (1 - q) * 3);
         const c = q > 0.86 ? WHITE : q > 0.6 ? C[6] : q > 0.3 ? C[5] : C[4];
         p.blend(x, y, c, (q > 0.86 ? 1 : 0.35 + 0.6 * q) * k);
       }
       if (k > 0.6 && ((a * 37) | 0) % 5 === 0) { const [x, y] = P3(RR, a, HIP); p.light(x, y, C[5], 0.35 * k); }
     }
-    // the glint riding the tip while it cuts
     if (t < T0 + SWEEP + HOLD && (Math.sin(hA) >= 0) === front) {
       const [x, y] = P3(RR, hA, HIP);
       sparkle(p, x, y, 3.5, WHITE, C[6], 0.9);

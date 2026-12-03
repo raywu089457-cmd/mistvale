@@ -2,6 +2,7 @@
 // adapted from Sprite Fusion's open-source blood (https://www.spritefusion.com/pixel-art-vfx/blood),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 import { fit, rand, smooth } from "../../core/index.js";
+import { FLOOR, shiftAt } from "../_iso.js";
 import { shape, travel } from "./_lib.js";
 
 export const meta = {
@@ -12,7 +13,7 @@ export const meta = {
   origin: [30, 46],
   duration: 2.4,
   loop: true,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   actor: 2,
   options: { palette: ["#350711", "#5e0c1b", "#931327", "#c71e33", "#f2384a", "#ff8a7a"], seed: 5 },
@@ -78,9 +79,27 @@ function splat(p, C, x, ground, age, big, seed) {
     }
 }
 
+function splatFloor(p, C, x, age, big) {
+  const life = D * 0.85;
+  if (age < 0 || age > life) return;
+  const spread = smooth(0, 0.1, age), hw = (big ? 2.2 : 1.4) * (0.5 + 0.5 * spread), fade = 1 - smooth(life - 0.5, life, age);
+  const dry = age < 0.35 ? 4 : age < 1 ? 3 : 2;
+  p.ellipse(x, 0, hw, Math.max(0.6, hw * FLOOR), C[dry], fade);
+  if (age < 0.3) p.px(x - 0.5, 0, C[5]);
+}
+
+function splatCrown(p, C, x, ground, age, big, seed) {
+  if (age < 0 || age >= 0.4) return;
+  for (let j = 0; j < (big ? 3 : 2); j++) {
+    const vx = (j % 2 ? 1 : -1) * (18 + 24 * rand(seed, j, 1)), vy = -(40 + 40 * rand(seed, j, 2)), tt = age;
+    const dx = vx * tt, dy = vy * tt + 0.5 * G * tt * tt;
+    if (dy <= 0) p.px(x + dx, ground - 1 + dy, j ? C[3] : C[4]);
+  }
+}
+
 export function drawBack(p, t, o) {
+  if (o?.part) return;
   const C = fit(o.palette, 6), a = o.actor, W = wounds(a);
-  // the pool under the lowest wounds: dark and glossy, a ripple where each drop lands in it
   const px = (W[0].x + W[2].x) / 2 - 1, rx = 6.5, beat = Math.exp(-((((t % BEAT) + BEAT) % BEAT) / 0.25));
   for (let x = Math.floor(px - rx - 1); x <= px + rx + 1; x++) {
     const q = Math.abs(x + 0.5 - px) / rx;
@@ -95,24 +114,19 @@ export function drawBack(p, t, o) {
   p.glow(px, -1, 8, C[3], 0.06 + 0.04 * beat);
 }
 
-export function draw(p, t, o) {
-  const C = fit(o.palette, 6), a = o.actor, W = wounds(a), S = shape(a);
-  // each heartbeat flashes the body red for a moment
+function drawAirBody(p, t, o, C, a, W, S, splatOnFloor) {
   const ph = ((t % BEAT) + BEAT) % BEAT, hurt = Math.max(0, 1 - ph / 0.12);
   if (hurt > 0) for (const [mx, my] of S.body) p.blend(a.x + mx, a.y + my, C[4], 0.26 * hurt);
   for (const w of W) {
-    // the wound, a dark gash with a wet lip, and the blood running down from it
     p.px(w.x, w.y0 - 1, C[1]);
     p.px(w.x - w.side, w.y0 - 1, C[0]);
     p.px(w.x - w.side, w.y0, C[2]);
     for (let y = w.y0; y < w.yb; y++) p.px(w.x, y, y === w.y0 ? C[4] : y >= w.yb - 1 ? C[3] : C[2]);
-    // drops: a bead swells, sags, lets go, falls, splats
     const period = D / w.drops;
     for (let k = 0; k < w.drops; k++) {
       const born = w.phase * period + k * period, age = (((t - born) % D) + D) % D, swell = period * 0.62, big = (k + w.mx) % 2 === 0;
       const fallH = Math.max(1, -1 - w.yb), fall = Math.sqrt((2 * fallH) / G), ground = 0;
       if (age < swell) {
-        // a bead gathers at the end of the run, sags and stretches
         const u = age / swell, len = u < 0.35 ? 1 : u < 0.75 ? 2 : 3;
         for (let j = 0; j < len; j++) p.px(w.x, w.yb + j, j === len - 1 ? C[2] : C[3]);
         if (len === 3) p.px(w.x - 1, w.yb + 2, C[1]);
@@ -120,10 +134,13 @@ export function draw(p, t, o) {
       } else if (age < swell + fall) {
         const f = age - swell, y = w.yb + 2 + 0.5 * G * f * f;
         drop(p, C, w.x, y, G * f, big ? 2 : 1);
-      } else splat(p, C, w.x, ground, age - swell - fall, big, w.mx * 31 + k);
+      } else if (splatOnFloor) {
+        splat(p, C, w.x, ground, age - swell - fall, big, w.mx * 31 + k);
+      } else {
+        splatCrown(p, C, w.x, ground, age - swell - fall, big, w.mx * 31 + k);
+      }
     }
   }
-  // the heartbeat squeezes a little spurt from the first wound: droplets streak out and fall
   const w = W[0];
   if (ph < 0.5)
     for (let j = 0; j < 7; j++) {
@@ -136,4 +153,33 @@ export function draw(p, t, o) {
       p.px(x, y, j % 2 ? C[5] : C[4]);
     }
   p.glow(w.x, w.y0, 6, C[4], 0.25 * hurt);
+}
+
+export function draw(p, t, o) {
+  const C = fit(o.palette, 6), a = o.actor, W = wounds(a), S = shape(a);
+  if (o?.part === "floor-decal") {
+    const px = (W[0].x + W[2].x) / 2 - 1, rx = 6.5, beat = Math.exp(-((((t % BEAT) + BEAT) % BEAT) / 0.25));
+    p.ellipse(px, 0, rx, rx * FLOOR, C[1], 0.92);
+    p.ellipse(px, 0, rx * 0.7, rx * 0.7 * FLOOR, C[0], 0.95);
+    p.px(px - 2, -0.5, C[4]);
+    p.px(px - 1, -0.5, C[3]);
+    p.px(px + 3, -0.5, C[3]);
+    p.glow(px, 0, 8, C[3], 0.06 + 0.04 * beat);
+    for (const w of W) {
+      const period = D / w.drops;
+      for (let k = 0; k < w.drops; k++) {
+        const born = w.phase * period + k * period, age = (((t - born) % D) + D) % D, swell = period * 0.62, big = (k + w.mx) % 2 === 0;
+        const fallH = Math.max(1, -1 - w.yb), fall = Math.sqrt((2 * fallH) / G);
+        if (age >= swell + fall) splatFloor(p, C, w.x, age - swell - fall, big);
+      }
+    }
+    return;
+  }
+  if (o?.part === "air-3d" && o.floorProject) {
+    const o0 = o.floorProject(0, 0);
+    if (!o0) return;
+    shiftAt(p, o0.x, o0.y, o0.dvz - 0.04, () => drawAirBody(p, t, o, C, a, W, S, false));
+    return;
+  }
+  drawAirBody(p, t, o, C, a, W, S, true);
 }

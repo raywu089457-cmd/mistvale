@@ -14,7 +14,7 @@ export const meta = {
   duration: 2.4,
   loop: true,
   release: RELEASE_TIME,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   actor: 2,
   pixels: 1,
@@ -26,6 +26,13 @@ export function create(o) {
   return {
     update(dt) { S.update(dt); },
     drawBack(p) { S.back(p); },
-    draw(p) { S.front(p); },
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") return S.floor(p);
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) return S.air3D(p, fp);
+      }
+      S.front(p);
+    },
   };
 }

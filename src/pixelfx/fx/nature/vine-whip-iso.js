@@ -16,7 +16,7 @@
 // The smear, the glint and the crack burst are adapted from Sprite Fusion's open-source slash
 // (https://www.spritefusion.com/pixel-art-vfx/slash), MIT License, Copyright (c) 2026 Hugo Duprez.
 import { Rng, fit, sparkle, clamp, smooth, ease, lerp, TAU, WHITE } from "../../core/index.js";
-import { FLOOR } from "../_iso.js";
+import { FLOOR, setDepth } from "../_iso.js";
 
 export const meta = {
   name: "Vine whip (iso)",
@@ -26,7 +26,7 @@ export const meta = {
   origin: [78, 106],
   duration: 1.4,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: {
@@ -95,17 +95,32 @@ function pebble(p, x, y, s, a, S) {
 
 export function create(o) {
   const C = fit(o.palette, 8), T = fit(o.thorn, 4), S = fit(o.soil, 8), R = new Rng(o.seed);
+  const SX = typeof o.aim === "number" && Math.cos(o.aim) < 0 ? -1 : 1;
+  const onScreenDir = (pts) => {
+    const out = [];
+    for (const [X, Y] of pts) out.push([SX * CA * X, SA * X * FL + Y, SA * X, -Y]);
+    return out;
+  };
+  const onScreen3D = (pts, fp) => {
+    const out = [];
+    for (const [X, Y] of pts) {
+      const fx = SX * CA * X, fz = SA * X, h = -Y, pt = fp(fx, fz);
+      out.push(pt ? [pt.x, pt.y - h, fz, h, pt.dvz, pt.y] : [fx, fz * FL - h, fz, h, 0, fz * FL]);
+    }
+    return out;
+  };
+  const underDir = (x, y) => y > (x * SX) * SLOPE + 0.5;
   let t = 0;
   // where the tip is when it cracks, and how fast it is going: the spray leaves from there, that way
   const a0 = pose(CRACK), a1 = pose(CRACK - 0.01);
   const [tx, ty] = a0[N], [px, py] = a1[N];
-  const TIP = [CA * tx, SA * tx * FL + ty, SA * tx, -ty];        // screen x, screen y, z, h
+  const TIP = [SX * CA * tx, SA * tx * FL + ty, SA * tx, -ty];        // screen x, screen y, z, h
   const vX = (tx - px) / 0.01;
-  const TIPV = [CA * vX, SA * vX, -(ty - py) / 0.01];
+  const TIPV = [SX * CA * vX, SA * vX, -(ty - py) / 0.01];
   // sap: a cone of drops thrown on along the lash and up out of it
   const DROPS = Array.from({ length: 18 }, () => {
     const ang = A + R.range(-0.5, 0.5), elev = R.range(-0.05, 0.75), sp = R.range(45, 110);
-    const vx = Math.cos(ang) * Math.cos(elev) * sp, vz = Math.sin(ang) * Math.cos(elev) * sp, vh = Math.sin(elev) * sp;
+    const vx = SX * Math.cos(ang) * Math.cos(elev) * sp, vz = Math.sin(ang) * Math.cos(elev) * sp, vh = Math.sin(elev) * sp;
     const land = (vh + Math.sqrt(vh * vh + 1800 * TIP[3])) / 900;   // h = h0 + vh t − 450 t²
     const k = 1 - Math.exp(-2.4 * land);
     return { vx, vz, vh, s: R.chance(0.3) ? 2 : 1, land, lx: TIP[0] + (vx * k) / 2.4, lz: TIP[2] + (vz * k) / 2.4, ph: R.range(0, TAU) };
@@ -155,7 +170,7 @@ export function create(o) {
       const X0 = Math.floor(Math.min(ax, bx) - 4), X1 = Math.ceil(Math.max(ax, bx) + 4), Y0 = Math.floor(Math.min(ay, by) - 4), Y1 = Math.ceil(Math.max(ay, by) + 4);
       for (let y = Y0; y <= Y1; y++)
         for (let x = X0; x <= X1; x++) {
-          if (under(x, y)) continue;
+          if (underDir(x, y)) continue;
           const px = x + 0.5 - ax, py = y + 0.5 - ay, u = (px * dx + py * dy) / (L * L);
           if (u < -0.15 || u > 1.15) continue;
           const d = px * nx + py * ny, w = lerp(w0, w1, clamp(u)) + 0.35;
@@ -175,7 +190,7 @@ export function create(o) {
       const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy) || 1, side = (i / 2) % 2 ? 1 : -1;
       const nx = (-dy / L) * side, ny = (dx / L) * side, w = width(i / N) / 2, len = 1.8 + 2.4 * (1 - i / N);
       const x0 = ax + nx * (w - 0.5), y0 = ay + ny * (w - 0.5);
-      if (under(x0, y0)) continue;
+      if (underDir(x0, y0)) continue;
       const tx = x0 + nx * len - (dx / L) * len * 0.7, ty = y0 + ny * len - (dy / L) * len * 0.7;
       p.tri(x0 - (dx / L) * 1.6, y0 - (dy / L) * 1.6, x0 + (dx / L) * 1.4, y0 + (dy / L) * 1.4, tx, ty, T[1]);
       p.line(x0 + (dx / L) * 0.8, y0 + (dy / L) * 0.8, tx, ty, T[2]);
@@ -186,7 +201,7 @@ export function create(o) {
       if ((az + bz) * 0.5 < 0 !== back || ay > -2) continue;
       const ang = Math.atan2(by - ay, bx - ax), side = k % 2 ? 1 : -1;
       const la = ang + side * 1.1 + Math.sin(t * 9 + k) * 0.2, lx = ax + Math.cos(la) * 4, ly = ay + Math.sin(la) * 4;
-      if (!under(lx, ly)) leaf(p, lx, ly, la, 0.3 + Math.sin(t * 5 + k) * 0.4, [C[1], C[3], C[5], C[6]], 1);
+      if (!underDir(lx, ly)) leaf(p, lx, ly, la, 0.3 + Math.sin(t * 5 + k) * 0.4, [C[1], C[3], C[5], C[6]], 1);
     }
   }
   // the smear: a fan of streaks, each the path one point of the outer vine just swept, the tip's white, the ones
@@ -194,7 +209,7 @@ export function create(o) {
   function smear(p, P) {
     if (!(t > LASH + 0.04 && t < CRACK + 0.1)) return;
     const age = clamp((t - CRACK + 0.02) / 0.12), hist = [];
-    for (let k = 0; k < 12; k++) hist.push(onScreen(pose(t - k * 0.0045)));
+    for (let k = 0; k < 12; k++) hist.push(onScreenDir(pose(t - k * 0.0045)));
     for (let k = 0; k < 6; k++) {
       const q = [hist[k][N], hist[k + 1][N], hist[k + 1][N - 12], hist[k][N - 12]];
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -207,7 +222,7 @@ export function create(o) {
             const [xi, yi] = q[i], [xj, yj] = q[j];
             if (yi > y + 0.5 !== yj > y + 0.5 && x + 0.5 < ((xj - xi) * (y + 0.5 - yi)) / (yj - yi) + xi) inside = !inside;
           }
-          if (inside && !under(x, y)) p.blend(x, y, k < 2 ? C[5] : C[4], a);
+          if (inside && !underDir(x, y)) p.blend(x, y, k < 2 ? C[5] : C[4], a);
         }
     }
     for (let i = N - 12; i <= N; i += 2) {
@@ -327,15 +342,210 @@ export function create(o) {
     },
     drawBack(p) {
       if (t >= D) return;
-      const P = onScreen(pose(t));
+      const P = onScreenDir(pose(t));
       floorMarks(p);
       vine(p, P, true);
       thorns(p, P, true);
       fliers(p, true);
     },
-    draw(p) {
+    draw(p, tt, opts) {
       if (t >= D) return;
-      const P = onScreen(pose(t));
+      if (opts?.part === "floor-decal") {
+        floorMarks(p);
+        return;
+      }
+      if (opts?.part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject;
+        const P = onScreen3D(pose(t), fp);
+        const items = [];
+        // smear in 3D
+        if (t > LASH + 0.04 && t < CRACK + 0.1) {
+          const age = clamp((t - CRACK + 0.02) / 0.12), hist = [];
+          for (let k = 0; k < 12; k++) hist.push(onScreen3D(pose(t - k * 0.0045), fp));
+          const dvzS = P[N][4] + 0.02;
+          items.push({ dvz: dvzS, fn: () => {
+            setDepth(p, dvzS);
+            for (let k = 0; k < 6; k++) {
+              const q = [hist[k][N], hist[k + 1][N], hist[k + 1][N - 12], hist[k][N - 12]];
+              let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, maxFloor = -Infinity;
+              for (const v of q) { x0 = Math.min(x0, v[0]); x1 = Math.max(x1, v[0]); y0 = Math.min(y0, v[1]); y1 = Math.max(y1, v[1]); maxFloor = Math.max(maxFloor, v[5]); }
+              const a = 0.16 * (1 - k / 6) * (1 - age);
+              for (let y = Math.floor(y0); y <= Math.ceil(y1); y++)
+                for (let x = Math.floor(x0); x <= Math.ceil(x1); x++) {
+                  if (y > maxFloor + 0.5) continue;
+                  let inside = false;
+                  for (let i = 0, j = q.length - 1; i < q.length; j = i++) {
+                    const [xi, yi] = q[i], [xj, yj] = q[j];
+                    if (yi > y + 0.5 !== yj > y + 0.5 && x + 0.5 < ((xj - xi) * (y + 0.5 - yi)) / (yj - yi) + xi) inside = !inside;
+                  }
+                  if (inside) p.blend(x, y, k < 2 ? C[5] : C[4], a);
+                }
+            }
+            for (let i = N - 12; i <= N; i += 2) {
+              const q = (N - i) / 12, col = q < 0.1 ? WHITE : q < 0.3 ? C[7] : q < 0.55 ? C[6] : q < 0.8 ? C[5] : C[4], len = Math.round(11 * (1 - q * 0.6));
+              for (let k = 0; k < len; k++)
+                p.line(hist[k][i][0], hist[k][i][1], hist[k + 1][i][0], hist[k + 1][i][1], k < 2 && q < 0.1 ? WHITE : col, (1 - age) * (k < len * 0.5 ? 1 : 2 * (1 - k / len)));
+            }
+            p.glowLine(hist[0][N][0], hist[0][N][1], hist[6][N][0], hist[6][N][1], 14, C[5], 0.35 * (1 - age));
+          } });
+        }
+        // vine segments & thorns in 3D
+        for (let i = 0; i < N; i++) {
+          const A0 = P[i], B0 = P[i + 1], dvz = (A0[4] + B0[4]) * 0.5, floorLim = Math.max(A0[5], B0[5]) + 0.5;
+          items.push({ dvz, fn: () => {
+            setDepth(p, dvz);
+            const [ax, ay] = A0, [bx, by] = B0;
+            const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
+            const w0 = width(i / N) / 2, w1 = width((i + 1) / N) / 2, up = nx * -0.6 + ny * -0.8 > 0 ? 1 : -1;
+            const X0 = Math.floor(Math.min(ax, bx) - 4), X1 = Math.ceil(Math.max(ax, bx) + 4), Y0 = Math.floor(Math.min(ay, by) - 4), Y1 = Math.ceil(Math.max(ay, by) + 4);
+            for (let y = Y0; y <= Y1; y++)
+              for (let x = X0; x <= X1; x++) {
+                if (y > floorLim) continue;
+                const px = x + 0.5 - ax, py = y + 0.5 - ay, u = (px * dx + py * dy) / (L * L);
+                if (u < -0.15 || u > 1.15) continue;
+                const d = px * nx + py * ny, w = lerp(w0, w1, clamp(u)) + 0.35;
+                if (Math.abs(d) > w) continue;
+                const side = Math.sign(d) * up, q = Math.abs(d) / w, arc = (i + u) * LS;
+                let c = q > 0.8 ? (side > 0 ? C[5] : C[2]) : side > 0 ? (q > 0.35 ? C[4] : C[3]) : q > 0.4 ? C[2] : C[3];
+                if (w > 1.6 && Math.abs(((arc + d * 0.8) % 5) - 2.5) < 0.45 && q < 0.8) c = C[2];
+                p.px(x, y, c);
+              }
+            if (i >= 2 && i < N - 1 && (i & 1) === 0) {
+              const side = (i / 2) % 2 ? 1 : -1, tnx = (-dy / L) * side, tny = (dx / L) * side, w = width(i / N) / 2, len = 1.8 + 2.4 * (1 - i / N);
+              const x0 = ax + tnx * (w - 0.5), y0 = ay + tny * (w - 0.5);
+              if (y0 <= floorLim) {
+                const tx2 = x0 + tnx * len - (dx / L) * len * 0.7, ty2 = y0 + tny * len - (dy / L) * len * 0.7;
+                p.tri(x0 - (dx / L) * 1.6, y0 - (dy / L) * 1.6, x0 + (dx / L) * 1.4, y0 + (dy / L) * 1.4, tx2, ty2, T[1]);
+                p.line(x0 + (dx / L) * 0.8, y0 + (dy / L) * 0.8, tx2, ty2, T[2]);
+                p.px(tx2, ty2, T[3]);
+              }
+            }
+          } });
+        }
+        for (const k of [7, 13, 18]) {
+          const A0 = P[k], B0 = P[k + 1];
+          if (A0[3] < 2) continue;
+          const dvz = (A0[4] + B0[4]) * 0.5 - 0.01;
+          items.push({ dvz, fn: () => {
+            setDepth(p, dvz);
+            const ang = Math.atan2(B0[1] - A0[1], B0[0] - A0[0]), side = k % 2 ? 1 : -1;
+            const la = ang + side * 1.1 + Math.sin(t * 9 + k) * 0.2, lx = A0[0] + Math.cos(la) * 4, ly = A0[1] + Math.sin(la) * 4;
+            if (ly <= A0[5] + 0.5) {
+              const ca = Math.cos(la), sa = Math.sin(la), wide = 0.6 + 0.5 * Math.abs(Math.cos(0.3 + Math.sin(t * 5 + k) * 0.4));
+              for (let j = 0; j < 5; j++) {
+                const u = (j + 0.5) / 5, half = wide * Math.sin(Math.PI * u) * 1.25;
+                p.dot(lx + ca * (j - 2), ly + sa * (j - 2), u < 0.45 ? C[6] : C[5], 1);
+                if (half > 0.55) p.dot(lx + ca * (j - 2) - sa * half, ly + sa * (j - 2) + ca * half, C[5], 0.85);
+              }
+            }
+          } });
+        }
+        const lk = smooth(LASH, CRACK, t) * (1 - smooth(CRACK, CRACK + 0.35, t));
+        if (lk > 0) for (let i = 6; i <= N; i += 6) items.push({ dvz: P[i][4], fn: () => { setDepth(p, P[i][4]); p.glow(P[i][0], P[i][1], 12, C[5], 0.18 * lk); } });
+        const e = t - CRACK;
+        const pTip = fp(TIP[0], TIP[2]);
+        if (e >= 0 && e < 0.06) {
+          items.push({ dvz: P[N][4] - 0.05, fn: () => {
+            setDepth(p, P[N][4] - 0.05);
+            for (let i = N - 4; i < N; i++) p.line(P[i][0], P[i][1], P[i + 1][0], P[i + 1][1], WHITE);
+            p.glow(P[N][0], P[N][1], 16, WHITE, 0.5);
+          } });
+        }
+        if (pTip && e >= 0 && e < 0.12) {
+          const k = 1 - e / 0.12, tx3 = pTip.x, ty3 = pTip.y - TIP[3];
+          items.push({ dvz: pTip.dvz - 0.06, fn: () => {
+            setDepth(p, pTip.dvz - 0.06);
+            for (let j = 0; j < 9; j++) {
+              const a = (j / 9) * TAU + 0.3, r0 = 4 + 12 * (1 - k), r1 = r0 + 6 * k;
+              p.line(tx3 + Math.cos(a) * r0, ty3 + Math.sin(a) * r0, tx3 + Math.cos(a) * r1, ty3 + Math.sin(a) * r1, k > 0.5 ? WHITE : C[6]);
+            }
+            p.ring(tx3, ty3, 3 + 10 * (1 - k), 1, C[7], k);
+            sparkle(p, tx3, ty3, 9 * k, C[7], C[5], 0.45);
+            p.glow(tx3, ty3, 26, WHITE, 0.55 * k);
+          } });
+        }
+        if (pTip && e >= 0 && e < 0.4) {
+          items.push({ dvz: pTip.dvz, fn: () => { setDepth(p, pTip.dvz); p.glow(pTip.x, pTip.y - TIP[3], 50, C[5], 0.35 * (1 - e / 0.4)); } });
+        }
+        // fliers in 3D
+        for (const d of DROPS) {
+          const age = t - CRACK;
+          if (age < 0 || age > d.land) continue;
+          const [x, z, h] = fly(TIP[0], TIP[2], TIP[3], d.vx, d.vz, d.vh, age, 2.4);
+          const pt = fp(x, z);
+          if (!pt) continue;
+          items.push({ dvz: pt.dvz, fn: () => {
+            setDepth(p, pt.dvz);
+            const sp = Math.hypot(d.vx, d.vz, d.vh) || 1, L = Math.min(4, 1 + sp * 0.012), sy = pt.y - h;
+            p.line(pt.x - (d.vx / sp) * L, sy - ((d.vz * FL - d.vh) / sp) * L, pt.x, sy, C[4], 0.8);
+            p.px(pt.x, sy, C[7]);
+            if (d.s > 1) p.px(pt.x - 1, sy, C[5]);
+            p.glow(pt.x, sy, 3 + d.s, C[5], 0.25);
+          } });
+        }
+        for (const c of CHIPS) {
+          const age = t - c.tb;
+          if (age < 0 || age > c.life) continue;
+          const [x, z, h] = fly(c.x, c.z, c.h, c.vx, c.vz, c.vh, age, 1.1);
+          const pt = fp(x, z);
+          if (!pt) continue;
+          items.push({ dvz: pt.dvz, fn: () => {
+            setDepth(p, pt.dvz);
+            if (h <= 0) pebble(p, pt.x, pt.y, c.s * 0.8, Math.min(1, (c.life - age) / 0.25), S);
+            else pebble(p, pt.x, pt.y - h, c.s, 1, S);
+          } });
+        }
+        for (const g of GRIT) {
+          const age = t - g.tb;
+          if (age < 0 || age > g.life) continue;
+          const [x, z, h] = fly(g.x, g.z, g.h, g.vx, g.vz, g.vh, age, 1.4);
+          const pt = fp(x, z);
+          if (!pt) continue;
+          const k = Math.min(1, (g.life - age) / 0.25), back = pt.dvz > 0;
+          items.push({ dvz: pt.dvz, fn: () => {
+            setDepth(p, pt.dvz);
+            if (g.dust) p.disc(pt.x, pt.y - Math.max(0, h), g.s * (1 + 1.6 * (age / g.life)), back ? S[3] : S[5], (d) => 0.38 * k * (1 - d * d));
+            else p.px(pt.x, pt.y - Math.max(0, h), g.c, k);
+          } });
+        }
+        for (const l of TORN) {
+          const age = t - CRACK;
+          if (age < 0 || age > l.life) continue;
+          const [x, z, h] = fly(TIP[0], TIP[2], TIP[3], l.vx, l.vz, l.vh, age, 2.2, 160);
+          const pt = fp(x, z);
+          if (!pt) continue;
+          const a = Math.min(1, (l.life - age) / 0.3);
+          items.push({ dvz: pt.dvz, fn: () => {
+            setDepth(p, pt.dvz);
+            const lx = pt.x + Math.sin(l.fl + age * l.vf) * 2, ly = pt.y - Math.max(0, h);
+            const ca = Math.cos(l.a + age * l.va), sa = Math.sin(l.a + age * l.va), wide = 0.6 + 0.5 * Math.abs(Math.cos(l.fl + age * l.vf));
+            for (let j = 0; j < 5; j++) {
+              const u = (j + 0.5) / 5, half = wide * Math.sin(Math.PI * u) * 1.25;
+              p.dot(lx + ca * (j - 2), ly + sa * (j - 2), u < 0.45 ? C[6] : C[5], a);
+              if (half > 0.55) p.dot(lx + ca * (j - 2) - sa * half, ly + sa * (j - 2) + ca * half, C[5], a * 0.85);
+            }
+          } });
+        }
+        for (const s of SPARKS) {
+          const age = t - CRACK;
+          if (age < 0 || age > s.life) continue;
+          const [x, z, h] = fly(TIP[0], TIP[2], TIP[3], s.vx, s.vz, s.vh, age, 1.2, 560);
+          const pt = fp(x, z);
+          if (!pt) continue;
+          const k = 1 - age / s.life;
+          items.push({ dvz: pt.dvz, fn: () => {
+            setDepth(p, pt.dvz);
+            p.px(pt.x, pt.y - Math.max(0, h), k > 0.5 ? WHITE : C[6], k);
+            p.glow(pt.x, pt.y - Math.max(0, h), 3, C[6], 0.3 * k);
+          } });
+        }
+        items.sort((a, b) => b.dvz - a.dvz);
+        const prevD = p.depthByte;
+        for (const it of items) it.fn();
+        p.depthByte = prevD;
+        return;
+      }
+      const P = onScreenDir(pose(t));
       smear(p, P);
       vine(p, P, false);
       thorns(p, P, false);

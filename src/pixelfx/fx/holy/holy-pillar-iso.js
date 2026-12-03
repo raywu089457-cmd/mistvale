@@ -11,7 +11,7 @@
 // 1 px = 1 character sprite px (32 x 16 px tiles).
 import { Lights, P, Rng, fit, sparkle, clamp, smooth, seg, lerp, ease, rand, TAU, WHITE } from "../../core/index.js";
 import { GOLD, Feathers, oval, shapeOf } from "./_lib.js";
-import { Fly3 } from "../_iso.js";
+import { Fly3, shiftAt } from "../_iso.js";
 
 export const meta = {
   name: "Holy pillar (iso)",
@@ -21,7 +21,7 @@ export const meta = {
   origin: [104, 226],
   duration: 3.5,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: GOLD, shafts: 7, seed: 3 },
@@ -80,32 +80,33 @@ export function create(o) {
   return {
     update(dt) {
       t += dt;
-      if (t < OPEN + 0.1 && R.chance(0.5)) {
+      const dt30 = Math.min(1, dt * 120);
+      if (t < OPEN + 0.1 && R.chance(0.5 * dt30)) {
         const a = R.range(0, TAU), D = R.range(22, 34), T = R.range(0.18, 0.28), v = ((D - 10) * 3) / (Math.exp(3 * T) - 1);
         fly.spawn(P.STREAK, Math.cos(a) * D, R.range(-6, 6), SUNH - Math.sin(a) * D, -Math.cos(a) * v, 0, Math.sin(a) * v, T, R.chance(0.5) ? C[6] : C[5], 1, { g: 0 });
       }
       if (!hit && t >= HIT) {
         hit = true;
-        lights.add(0, -30, 64, C[5], 0.85, 0.5);
-        lights.add(0, -6, 30, WHITE, 0.8, 0.12);
+        lights.addAt(0, 0, 0, -30, 64, C[5], 0.85, 0.5);
+        lights.addAt(0, 0, 0, -6, 30, WHITE, 0.8, 0.12);
         for (let i = 0; i < 26; i++) {
           const a = R.range(0, TAU), sp = R.range(50, 140);
           fly.spawn(P.SPARK, R.range(-3, 3), R.range(-2, 2), 2, Math.cos(a) * sp, Math.sin(a) * sp, R.range(60, 180), R.range(0.25, 0.6));
         }
       }
-      if (t > HIT && t < SHUT + 0.1 && R.chance(0.35)) {
+      if (t > HIT && t < SHUT + 0.1 && R.chance(0.35 * dt30)) {
         const g = R.range(0, TAU), r = RX * (R.chance(0.5) ? 1 : 0.72);
         fly.spawn(P.EMBER, Math.cos(g) * r, Math.sin(g) * r, 1, R.range(-6, 6), R.range(-4, 4), R.range(12, 30), R.range(0.5, 0.8), C[5], 1);
       }
-      if (t > HIT && t < FOLD && R.chance(0.05)) fly.spawn(P.STAR, R.range(-40, 40), R.range(-20, 20), R.range(20, 160), 0, 0, -R.range(2, 8), R.range(0.3, 0.6), R.chance(0.5) ? WHITE : C[6], R.range(0.8, 1.8), { g: 0 });
+      if (t > HIT && t < FOLD && R.chance(0.05 * dt30)) fly.spawn(P.STAR, R.range(-40, 40), R.range(-20, 20), R.range(20, 160), 0, 0, -R.range(2, 8), R.range(0.3, 0.6), R.chance(0.5) ? WHITE : C[6], R.range(0.8, 1.8), { g: 0 });
       if (!shut && t >= SHUT) {
         shut = true;
-        lights.add(0, -60, 70, C[5], 0.7, 0.35);
+        lights.addAt(0, 0, 0, -60, 70, C[5], 0.7, 0.35);
         for (let i = 0; i < 12; i++) fly.spawn(P.STAR, R.range(-4, 4), R.range(-3, 3), R.range(10, 170), R.range(-25, 25), R.range(-12, 12), R.range(-10, 10), R.range(0.4, 0.8), R.chance(0.5) ? WHITE : C[6], R.range(0.8, 2), { g: 0 });
       }
       if (!glinted && t >= LIFT) {
         glinted = true;
-        lights.add(0, -SUNH, 40, WHITE, 0.6, 0.2);
+        lights.addAt(0, 0, 0, -SUNH, 40, WHITE, 0.6, 0.2);
       }
       fly.update(dt);
       feathers.update(dt);
@@ -118,7 +119,42 @@ export function create(o) {
       feathers.draw(p, WING, "back");
       fly.draw(p, (q) => q.z < 0);
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        sigil(p, true);
+        sigil(p, false);
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) {
+          const o0 = fp(0, 0) || { x: 0, y: 0, dvz: 0 };
+          shiftAt(p, o0.x, o0.y, o0.dvz + 0.08, () => {
+            fan(p, false);
+            feathers.draw(p, WING, "back");
+          });
+          if (shape && t > HIT - 0.05 && t < SHUT + 0.2) {
+            const k = smooth(HIT - 0.05, HIT + 0.1, t) * (1 - smooth(SHUT - 0.1, SHUT + 0.2, t));
+            shiftAt(p, o0.x, o0.y, o0.dvz - 0.02, () => { for (const [x, y] of shape.out) p.light(x, y, C[5], 0.5 * k); });
+          }
+          shiftAt(p, o0.x, o0.y, o0.dvz - 0.08, () => {
+            fan(p, true);
+            for (const m of motes) {
+              const y = -HT + ((((m.y * HT + t * m.v) % HT) + HT) % HT) + m.z * FL, x = m.x + Math.sin(t * m.f + m.ph) * m.amp, I = lightAt(x, y);
+              if (I < 0.2) continue;
+              p.dot(x, y, I > 0.7 ? WHITE : C[6], Math.min(1, I * 1.3));
+              p.light(x, y, C[5], 0.4 * Math.min(1, I));
+            }
+            sun(p);
+            if (t > HIT - 0.02 && t < HIT + 0.25) sparkle(p, 0, -3, 12 * (1 - (t - HIT) / 0.25), WHITE, C[5], 0.7);
+            if (t > SHUT && t < SHUT + 0.2) sparkle(p, 0, -3, 8 * (1 - (t - SHUT) / 0.2), WHITE, C[5], 0.5);
+            feathers.draw(p, WING, "front");
+          });
+          fly.draw3D(p, fp);
+          lights.draw(p, fp);
+          return;
+        }
+      }
       sigil(p, false);
       // the target, lit by the shafts pouring on it
       if (shape && t > HIT - 0.05 && t < SHUT + 0.2) {

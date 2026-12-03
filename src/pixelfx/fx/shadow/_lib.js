@@ -6,6 +6,7 @@
 // light that black shapes cut, smoke lit from one side, violet flame, obsidian slivers, ink drops.
 
 import { hex, mix, ramp, clamp, noise, WHITE, GRAVITY } from "../../core/index.js";
+import { FLOOR, setDepth, shiftAt } from "../_iso.js";
 
 /** Dark magic, dark to bright: void black, deep violet, a white-lilac edge. */
 export const VOID = ["#06040b", "#150c26", "#2a1150", "#461a84", "#6f2cc0", "#9d5cec", "#cfa6ff", "#f6eaff"];
@@ -183,7 +184,14 @@ export class Puffs {
     this.floor = o.floor ?? null;
   }
   spawn(k, x, y, vx, vy, life, size, delay = 0, smokes = false) {
-    this.list.push({ k, x, y, vx, vy, life, max: life, size, delay, smokes, seed: this.R.next() * 100 });
+    const q = { k, x, y, vx, vy, life, max: life, size, delay, smokes, seed: this.R.next() * 100 };
+    this.list.push(q);
+    return q;
+  }
+  spawnAt(fx, fz, k, x, y, vx, vy, life, size, delay = 0, smokes = false) {
+    const q = this.spawn(k, x, y, vx, vy, life, size, delay, smokes);
+    q.fx = fx; q.fz = fz;
+    return q;
   }
   get count() {
     return this.list.length;
@@ -198,7 +206,10 @@ export class Puffs {
         continue;
       }
       if ((q.life -= dt) <= 0) {
-        if (q.k === PK.FLAME && q.smokes) this.spawn(PK.SOOT, q.x, q.y - 1, q.vx * 0.5, q.vy * 0.5 - 6, this.R.range(0.9, 1.6), q.size * 1.25);
+        if (q.k === PK.FLAME && q.smokes) {
+          const s = this.spawn(PK.SOOT, q.x, q.y - 1, q.vx * 0.5, q.vy * 0.5 - 6, this.R.range(0.9, 1.6), q.size * 1.25);
+          if (q.fx !== undefined) { s.fx = q.fx; s.fz = q.fz; }
+        }
         this.list.splice(i, 1);
         continue;
       }
@@ -223,42 +234,57 @@ export class Puffs {
     }
   }
   draw(p, kind, light = null) {
-    const F = this.F, n = F.length;
     for (const q of this.list) {
       if (q.delay > 0 || q.k !== kind) continue;
-      const k = q.life / q.max, age = 1 - k, x = q.x, y = q.y;
-      if (q.k === PK.FLAME) {
-        // a ball of flame: a darker rim, a lit core up and left, a tongue on top, a hot heart while young
-        const heat = Math.min(0.999, Math.pow(age, 0.62) + (q.seed % 1) * 0.1), idx = Math.min(n - 2, Math.floor(heat * (n - 1)));
-        const r = q.size * (0.55 + 0.45 * Math.min(1, age * 7)) * (1 - age * 0.55), c = F[idx];
-        if (idx >= n - 3) p.disc(x, y, r, c, Math.min(1, k * 3) * 0.8);
-        else {
-          p.circle(x, y, r, F[Math.min(n - 1, idx + 2)]);
-          p.circle(x - r * 0.16, y - r * 0.22, r * 0.78, c);
-          if (r > 1.6) p.circle(x, y - r * 0.9, r * 0.42, c);
-          if (idx <= 3 && r > 1.8) p.circle(x - r * 0.28, y - r * 0.34, r * 0.36, F[Math.max(0, idx - 1)]);
-          if (idx < 6) p.glow(x, y, r * 2.4 + 2, c, 0.2 * k);
-        }
-        continue;
-      }
-      // soot: a soft body and a denser core, a dim cap on top, and lit from the side facing the light by two
-      // discs pushed toward it (a soft wash over the near half, a brighter lip at its edge)
-      const r = q.size * (0.65 + Math.min(1, age * 2.5) * 0.45 + age * 0.45);
-      const a = Math.min(1, age * 10) * Math.min(1, k * 2.2) * 0.72, body = mix(this.soot[0], this.soot[1], age);
-      // one pass for the body: thinner at the edge, denser in the core (two layers' worth)
-      const edge = a * 0.5, core = 1 - (1 - a * 0.5) * (1 - a * 0.62);
-      p.disc(x, y + r * 0.06, r, body, (d) => (d < 0.72 ? core : edge));
-      const lk = light ? light.k : 0;
-      if (lk < 0.5) p.disc(x - r * 0.2, y - r * 0.32, r * 0.48, this.cap, a * 0.32 * (1 - age * 0.7) * (1 - lk * 2));
-      if (lk <= 0.02) continue;
-      const lx = light.x - x, ly = light.y - y, dl = Math.sqrt(lx * lx + ly * ly) || 1, ux = lx / dl, uy = ly / dl;
-      const lit = Math.min(1, light.k * clamp(1.3 - dl / light.reach)) * a;
-      if (lit <= 0.02) continue;
-      const [hot, warm, dim] = this.rim;
-      p.disc(x + ux * r * 0.26, y + uy * r * 0.26, r * 0.72, dim, lit * 0.55);
-      p.disc(x + ux * r * 0.5, y + uy * r * 0.5, r * 0.46, warm, lit * 0.5);
-      if (r > 3) p.disc(x + ux * r * 0.68, y + uy * r * 0.68, r * 0.24, hot, lit * 0.4);
+      this._drawOne(p, q, q.x, q.y, light);
     }
+  }
+  draw3D(p, fp, kind, light = null) {
+    if (!fp) return this.draw(p, kind, light);
+    const items = [];
+    for (const q of this.list) {
+      if (q.delay > 0 || q.k !== kind) continue;
+      const fx = q.fx ?? 0, fz = q.fz ?? 0, pt = fp(fx, fz);
+      if (pt) items.push({ q, pt, dx: pt.x - fx, dy: pt.y - fz * FLOOR });
+    }
+    items.sort((a, b) => b.pt.dvz - a.pt.dvz);
+    const prevD = p.depthByte;
+    for (const it of items) {
+      setDepth(p, it.pt.dvz);
+      this._drawOne(p, it.q, it.q.x + it.dx, it.q.y + it.dy, light ? { ...light, x: light.x + it.dx, y: light.y + it.dy } : null);
+    }
+    p.depthByte = prevD;
+  }
+  _drawOne(p, q, x, y, light) {
+    const F = this.F, n = F.length;
+    const k = q.life / q.max, age = 1 - k;
+    if (q.k === PK.FLAME) {
+      const heat = Math.min(0.999, Math.pow(age, 0.62) + (q.seed % 1) * 0.1), idx = Math.min(n - 2, Math.floor(heat * (n - 1)));
+      const r = q.size * (0.55 + 0.45 * Math.min(1, age * 7)) * (1 - age * 0.55), c = F[idx];
+      if (idx >= n - 3) p.disc(x, y, r, c, Math.min(1, k * 3) * 0.8);
+      else {
+        p.circle(x, y, r, F[Math.min(n - 1, idx + 2)]);
+        p.circle(x - r * 0.16, y - r * 0.22, r * 0.78, c);
+        if (r > 1.6) p.circle(x, y - r * 0.9, r * 0.42, c);
+        if (idx <= 3 && r > 1.8) p.circle(x - r * 0.28, y - r * 0.34, r * 0.36, F[Math.max(0, idx - 1)]);
+        if (idx < 6) p.glow(x, y, r * 2.4 + 2, c, 0.2 * k);
+      }
+      return;
+    }
+    const r = q.size * (0.65 + Math.min(1, age * 2.5) * 0.45 + age * 0.45);
+    const a = Math.min(1, age * 10) * Math.min(1, k * 2.2) * 0.72, body = mix(this.soot[0], this.soot[1], age);
+    const edge = a * 0.5, core = 1 - (1 - a * 0.5) * (1 - a * 0.62);
+    p.disc(x, y + r * 0.06, r, body, (d) => (d < 0.72 ? core : edge));
+    const lk = light ? light.k : 0;
+    if (lk < 0.5) p.disc(x - r * 0.2, y - r * 0.32, r * 0.48, this.cap, a * 0.32 * (1 - age * 0.7) * (1 - lk * 2));
+    if (lk <= 0.02) return;
+    const lx = light.x - x, ly = light.y - y, dl = Math.sqrt(lx * lx + ly * ly) || 1, ux = lx / dl, uy = ly / dl;
+    const lit = Math.min(1, light.k * clamp(1.3 - dl / light.reach)) * a;
+    if (lit <= 0.02) return;
+    const [hot, warm, dim] = this.rim;
+    p.disc(x + ux * r * 0.26, y + uy * r * 0.26, r * 0.72, dim, lit * 0.55);
+    p.disc(x + ux * r * 0.5, y + uy * r * 0.5, r * 0.46, warm, lit * 0.5);
+    if (r > 3) p.disc(x + ux * r * 0.68, y + uy * r * 0.68, r * 0.24, hot, lit * 0.4);
   }
 }
 

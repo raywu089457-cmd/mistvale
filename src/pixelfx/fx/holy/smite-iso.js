@@ -11,7 +11,7 @@
 // 1 px = 1 character sprite px (32 x 16 px tiles).
 import { Lights, P, Rng, fit, sparkle, band, bolt, clamp, smooth, seg, lerp, ease, TAU, WHITE, hex, mix, scale, GRAVITY } from "../../core/index.js";
 import { GOLD, oval, shapeOf } from "./_lib.js";
-import { Fly3 } from "../_iso.js";
+import { Fly3, setDepth, shiftAt } from "../_iso.js";
 
 export const meta = {
   name: "Smite (iso)",
@@ -21,7 +21,7 @@ export const meta = {
   origin: [118, 172],
   duration: 2.8,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: GOLD, stone: "#5a5066", seed: 9 },
@@ -49,15 +49,16 @@ export function create(o) {
   return {
     update(dt) {
       t += dt;
-      if (t < MARK && R.chance(0.25)) fly.spawn(P.STAR, R.range(-10, 10), R.range(-6, 6), R.range(0, 18), 0, 0, R.range(4, 12), R.range(0.2, 0.4), R.chance(0.5) ? WHITE : C[6], R.range(0.5, 1.2));
-      if (t > MARK && t < HIT && tipY(t) > TOP + 50 && R.chance(0.6)) {
+      const dt30 = Math.min(1, dt * 120);
+      if (t < MARK && R.chance(0.25 * dt30)) fly.spawn(P.STAR, R.range(-10, 10), R.range(-6, 6), R.range(0, 18), 0, 0, R.range(4, 12), R.range(0.2, 0.4), R.chance(0.5) ? WHITE : C[6], R.range(0.5, 1.2));
+      if (t > MARK && t < HIT && tipY(t) > TOP + 50 && R.chance(0.6 * dt30)) {
         const a = R.range(0, TAU);
         fly.spawn(P.MOTE, Math.cos(a) * 6, Math.sin(a) * 6, -tipY(t) + R.range(4, 30), Math.cos(a) * 20, Math.sin(a) * 15, R.range(10, 40), R.range(0.15, 0.3), C[6], 0.7, { g: 0 });
       }
       if (!hit && t >= HIT) {
         hit = true;
-        lights.add(0, -24, 92, C[5], 1, 0.6);
-        lights.add(0, -8, 40, WHITE, 0.9, 0.12);
+        lights.addAt(0, 0, 0, -24, 92, C[5], 1, 0.6);
+        lights.addAt(0, 0, 0, -8, 40, WHITE, 0.9, 0.12);
         // everything thrown out of the hit goes every way round and comes down at its own depth
         for (let i = 0; i < 60; i++) {
           const a = R.range(0, TAU), sp = R.range(70, 180);
@@ -83,7 +84,7 @@ export function create(o) {
         for (let i = 0; i < 4; i++) fly.spawn(P.SMOKE, R.range(-4, 4), R.range(-3, 3), R.range(2, 8), R.range(-8, 8), R.range(-5, 5), R.range(20, 45), R.range(1.2, 1.8), mix(dust, C[5], 0.25), R.range(4, 6), { delay: R.range(0.05, 0.3) });
       }
       // the cracks spit embers while they're hot
-      if (t > HIT && t < HIT + 1.3 && R.chance(0.5)) {
+      if (t > HIT && t < HIT + 1.3 && R.chance(0.5 * dt30)) {
         const c = R.pick(cracks), q = R.pick(c.pts);
         if (R.chance(0.75)) fly.spawn(P.EMBER, q[0], q[1], 1, R.range(-8, 8), R.range(-5, 5), R.range(15, 35), R.range(0.5, 0.9), C[5]);
         else fly.spawn(P.STAR, q[0], q[1], 2, 0, 0, R.range(4, 12), R.range(0.3, 0.6), R.chance(0.5) ? WHITE : C[6], R.range(0.8, 1.8));
@@ -118,7 +119,79 @@ export function create(o) {
       fly.draw(p, (q) => q.z < 0);
       for (const b of chips) if (b.z < 0) chip(p, b);
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        if (t < HIT) {
+          const u = seg(t, 0, MARK), k = smooth(0, 0.08, t), spin = t * 3, rr = lerp(26, 8, ease.inOutCubic(u));
+          oval(p, 0, 0, rr, rr * FL, (g) => (Math.sin(g * 4 + spin) > 0 ? WHITE : C[5]), k * (0.65 + 0.35 * Math.sin(t * 40)));
+          oval(p, 0, 1, rr, rr * FL, C[3], k * 0.6, (g) => Math.sin(g) > 0);
+          p.glow(0, 0, 14 + 10 * u, C[5], 0.5 * k);
+        }
+        crack(p, false);
+        crack(p, true);
+        wave(p, true);
+        wave(p, false);
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) {
+          const prevDepth = p.depthByte;
+          const o0 = fp(0, 0) || { x: 0, y: 0, dvz: 0 };
+          shiftAt(p, o0.x, o0.y, o0.dvz - 0.08, () => {
+            if (t < HIT) {
+              const u = seg(t, 0, MARK), spin = t * 3;
+              const L = (3 + 8 * ease.outBack(clamp(t / 0.2), 2)) * (t > MARK ? 1 + 0.6 * seg(t, MARK, HIT) : 1);
+              for (let i = 0; i < 4; i++) {
+                const a = spin * 0.3 + (i * Math.PI) / 2, len = i % 2 ? L * 0.6 : L;
+                p.line(0, -2, Math.cos(a) * len, -2 + Math.sin(a) * len, (v) => (v < 0.4 ? WHITE : C[5]), (v) => 1.2 - v);
+              }
+              p.px(0, -2, WHITE);
+              p.glowLine(0, TOP + 6, 0, -2, 5, C[4], 0.12 * u);
+            }
+            if (shape && t >= HIT) {
+              if (t < HIT + 0.07) p.mask(o.actor.mask, o.actor.x, o.actor.y, WHITE);
+              const h = clamp(1 - (t - HIT) / 1.4);
+              if (h > 0) for (const [x, y] of shape.out) p.light(x, y, C[5], 0.35 * h * clamp(1 + y / 30));
+            }
+            hammer(p);
+            const ai = seg(t, HIT + 0.04, HIT + 0.55);
+            if (t > HIT + 0.04 && ai < 1) {
+              const w = 1 + 4 * Math.pow(1 - ai, 2);
+              p.beam(0, TOP + 4, 0, -4, w, (u, v) => (v < 0.5 ? WHITE : C[5]), (u) => (0.3 + 0.7 * u) * (1 - ai * 0.5));
+              p.glowLine(0, TOP + 16, 0, -6, 10, C[5], 0.4 * (1 - ai));
+            }
+            const d = seg(t, HIT, HIT + 0.28);
+            if (t >= HIT && d < 1) {
+              const r = 8 + 40 * ease.outCubic(d), n = Math.ceil(r * 5);
+              for (let j = 0; j <= n; j++) {
+                const g = Math.PI * (j / n), x = Math.cos(g) * r, y = -Math.sin(g) * r * 1.118;
+                p.dot(x, y, d < 0.2 || j % 3 ? WHITE : C[5], 1.1 - d);
+                if (j % 4 === 0) p.glow(x, y, 8, C[5], 0.3 * (1 - d));
+              }
+            }
+            if (t >= HIT && t < HIT + 0.07) {
+              p.circle(0, -6, 16, WHITE);
+              p.circle(0, -6, 19, C[6], 0.6);
+            }
+            if (t >= HIT && t < HIT + 0.25) sparkle(p, 0, -8, 16 * (1 - (t - HIT) / 0.25), WHITE, C[5], 0.7);
+          });
+          const clist = [];
+          for (const b of chips) {
+            const pt = fp(b.x, b.z);
+            if (pt) clist.push({ b, pt });
+          }
+          clist.sort((a, b) => b.pt.dvz - a.pt.dvz);
+          for (const { b, pt } of clist) {
+            setDepth(p, pt.dvz);
+            chipAt(p, b, pt.x, pt.y - b.h);
+          }
+          fly.draw3D(p, fp);
+          lights.draw(p, fp);
+          p.depthByte = prevDepth;
+          return;
+        }
+      }
       crack(p, true);
       // the mark: a glint on the floor and a 2:1 ring closing on it
       if (t < HIT) {
@@ -214,7 +287,10 @@ export function create(o) {
 
   // a chip of stone: lit side, shaded side, outline; it crumbles smaller over its last moments
   function chip(p, b) {
-    const r = 0.6 + b.s * 0.7 * Math.min(1, b.life / 0.4), x0 = b.x, y0 = b.z * FL - b.h, lx = Math.cos(b.a) * r * 0.4, ly = Math.sin(b.a) * r * 0.4;
+    chipAt(p, b, b.x, b.z * FL - b.h);
+  }
+  function chipAt(p, b, x0, y0) {
+    const r = 0.6 + b.s * 0.7 * Math.min(1, b.life / 0.4), lx = Math.cos(b.a) * r * 0.4, ly = Math.sin(b.a) * r * 0.4;
     p.shade(x0 - r - 1, y0 - r - 1, x0 + r + 1, y0 + r + 1, (x, y, out) => {
       const dx = x - x0, dy = y - y0, d = Math.hypot(dx * 1.2, dy);
       if (d > r + 0.9) return;

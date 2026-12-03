@@ -14,7 +14,7 @@
 //     where it was kicked from.
 // 1 px = 1 character sprite px. aim is a floor angle: 0 = screen right, PI/2 = down the screen toward the viewer.
 import { Rng, fit, clamp, smooth, ease, TAU, WHITE, hex, sparkle } from "../../core/index.js";
-import { FLOOR, bandFloor } from "../_iso.js";
+import { FLOOR, setDepth, shiftAt } from "../_iso.js";
 import { swing, slash, slashEnd, onSwing, sliver } from "./_lib.js";
 
 export const meta = {
@@ -25,7 +25,7 @@ export const meta = {
   origin: [100, 150],
   duration: 0.56,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   actor: 2,
@@ -78,8 +78,9 @@ export function create(o) {
   // ---- the floor: dust kicked up at the start, grit hopping in 3-D, a faint scuff and the light of the strike ----
   const PUFFS = [];
   for (let i = 0; i < 10; i++) {
-    const [x, y] = P(3 + R.range(0, 8), R.range(-4, 4), 0);
-    PUFFS.push({ x, y, t0: R.range(0, 0.035), life: R.range(0.26, 0.44), r: R.range(2, 3.4), rise: R.range(8, 18), drift: R.range(-6, 6) });
+    const du = 3 + R.range(0, 8), dv = R.range(-4, 4);
+    const [x, y] = P(du, dv, 0);
+    PUFFS.push({ u: du, v: dv, x, y, t0: R.range(0, 0.035), life: R.range(0.26, 0.44), r: R.range(2, 3.4), rise: R.range(8, 18), drift: R.range(-6, 6) });
   }
   const GRIT = [];
   for (let i = 0; i < 3; i++) {
@@ -222,12 +223,142 @@ export function create(o) {
     }
   };
 
+  const hitAirDraw = (p, t, fade) => {
+    const q = t - HIT;
+    const g = t - (HIT - 0.02);
+    if (g > 0) {
+      const k = (1 - smooth(0.06, 0.14, t)) * 0.26;
+      if (k > 0) sparkle(p, tip.x, tip.y, 1 + ease.outBack(clamp(g / 0.03)), C[6], WHITE, k * fade);
+    }
+    if (q < 0) return;
+    const k = q / 0.2;
+    if (k < 1) {
+      for (const r of RING) {
+        if (k > 0.35 + r.g * 0.5) continue;
+        const rr = 2 + 8 * ease.outCubic(k) * r.g;
+        const c = k < 0.25 ? WHITE : C[6];
+        p.dot(tip.x + Math.cos(r.a) * rr, tip.y + Math.sin(r.a) * rr, c, 0.42 * (1 - k) * fade);
+      }
+      p.glow(tip.x, tip.y, 14, C[4], 0.16 * (1 - k) * fade);
+    }
+    const m = 1 - smooth(0.04, 0.24, q);
+    if (m > 0) {
+      const hot = 1 - smooth(0.015, 0.14, q);
+      const arm = 2 + Math.round(2 * hot);
+      p.px(tip.x, tip.y, WHITE);
+      for (let d = 1; d <= arm; d++) {
+        const c = d > arm * 0.6 ? C[5] : C[6];
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) p.px(tip.x + dx * d, tip.y + dy * d, c);
+      }
+      if (hot > 0.1) p.glow(tip.x, tip.y, 4 + 4 * hot, hot > 0.4 ? WHITE : C[5], 0.3 * hot * m * fade);
+    }
+    if (q >= 0.03 && q < 0.17) {
+      const e = (q - 0.03) / 0.14;
+      for (const s of SLIVERS) sliver(p, tip.x, tip.y, s.a, s.r + s.v * (q - 0.03), s.arc * (1 - 0.4 * e), e < 0.45 ? C[6] : C[5], 1 - e);
+    }
+    for (const w of TWINKLES) {
+      const a = q - w.t0;
+      if (a <= 0 || a >= w.life) continue;
+      sparkle(p, tip.x + Math.cos(w.a) * w.r, tip.y + Math.sin(w.a) * w.r, 2, C[5], WHITE, 0.25 * Math.sin((a / w.life) * Math.PI) * fade);
+    }
+    for (const s of SPARKS) {
+      const age = t - s.t0;
+      if (age < 0 || age >= s.life) continue;
+      const x = s.x + s.vx * age, y = s.y + s.vy * age + 0.5 * 400 * age * age;
+      if (y > -0.5) continue;
+      const kk = 1 - age / s.life, sp = Math.hypot(s.vx, s.vy + 400 * age) || 1, len = Math.min(6, 1.6 + sp * 0.018);
+      p.line(x - (s.vx / sp) * len, y - ((s.vy + 400 * age) / sp) * len, x, y, kk > 0.55 ? C[6] : C[4], 0.9 * kk * fade);
+      if (kk > 0.5) p.glow(x, y, 3, C[4], 0.1 * kk * fade);
+    }
+  };
+
   return {
     update(dt) { T += dt; },
-    draw(p, tt) {
+    draw(p, tt, opts) {
       const t = tt ?? T;
       const fade = 1 - smooth(0.48, 0.54, t);
       if (fade <= 0) return;
+      const part = opts?.part;
+      if (part === "floor-decal") {
+        for (const q of SCUFF) p.dot(q.x, q.y, q.c, q.k * fade);
+        if (t < 0.46) {
+          p.glow(GX, GY, 13, C[2], 0.12 * (1 - smooth(0.06, 0.46, t)) * fade);
+          p.glow(AX, AY, 9, C[2], 0.09 * (1 - smooth(0.1, 0.4, t)) * fade);
+        }
+        for (const b of GRIT) {
+          const age = t - b.t0;
+          if (age < 0 || age > b.life - b.t0) continue;
+          const [u, v, h] = tossAt(b, age);
+          if (h > 0.4) continue;
+          const [x, y] = P(u, v, 0), k = clamp(1 - age / (b.life - b.t0));
+          p.dot(x, y, C[2], 0.7 * k * fade);
+        }
+        for (const b of MINTS) {
+          const age = t - b.t0;
+          if (age < 0 || age > b.life - b.t0) continue;
+          const [u, v, h] = tossAt(b, age);
+          if (h > 0.4) continue;
+          const [x, y] = P(u, v, 0), kk = clamp(1 - age / (b.life - b.t0));
+          p.dot(x, y, C[2], 0.6 * kk * fade);
+        }
+        return;
+      }
+      if (part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject, o0 = fp(0, 0);
+        const fpUV = (u, v) => fp(u * ca - v * sa, u * sa + v * ca);
+        const items = [];
+        for (const q of PUFFS) {
+          const age = t - q.t0;
+          if (age < 0 || age > q.life) continue;
+          const pt = fpUV(q.u, q.v);
+          if (!pt) continue;
+          const k = age / q.life;
+          items.push({ dvz: pt.dvz, draw: () => { setDepth(p, pt.dvz); p.disc(pt.x + q.drift * k, pt.y - q.rise * ease.outCubic(k), q.r + age * 8, DUST, 0.4 * (1 - k) * (1 - k)); } });
+        }
+        for (const b of GRIT) {
+          const age = t - b.t0;
+          if (age < 0 || age > b.life - b.t0) continue;
+          const [u, v, h] = tossAt(b, age);
+          if (h <= 0.4) continue;
+          const pt = fpUV(u, v);
+          if (!pt) continue;
+          items.push({ dvz: pt.dvz, draw: () => { setDepth(p, pt.dvz); p.px(pt.x, pt.y - h, age < 0.04 ? WHITE : age < 0.12 ? C[5] : C[3]); } });
+        }
+        if (o0) {
+          items.push({
+            dvz: o0.dvz,
+            draw: () => shiftAt(p, o0.x, o0.y, o0.dvz, () => {
+              slash(p, A, t);
+              rim(p, t);
+              hitAirDraw(p, t, fade);
+            }),
+          });
+        }
+        for (const b of MINTS) {
+          const age = t - b.t0;
+          if (age < 0 || age > b.life - b.t0) continue;
+          const [u, v, h] = tossAt(b, age);
+          if (h <= 0.4) continue;
+          const pt = fpUV(u, v);
+          if (!pt) continue;
+          const kk = clamp(1 - age / (b.life - b.t0));
+          items.push({
+            dvz: pt.dvz,
+            draw: () => {
+              setDepth(p, pt.dvz);
+              const x = pt.x, y = pt.y - h;
+              p.px(x, y, age < 0.05 ? WHITE : age < 0.15 ? C[5] : b.c);
+              if (age < 0.1) p.glow(x, y, 3, C[4], 0.12 * kk * fade);
+            },
+          });
+        }
+        items.sort((a, b) => b.dvz - a.dvz);
+        const prevDepth = p.depthByte;
+        for (const it of items) it.draw();
+        p.depthByte = prevDepth;
+        return;
+      }
+      // 2D fallback
       floorDraw(p, t, fade);
       slash(p, A, t);
       rim(p, t);

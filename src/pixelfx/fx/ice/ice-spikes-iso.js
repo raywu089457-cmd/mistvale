@@ -18,7 +18,7 @@
 // glint, the floor frosting behind) is adapted from Sprite Fusion's open-source ice
 // (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
 import { Particles, Lights, P, Rng, fit, sparkle, clamp, smooth, seg, ease, rand, noise, noise2, TAU, WHITE, GRAVITY } from "../../core/index.js";
-import { Panes, blade, splitPoly, SPIKE_KIND } from "./_lib.js";
+import { Panes, blade, splitPoly, SPIKE_KIND, encodeDvz, setDepth } from "./_lib.js";
 import { pixelSet, setPx, drawSet } from "../_iso.js";
 
 export const meta = {
@@ -29,7 +29,7 @@ export const meta = {
   origin: [240, 162],
   duration: 3,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], reach: 172, height: 56, dir: 0, seed: 3, style: -1 },
@@ -153,20 +153,20 @@ export function create(o) {
       if (t - dt <= START && t > START) {
         for (let i = 0; i < 4; i++) {
           const v = R.range(10, 60), side = R.range(-15, 15), x = wx(R.range(0, 6), 0), z = wz(R.range(0, 6), 0);
-          ps.spawn(P.VAPOUR, x, z * FL - R.range(0, 3), DX * v + AX * side, (DZ * v + AZ * side) * FL - R.range(2, 12), R.range(0.4, 0.7), C[6], R.range(2, 3.2));
+          ps.spawnAt(x, z, P.VAPOUR, x, z * FL - R.range(0, 3), DX * v + AX * side, (DZ * v + AZ * side) * FL - R.range(2, 12), R.range(0.4, 0.7), C[6], R.range(2, 3.2));
         }
-        lights.add(wx(4, 0), wz(4, 0) * FL - 4, 26, C[5], 0.6, 0.25);
+        lights.addAt(wx(4, 0), wz(4, 0), wx(4, 0), wz(4, 0) * FL - 4, 26, C[5], 0.6, 0.25);
       }
       // the running head throws frost forward: streaks along the floor, motes, vapour
       const fr = front(t);
       if (t > START && fr < REACH - 1) {
         const hx = wx(fr, 0), hz = wz(fr, 0);
         if (R.chance(0.5)) {
-          const back = R.range(4, 12), v = R.range(40, 80);
-          ps.spawn(P.STREAK, wx(fr - back, R.range(-2, 2)), wz(fr - back, 0) * FL - R.range(1, 3), DX * v, DZ * v * FL - R.range(0, 6), R.range(0.08, 0.14), R.chance(0.5) ? C[6] : WHITE);
+          const back = R.range(4, 12), v = R.range(40, 80), sx = wx(fr - back, R.range(-2, 2)), sz = wz(fr - back, 0);
+          ps.spawnAt(sx, sz, P.STREAK, sx, sz * FL - R.range(1, 3), DX * v, DZ * v * FL - R.range(0, 6), R.range(0.08, 0.14), R.chance(0.5) ? C[6] : WHITE);
         }
-        if (R.chance(0.3)) ps.spawn(P.FLAKE, hx, hz * FL - 1, DX * R.range(10, 50), DZ * R.range(10, 50) * FL - R.range(20, 70), R.range(0.5, 0.9), R.chance(0.5) ? WHITE : C[6], R.range(0.5, 1.2));
-        if (R.chance(0.12)) ps.spawn(P.VAPOUR, hx, hz * FL - R.range(0, 3), DX * R.range(20, 60), DZ * R.range(20, 60) * FL - R.range(2, 10), R.range(0.4, 0.7), C[6], R.range(1.6, 2.8));
+        if (R.chance(0.3)) ps.spawnAt(hx, hz, P.FLAKE, hx, hz * FL - 1, DX * R.range(10, 50), DZ * R.range(10, 50) * FL - R.range(20, 70), R.range(0.5, 0.9), R.chance(0.5) ? WHITE : C[6], R.range(0.5, 1.2));
+        if (R.chance(0.12)) ps.spawnAt(hx, hz, P.VAPOUR, hx, hz * FL - R.range(0, 3), DX * R.range(20, 60), DZ * R.range(20, 60) * FL - R.range(2, 10), R.range(0.4, 0.7), C[6], R.range(1.6, 2.8));
       }
       for (const c of clusters) {
         if (c.up || t < c.t0) continue;
@@ -177,16 +177,16 @@ export function create(o) {
           const up = R.range(0.42, 1), sp = R.range(60, 190) * (0.45 + c.H / 44), side = R.range(-0.5, 0.5), fwd = Math.sqrt(1 - up * up) * 0.78;
           shard({ x: cx + R.range(-3, 3), z: cz + R.range(-3, 3), h: 1, vx: (DX * fwd + AX * side) * sp + DX * 25, vz: (DZ * fwd + AZ * side) * sp + DZ * 25, vh: up * sp, drag: 0.6, bounce: 0.3, life: R.range(0.6, 1.1), s: R.range(1.2, 3), c: C[R.int(5, 7)] });
         }
-        ps.spawn(P.VAPOUR, cx, cz * FL - 1, DX * R.range(-10, 40), DZ * R.range(-10, 40) * FL - R.range(2, 10), R.range(0.5, 0.9), C[6], R.range(2.2, 3.4) * (0.6 + c.H / 60));
-        for (let i = 0; i < 2; i++) ps.spawn(P.FLAKE, cx + R.range(-4, 4), cz * FL - R.range(2, c.H * 0.5), DX * R.range(-20, 40), DZ * R.range(-20, 40) * FL - R.range(20, 60), R.range(0.6, 1.1), R.chance(0.5) ? WHITE : C[6], R.range(0.5, 1.3));
+        ps.spawnAt(cx, cz, P.VAPOUR, cx, cz * FL - 1, DX * R.range(-10, 40), DZ * R.range(-10, 40) * FL - R.range(2, 10), R.range(0.5, 0.9), C[6], R.range(2.2, 3.4) * (0.6 + c.H / 60));
+        for (let i = 0; i < 2; i++) ps.spawnAt(cx, cz, P.FLAKE, cx + R.range(-4, 4), cz * FL - R.range(2, c.H * 0.5), DX * R.range(-20, 40), DZ * R.range(-20, 40) * FL - R.range(20, 60), R.range(0.6, 1.1), R.chance(0.5) ? WHITE : C[6], R.range(0.5, 1.3));
         const tip = pose(c.main);
-        if (c.H > 16) ps.spawn(P.STAR, cx + DX * c.main.lean, (cz + DZ * c.main.lean) * FL - c.H * 0.96, 0, -4, R.range(0.3, 0.5), WHITE, R.range(1.4, 2.6), 0.08);
-        lights.add(cx, cz * FL - c.H * 0.4, 16 + c.H * 0.6, C[5], 0.5, 0.18);
+        if (c.H > 16) ps.spawnAt(cx, cz, P.STAR, cx + DX * c.main.lean, (cz + DZ * c.main.lean) * FL - c.H * 0.96, 0, -4, R.range(0.3, 0.5), WHITE, R.range(1.4, 2.6), 0.08);
+        lights.addAt(cx, cz, cx, cz * FL - c.H * 0.4, 16 + c.H * 0.6, C[5], 0.5, 0.18);
         if (big) {
-          lights.add(cx, cz * FL - c.H * 0.5, 54, WHITE, 0.5, 0.14);
+          lights.addAt(cx, cz, cx, cz * FL - c.H * 0.5, 54, WHITE, 0.5, 0.14);
           for (let i = 0; i < 4; i++) {
             const a = R.range(0, TAU), v = R.range(10, 60);
-            ps.spawn(P.VAPOUR, cx + R.range(-6, 6), cz * FL - R.range(0, 4), Math.cos(a) * v, Math.sin(a) * v * FL - R.range(4, 16), R.range(0.6, 1), C[6], R.range(3, 4.5));
+            ps.spawnAt(cx, cz, P.VAPOUR, cx + R.range(-6, 6), cz * FL - R.range(0, 4), Math.cos(a) * v, Math.sin(a) * v * FL - R.range(4, 16), R.range(0.6, 1), C[6], R.range(3, 4.5));
           }
         }
         void tip;
@@ -194,7 +194,7 @@ export function create(o) {
       // while they stand: glints wink on the blades
       if (t > START + RUN && t < TREMBLE && R.chance(0.09)) {
         const b = R.pick(blades), s = pose(b), u = R.range(0.3, 0.95);
-        ps.spawn(P.STAR, s.x + (s.tx - s.x) * u, s.y + (s.ty - s.y) * u, 0, -3, R.range(0.25, 0.5), R.chance(0.6) ? WHITE : C[6], R.range(0.6, 2));
+        ps.spawnAt(b.x, b.z, P.STAR, s.x + (s.tx - s.x) * u, s.y + (s.ty - s.y) * u, 0, -3, R.range(0.25, 0.5), R.chance(0.6) ? WHITE : C[6], R.range(0.6, 2));
       }
       // they shiver: chips fall
       if (!trembled && t >= TREMBLE) {
@@ -210,20 +210,20 @@ export function create(o) {
         for (const b of blades) breakBlade(b);
         for (const c of clusters) {
           const [cx, cz] = ofCluster(c);
-          for (let i = 0; i < 2; i++) ps.spawn(P.VAPOUR, cx + R.range(-6, 6), cz * FL - R.range(1, 8), DX * R.range(-30, 50) + R.range(-10, 10), DZ * R.range(-30, 50) * FL - R.range(4, 18), R.range(0.6, 1.1), C[6], R.range(2.4, 4) * (0.7 + c.H / 60));
-          if (R.chance(0.7)) ps.spawn(P.STAR, cx + R.range(-6, 6), cz * FL - R.range(4, c.H), R.range(-10, 10), -R.range(6, 20), R.range(0.4, 0.8), R.chance(0.5) ? WHITE : C[6], R.range(1, 2.2));
-          for (let i = 0; i < 2; i++) ps.spawn(P.FLAKE, cx + R.range(-6, 6), cz * FL - R.range(4, c.H), DX * R.range(-30, 60), DZ * R.range(-30, 60) * FL - R.range(30, 90), R.range(0.9, 1.5), R.chance(0.6) ? WHITE : C[6], R.range(0.5, 1.5));
-          lights.add(cx, cz * FL - c.H * 0.5, 22 + c.H, WHITE, 0.45, 0.12);
+          for (let i = 0; i < 2; i++) ps.spawnAt(cx, cz, P.VAPOUR, cx + R.range(-6, 6), cz * FL - R.range(1, 8), DX * R.range(-30, 50) + R.range(-10, 10), DZ * R.range(-30, 50) * FL - R.range(4, 18), R.range(0.6, 1.1), C[6], R.range(2.4, 4) * (0.7 + c.H / 60));
+          if (R.chance(0.7)) ps.spawnAt(cx, cz, P.STAR, cx + R.range(-6, 6), cz * FL - R.range(4, c.H), R.range(-10, 10), -R.range(6, 20), R.range(0.4, 0.8), R.chance(0.5) ? WHITE : C[6], R.range(1, 2.2));
+          for (let i = 0; i < 2; i++) ps.spawnAt(cx, cz, P.FLAKE, cx + R.range(-6, 6), cz * FL - R.range(4, c.H), DX * R.range(-30, 60), DZ * R.range(-30, 60) * FL - R.range(30, 90), R.range(0.9, 1.5), R.chance(0.6) ? WHITE : C[6], R.range(0.5, 1.5));
+          lights.addAt(cx, cz, cx, cz * FL - c.H * 0.5, 22 + c.H, WHITE, 0.45, 0.12);
         }
         for (let i = 0; i < 5; i++) {
-          const s = (REACH * (i + 0.5)) / 5;
-          lights.add(wx(s, 0), wz(s, 0) * FL - 18, 40, C[4], 0.4, 0.5);
+          const s = (REACH * (i + 0.5)) / 5, lx = wx(s, 0), lz = wz(s, 0);
+          lights.addAt(lx, lz, lx, lz * FL - 18, 40, C[4], 0.4, 0.5);
         }
       }
       // the shatter's dust settles; glints on the debris
       if (broke && t < SHATTER + 0.8 && R.chance(0.1) && shards.length) {
         const b = R.pick(shards);
-        ps.spawn(P.STAR, b.x, b.z * FL - b.h - 1, 0, -3, R.range(0.2, 0.4), R.chance(0.5) ? WHITE : C[6], R.range(0.6, 1.5));
+        ps.spawnAt(b.x, b.z, P.STAR, b.x, b.z * FL - b.h - 1, 0, -3, R.range(0.2, 0.4), R.chance(0.5) ? WHITE : C[6], R.range(0.6, 1.5));
       }
       // the pieces: toppling through the air; a big one bounces once, then each breaks on the floor into splinters with
       // a puff of ice dust; one that comes to rest gently crumbles where it lies a moment later
@@ -232,7 +232,7 @@ export function create(o) {
         if (q.rest) {
           if ((q.restT = (q.restT ?? 0) + dt) > q.crumble) {
             splinter(q.wx, q.wz, [0, 0], 3);
-            ps.spawn(P.VAPOUR, q.wx, q.wz * FL - 1, R.range(-12, 12), -R.range(2, 8), R.range(0.4, 0.7), C[6], R.range(1.4, 2.2));
+            ps.spawnAt(q.wx, q.wz, P.VAPOUR, q.wx, q.wz * FL - 1, R.range(-12, 12), -R.range(2, 8), R.range(0.4, 0.7), C[6], R.range(1.4, 2.2));
             panes.splice(i, 1);
           }
           continue;
@@ -246,8 +246,8 @@ export function create(o) {
         if (v > 70) {
           q.hits++;
           if (v >= 110) {
-            ps.spawn(P.VAPOUR, q.wx, q.wz * FL - 1, R.range(-20, 20), R.range(-8, 8) * FL - R.range(2, 8), R.range(0.4, 0.7), C[6], R.range(1.4, 2.4));
-            if (R.chance(0.3)) ps.spawn(P.STAR, q.wx, q.wz * FL - 2, 0, -5, R.range(0.2, 0.4), WHITE, R.range(0.8, 1.6));
+            ps.spawnAt(q.wx, q.wz, P.VAPOUR, q.wx, q.wz * FL - 1, R.range(-20, 20), R.range(-8, 8) * FL - R.range(2, 8), R.range(0.4, 0.7), C[6], R.range(1.4, 2.4));
+            if (R.chance(0.3)) ps.spawnAt(q.wx, q.wz, P.STAR, q.wx, q.wz * FL - 2, 0, -5, R.range(0.2, 0.4), WHITE, R.range(0.8, 1.6));
           }
           if (q.hits >= q.brittle) {
             splinter(q.wx, q.wz, [q.vx, q.vz], 3);
@@ -287,7 +287,43 @@ export function create(o) {
       flying(p, false);
       ps.draw(p, "back");
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        frost(p);
+        const k = (1 - smooth(MELT, MELT + 0.9, t)) * smooth(START, START + 0.3, t), fr = front(t);
+        for (let i = 0; i < 6; i++) {
+          const s = (fr * (i + 0.5)) / 6;
+          p.glow(wx(s, 0), wz(s, 0) * FL, 26, C[4], 0.15 * k);
+        }
+        if (fr < REACH && t > START) {
+          const hx = wx(fr, 0), hy = wz(fr, 0) * FL;
+          p.glow(hx, hy, 16, C[6], 0.6);
+          p.glow(hx, hy, 7, WHITE, 0.6);
+        }
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) {
+          const prevDepth = p.depthByte;
+          ps.draw(p, "back", fp);
+          ticks3D(p, fp);
+          drawBlades3D(p, fp);
+          if (t >= FLASH && t < SHATTER + 0.1) {
+            for (const c of clusters) {
+              const s = pose(c.main), pt = fp(c.main.x, c.main.z);
+              if (!pt) continue;
+              setDepth(p, pt.dvz);
+              sparkle(p, pt.x + (s.tx - s.x), pt.y + (s.ty - s.y), 6 * (1 - clamp((t - FLASH) / 0.16)), C[6], C[4], 0.4);
+            }
+          }
+          flying3D(p, fp);
+          ps.draw(p, "front", fp);
+          lights.draw(p, fp);
+          p.depthByte = prevDepth;
+          return;
+        }
+      }
       ticks(p, true);
       drawBlades(p, true);
       // the cold light the frosted floor gives off, along the path behind the head
@@ -378,6 +414,86 @@ export function create(o) {
       const x = b.x, y = b.z * FL - b.h, melt = Math.min(1, b.life / 0.4);
       if (b.kind === 2) {
         // a chunk: lit top left, dark bottom right, a dark rim; it melts smaller where it lies
+        const ramp = [C[1], C[3], C[4], C[6], C[7]], ca = Math.cos(b.a), sa = Math.sin(b.a), sz = b.s * melt, r = Math.ceil(sz) + 1;
+        if (sz < 0.5) continue;
+        for (let py = -r; py <= r; py++)
+          for (let px = -r; px <= r; px++) {
+            const u = (px + 0.5) * ca + (py + 0.5) * sa, v = -(px + 0.5) * sa + (py + 0.5) * ca, d = Math.abs(u) / sz + Math.abs(v) / (sz * 0.62);
+            if (d > 1.3) continue;
+            p.px(Math.round(x) + px, Math.round(y) + py, d > 1 ? ramp[0] : v < 0 ? (u < 0 ? ramp[4] : ramp[3]) : u < 0 ? ramp[2] : ramp[1]);
+          }
+        continue;
+      }
+      const s = b.s * melt, ca = Math.cos(b.a), sa = Math.sin(b.a) * (b.rest ? FL : 1);
+      if (s < 0.4) continue;
+      for (let d = -s / 2; d <= s / 2; d += 0.5) p.px(x + ca * d, y + sa * d, d > s / 2 - 0.6 ? WHITE : b.c);
+    }
+  }
+
+  function ticks3D(p, fp) {
+    if (t <= START) return;
+    for (const k of TICKS) {
+      const age = t - reachedAt(Math.max(0, k.s));
+      if (age <= 0) continue;
+      const L = Math.round(smooth(0, 0.3, age) * k.L * (1 - meltOf(k.s)));
+      if (L <= 0) continue;
+      const pt = fp(k.x, k.y / FL);
+      if (!pt) continue;
+      setDepth(p, pt.dvz);
+      for (let j = 1; j <= L; j++) p.px(pt.x, pt.y - j, j === L ? WHITE : C[5]);
+      if (L > 1) p.px(pt.x + k.side, pt.y - L + 1, C[6]);
+    }
+  }
+
+  function drawBlades3D(p, fp) {
+    if (t >= SHATTER) return;
+    const list = [];
+    for (const b of blades) {
+      const c = b.c;
+      if (t < c.t0) continue;
+      const s = pose(b);
+      if (s.g <= 0) continue;
+      const pt = fp(b.x, b.z);
+      if (!pt) continue;
+      list.push({ b, c, s, pt });
+    }
+    list.sort((a, b) => b.pt.dvz - a.pt.dvz || (a.b.back ? -1 : 1));
+    for (const { b, c, s, pt } of list) {
+      const jx = t >= TREMBLE && t < FLASH ? ((Math.floor(t * 40) + Math.round(c.s)) % 2 ? 1 : 0) : 0;
+      const gl = (t - SHIMMER - c.q * 0.34) / 0.2;
+      const bx = pt.x + jx, by = pt.y;
+      const tx = pt.x + (s.tx - s.x) + jx, ty = pt.y + (s.ty - s.y);
+      setDepth(p, pt.dvz);
+      blade(p, bx, by, tx, ty, b.w, C, { white: s.white, jag: b.jag, style: b.style, dim: b.back ? 1 : 0, glint: gl >= 0 && gl <= 1 ? gl : -1 });
+      if (b.main) {
+        const pop = clamp(1 - (t - c.t0) / 0.15), wh = t >= FLASH;
+        p.glow(bx + (tx - bx) * 0.4, by - c.H * 0.45, c.H * 0.9 + 10, C[4], (0.16 + 0.42 * pop + (wh ? 0.4 : 0)) * (0.85 + 0.15 * Math.sin(t * 3 + c.s)));
+        if (pop > 0) p.glow(bx, by - 2, 14, WHITE, 0.55 * pop);
+      }
+    }
+  }
+
+  function flying3D(p, fp) {
+    const vis = [];
+    for (const q of panes) {
+      const pt = fp(q.wx, q.wz);
+      if (!pt) continue;
+      q.x = pt.x; q.y = pt.y - q.wh; q.depthByte = encodeDvz(pt.dvz); q._dvz = pt.dvz;
+      vis.push(q);
+    }
+    if (vis.length) {
+      vis.sort((a, b) => b._dvz - a._dvz);
+      const all = drawer.list;
+      drawer.list = vis;
+      drawer.draw(p, C);
+      drawer.list = all;
+    }
+    for (const b of shards) {
+      const pt = fp(b.x, b.z);
+      if (!pt) continue;
+      setDepth(p, pt.dvz);
+      const x = pt.x, y = pt.y - b.h, melt = Math.min(1, b.life / 0.4);
+      if (b.kind === 2) {
         const ramp = [C[1], C[3], C[4], C[6], C[7]], ca = Math.cos(b.a), sa = Math.sin(b.a), sz = b.s * melt, r = Math.ceil(sz) + 1;
         if (sz < 0.5) continue;
         for (let py = -r; py <= r; py++)

@@ -14,7 +14,7 @@
 // The healing light (soft column, lit floor ring, motes and bevelled crosses drifting up) is adapted from Sprite
 // Fusion's open-source heal (https://www.spritefusion.com/pixel-art-vfx/heal), MIT License, (c) 2026 Hugo Duprez.
 import { Lights, P, Rng, fit, sparkle, clamp, smooth, ease, lerp, TAU, WHITE } from "../../core/index.js";
-import { Fly3, FLOOR } from "../_iso.js";
+import { Fly3, FLOOR, setDepth, shiftAt } from "../_iso.js";
 import { drawLeaf } from "./_lib.js";
 
 const FL = FLOOR, STEM = 0.42, BUD = 0.75, OPEN = 1.05, LIFT = 1.7, WILT = 2.4, H = 12, NPET = 6;
@@ -28,7 +28,7 @@ export const meta = {
   origin: [62, 108],
   duration: 3.3,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   actor: 2,
   pixels: 1,
@@ -92,8 +92,8 @@ export function create(o) {
       // the flare as it opens
       if (!popped && t >= OPEN - 0.12) {
         popped = true;
-        lights.add(0, heart(), 14, WHITE, 0.18, 0.08);
-        lights.add(0, heart(), 48, Ht[2], 0.26, 0.5);
+        lights.addAt(0, 0, 0, heart(), 14, WHITE, 0.18, 0.08);
+        lights.addAt(0, 0, 0, heart(), 48, Ht[2], 0.26, 0.5);
         for (let i = 0; i < 16; i++) {
           const a = R.range(0, TAU), sp = R.range(35, 95);
           fly.spawn(P.MOTE, Math.cos(a) * 3, Math.sin(a) * 3, H + R.range(-1, 4), Math.cos(a) * sp, Math.sin(a) * sp, R.range(20, 55), R.range(0.5, 0.9), R.chance(0.5) ? Ht[3] : C[7], 0.7);
@@ -145,8 +145,83 @@ export function create(o) {
       fly.draw(p, (q) => q.z < 0);
     },
 
-    draw(p) {
+    draw(p, tt, opts) {
       if (t >= END) return;
+      if (opts?.part === "floor-decal") {
+        floorLight(p);
+        return;
+      }
+      if (opts?.part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject;
+        const o0 = fp(0, 0);
+        if (o0) {
+          const top = stem()[8], g = grow();
+          const bloom = smooth(OPEN - 0.15, OPEN + 0.2, t) * (1 - smooth(WILT, WILT + 0.5, t));
+          if (t > BUD - 0.05) {
+            shiftAt(p, o0.x, o0.y, o0.dvz + 0.12, () => {
+              for (const q of petals) if (Math.sin(q.az) < 0 && !q.gone) petal(p, q);
+            });
+          }
+          shiftAt(p, o0.x, o0.y, o0.dvz, () => {
+            if (A?.mask && bloom > 0) {
+              for (let row = 0; row < A.mask.h; row++)
+                for (let col = 0; col < A.mask.w; col++) if (A.mask.data[row * A.mask.w + col]) p.light(A.x + col, A.y + row, C[5], 0.16 * bloom);
+            }
+            if (g > 0.02) {
+              for (let i = 1; i < 9; i++) {
+                const a = stem()[i - 1], b = stem()[i];
+                if (b.y > 0) continue;
+                p.line(a.x, a.y, b.x, b.y, C[6]);
+                p.line(a.x + 1, a.y, b.x + 1, b.y, C[3]);
+              }
+              for (const [i, sd, d] of [[3, -1, 0.1], [6, 1, 0.22]]) {
+                const lk = ease.outBack(clamp((t - d - 0.12) / 0.3), 1.6) * (1 - smooth(WILT, WILT + 0.5, t) * 0.5), q = stem()[i];
+                if (lk <= 0 || q.y > -1) continue;
+                const la = sd < 0 ? -2.7 + 0.5 * (1 - lk) : -0.5 - 0.5 * (1 - lk);
+                drawLeaf(p, q.x + Math.cos(la) * 5 * lk, q.y + Math.sin(la) * 5 * lk, 10 * lk, 3, la, 0.25, [C[1], C[3], C[5], C[6]]);
+              }
+              if (t > STEM - 0.1 && t < OPEN - 0.1) {
+                const b = clamp((t - STEM + 0.1) / (BUD - STEM)), w = 2 + 2.2 * b, h = 3.5 + 4.6 * b;
+                p.ellipse(top.x, top.y - h * 0.5, w, h, (d, a) => (Math.cos(a) < -0.2 ? Pt[2] : d > 0.7 ? Pt[0] : Pt[1]), 1);
+                p.glow(top.x, top.y - h * 0.5, 8 + 8 * b, Ht[2], 0.24 * b);
+              }
+            }
+            if (t > OPEN - 0.12 && t < WILT + 0.3) {
+              const pulse = 0.85 + 0.15 * Math.sin(t * 9), k = 1 - smooth(WILT - 0.3, WILT + 0.3, t), cy = heart();
+              p.circle(0, cy, 3.3 * k, Ht[1]);
+              p.circle(-0.5, cy - 0.5, 2.2 * k, Ht[2]);
+              p.px(-1, cy - 1, Ht[3]);
+              p.glow(0, cy, 12 * pulse, Ht[2], 0.26 * k);
+              p.glow(0, cy, 26, C[5], 0.1 * k);
+            }
+            const e = t - OPEN + 0.12;
+            if (e > 0 && e < 0.16) sparkle(p, 0, heart(), 9 * (1 - e / 0.16), Ht[3], Ht[2], 0.5);
+          });
+          if (t > BUD - 0.05) {
+            shiftAt(p, o0.x, o0.y, o0.dvz - 0.12, () => {
+              for (const q of petals) if (Math.sin(q.az) >= 0 && !q.gone) petal(p, q);
+            });
+          }
+        }
+        const fItems = [];
+        for (const q of flying) {
+          const pt = fp(q.x, q.z);
+          if (pt) fItems.push({ dvz: pt.dvz, fn: () => { setDepth(p, pt.dvz); drawLeaf(p, pt.x, pt.y - q.h, 6, 2.2, q.a, q.fl, [Pt[0], Pt[1], Pt[2], Pt[3]]); } });
+        }
+        for (const q of glyphs) {
+          const pt = fp(q.x, q.z);
+          if (!pt) continue;
+          const k = (t - q.t0) / q.life;
+          fItems.push({ dvz: pt.dvz, fn: () => { setDepth(p, pt.dvz); cross(p, pt.x + Math.sin(k * 5 + q.seed) * 2, pt.y - q.h - k * 20, q.L, C, Math.sin(Math.PI * k), Math.sin(k * 14 + q.seed) > 0.8); } });
+        }
+        fItems.sort((a, b) => b.dvz - a.dvz);
+        const prevD = p.depthByte;
+        for (const it of fItems) it.fn();
+        p.depthByte = prevD;
+        fly.draw3D(p, fp);
+        lights.draw(p, fp);
+        return;
+      }
       const top = stem()[8], g = grow(), op = open();
       // the light it throws lights the character all round while it stands
       const bloom = smooth(OPEN - 0.15, OPEN + 0.2, t) * (1 - smooth(WILT, WILT + 0.5, t));

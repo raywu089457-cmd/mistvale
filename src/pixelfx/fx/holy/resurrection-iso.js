@@ -15,7 +15,7 @@
 import { Lights, P, Rng, fit, sparkle, flare, band, clamp, smooth, seg, lerp, ease, TAU, WHITE, mix, READY } from "../../core/index.js";
 import { GOLD, ASH, shapeOf, toneOf, feather, Feathers, oval, FAR, NEAR } from "./_lib.js";
 import { floorLight } from "../fire/_lib.js";
-import { Fly3 } from "../_iso.js";
+import { Fly3, shiftAt } from "../_iso.js";
 
 export const meta = {
   name: "Resurrection (iso)",
@@ -25,7 +25,7 @@ export const meta = {
   origin: [100, 166],
   duration: 5.3,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   actor: 2,
   pixels: 1,
@@ -323,16 +323,17 @@ export function create(o) {
   return {
     update(dt) {
       t += dt;
+      const dt30 = Math.min(1, dt * 120);
       // light streaks pour down the shaft, faster as they fall
-      if (t > 0.05 && t < 2.9 + RISE && R.chance(0.16)) {
+      if (t > 0.05 && t < 2.9 + RISE && R.chance(0.16 * dt30)) {
         const q = R.range(-0.9, 0.9), y = TOP + R.range(8, 24), v0 = R.range(50, 90), life = Math.log(1 + (3 * (-y - 2)) / v0) / 3;
         ps.spawn(P.STREAK, SX() + q * halfW(y, t), y, q * 2, v0, life, R.chance(0.5) ? C[6] : C[5]);
       }
-      if (t > 0.3 && t < 2.8 + RISE && R.chance(0.05)) ps.spawn(P.STAR, SX() + R.range(-1, 1) * halfW(-30, t), -R.range(4, 90), R.range(-3, 3), R.range(-4, 6), R.range(0.4, 0.8), R.chance(0.5) ? C[6] : WHITE, R.range(0.6, 1.8));
+      if (t > 0.3 && t < 2.8 + RISE && R.chance(0.05 * dt30)) ps.spawn(P.STAR, SX() + R.range(-1, 1) * halfW(-30, t), -R.range(4, 90), R.range(-3, 3), R.range(-4, 6), R.range(0.4, 0.8), R.chance(0.5) ? C[6] : WHITE, R.range(0.6, 1.8));
       if (!poured && t >= POUR) {
         poured = true;
-        lights.add(0, -12, 42, C[5], 0.9, 0.4);
-        lights.add(0, -6, 16, WHITE, 0.6, 0.1);
+        lights.addAt(0, 0, 0, -12, 42, C[5], 0.9, 0.4);
+        lights.addAt(0, 0, 0, -6, 16, WHITE, 0.6, 0.1);
         for (let i = 0; i < 14; i++) ps.spawn(P.STAR, R.range(-18, 18), -R.range(0, 6), R.range(-20, 20), -R.range(10, 50), R.range(0.5, 1.1), R.chance(0.5) ? WHITE : C[6], R.range(0.6, 2.2));
         for (let i = 0; i < 10; i++) {
           const a = -Math.PI / 2 + R.range(-1.2, 1.2), sp = R.range(60, 150);
@@ -344,32 +345,32 @@ export function create(o) {
         const Ly = Math.round(climbY(t));
         for (const y of [Ly, Ly + 1]) {
           const xs = rows.get(y);
-          if (!xs || !R.chance(0.35)) continue;
+          if (!xs || !R.chance(0.35 * dt30)) continue;
           const x = R.pick(xs), s = Math.sign(x + 0.5), [px, py] = pos(x + s, y);
           ps.spawn(R.chance(0.6) ? P.MOTE : P.STAR, px, py, s * R.range(8, 30), -R.range(15, 45), R.range(0.35, 0.7), R.chance(0.5) ? C[6] : C[5], R.range(0.5, 1.1));
         }
       }
       if (!flashed && t >= STAND) {
         flashed = true;
-        lights.add(0, -24, 64, C[5], 0.7, 0.5);
-        lights.add(0, -30, 28, WHITE, 0.7, 0.1);
+        lights.addAt(0, 0, 0, -24, 64, C[5], 0.7, 0.5);
+        lights.addAt(0, 0, 0, -30, 28, WHITE, 0.7, 0.1);
         for (let i = 0; i < 18; i++) {
           const a = R.range(0, TAU), sp = R.range(30, 110);
           ps.spawn(P.STAR, Math.cos(a) * 6, -24 + Math.sin(a) * 12, Math.cos(a) * sp, Math.sin(a) * sp * 0.7 - 20, R.range(0.4, 0.9), R.chance(0.5) ? WHITE : C[6], R.range(0.6, 2));
         }
       }
       // motes spiral in to make the halo
-      if (t > H0 - 0.2 && t < H0 + 0.1 && R.chance(0.6)) {
+      if (t > H0 - 0.2 && t < H0 + 0.1 && R.chance(0.6 * dt30)) {
         const g = R.range(0, TAU), D = R.range(14, 24), x = HX + Math.cos(g) * D, y = HY + Math.sin(g) * D * 0.5, tx = HX + Math.cos(g + 0.6) * HRX, ty = HY + Math.sin(g + 0.6) * HRY;
         const T = R.range(0.16, 0.24), l = Math.hypot(tx - x, ty - y) || 1, v = (l * 3) / (Math.exp(3 * T) - 1);
         ps.spawn(P.STREAK, x, y, ((tx - x) / l) * v, ((ty - y) / l) * v, T, R.chance(0.5) ? C[6] : C[5]);
       }
       if (!formed && t >= H1) {
         formed = true;
-        lights.add(HX, HY, 30, C[6], 0.8, 0.3);
+        lights.addAt(0, 0, HX, HY, 30, C[6], 0.8, 0.3);
       }
       // the wings burst open with a scatter of light
-      if (t > W0 && t < W0 + 0.35 && R.chance(0.5))
+      if (t > W0 && t < W0 + 0.35 && R.chance(0.5 * dt30))
         for (const side of [-1, 1]) {
           const f = R.pick(wing(t, side).out);
           if (f) ps.spawn(P.STAR, f.x + Math.cos(f.ang) * f.len, f.y + Math.sin(f.ang) * f.len, side * R.range(5, 25), -R.range(5, 25), R.range(0.3, 0.6), R.chance(0.5) ? WHITE : C[6], R.range(0.6, 1.6));
@@ -377,11 +378,11 @@ export function create(o) {
       // while the wings hold, light twinkles on the tips and motes lift off them
       if (t > W0 + 0.45 && t < SC)
         for (const side of [-1, 1]) {
-          if (R.chance(0.045)) {
+          if (R.chance(0.045 * dt30)) {
             const f = R.pick(wing(t, side).out.filter((w) => w.q.kind === 0));
             if (f) ps.spawn(P.STAR, f.x + Math.cos(f.ang) * (f.len - 2), f.y + Math.sin(f.ang) * (f.len - 2), 0, -R.range(2, 8), R.range(0.3, 0.6), R.chance(0.5) ? WHITE : C[6], R.range(1, 2.4));
           }
-          if (R.chance(0.03)) {
+          if (R.chance(0.03 * dt30)) {
             const f = R.pick(wing(t, side).out);
             if (f) ps.spawn(P.EMBER, f.x + Math.cos(f.ang) * f.len * 0.7, f.y + Math.sin(f.ang) * f.len * 0.7, R.range(-8, 8), -R.range(8, 25), R.range(0.6, 1.1), C[5]);
           }
@@ -390,7 +391,7 @@ export function create(o) {
       if (!beaten && t >= B2 - 0.03) {
         beaten = true;
         for (const side of [-1, 1]) {
-          lights.add(side * 30, -34, 46, C[5], 0.6, 0.4);
+          lights.addAt(0, 0, side * 30, -34, 46, C[5], 0.6, 0.4);
           // the gust skims out along the floor as streaks of lit dust
           for (let i = 0; i < 7; i++) {
             const g = R.range(0, TAU), d = R.range(8, 22), v = R.range(90, 160);
@@ -425,7 +426,7 @@ export function create(o) {
         }
       }
       // the halo melts into rising motes
-      if (t > 3.35 + RISE && t < 3.75 + RISE && R.chance(0.4)) {
+      if (t > 3.35 + RISE && t < 3.75 + RISE && R.chance(0.4 * dt30)) {
         const g = R.range(0, TAU);
         ps.spawn(P.EMBER, HX + Math.cos(g) * HRX, HY + Math.sin(g) * HRY, R.range(-6, 6), -R.range(10, 25), R.range(0.5, 0.9), C[5]);
       }
@@ -446,7 +447,42 @@ export function create(o) {
       loose.draw(p, WING, "back");
       fly.draw(p, (q) => q.z < 0);
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        pool(p, true);
+        pool(p, false);
+        if (t > POUR && t < POUR + 0.4) band(p, SX(), 0, 4 + 32 * ease.outCubic(seg(t, POUR, POUR + 0.4)), FL, 2.5 * (1 - seg(t, POUR, POUR + 0.4)) + 0.5, 1.1 - seg(t, POUR, POUR + 0.4), C.slice(3), () => true, t < POUR + 0.06);
+        if (t > B2 - 0.03 && t < B2 + 0.45) {
+          const u = seg(t, B2 - 0.03, B2 + 0.45);
+          band(p, 0, 0, 10 + 70 * ease.outCubic(u), FL, Math.max(1, 4 * (1 - u)), (1 - u) * 1.2, C.slice(3), () => true, u < 0.1);
+        }
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) {
+          const o0 = fp(0, 0) || { x: 0, y: 0, dvz: 0 };
+          shiftAt(p, o0.x, o0.y, o0.dvz + 0.08, () => {
+            shaft(p);
+            for (const side of [-1, 1]) drawWing(p, side);
+            loose.draw(p, WING, "back");
+          });
+          shiftAt(p, o0.x, o0.y, o0.dvz - 0.08, () => {
+            body(p);
+            const wk = smooth(W0, W0 + 0.2, t) * (1 - smooth(SC, SC + 0.3, t));
+            if (wk > 0) {
+              for (const [x, y] of S.out) if (y < -8) p.light(x, y, C[5], 0.55 * wk);
+              p.glow(0, -34, 76, C[4], 0.14 * wk);
+            }
+            halo(p);
+            if (t >= STAND && t < STAND + 0.22) flare(p, 0, S.top - 1, 22 * (1 - (t - STAND) / 0.22), 1 - (t - STAND) / 0.22, C.slice(3));
+            loose.draw(p, WING, "front");
+          });
+          fly.draw3D(p, fp);
+          lights.draw(p, fp);
+          return;
+        }
+      }
       pool(p, false);
       if (t > POUR && t < POUR + 0.4) band(p, SX(), 0, 4 + 32 * ease.outCubic(seg(t, POUR, POUR + 0.4)), FL, 2.5 * (1 - seg(t, POUR, POUR + 0.4)) + 0.5, 1.1 - seg(t, POUR, POUR + 0.4), C.slice(3), NEAR, t < POUR + 0.06);
       body(p);

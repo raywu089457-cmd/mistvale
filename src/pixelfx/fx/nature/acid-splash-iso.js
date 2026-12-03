@@ -13,7 +13,7 @@
 //     the spatter spots settle to soot. Nothing fades as a picture.
 // 1 px = 1 character sprite px (the floor is 32 x 16 px tiles).
 import { Rng, fit, sparkle, clamp, smooth, ease, noise2, TAU, WHITE, mix, hex } from "../../core/index.js";
-import { FLOOR, bandFloor, floorShadow, ringNoise } from "../_iso.js";
+import { FLOOR, bandFloor, floorShadow, ringNoise, setDepth, shiftAt } from "../_iso.js";
 
 export const meta = {
   name: "Acid splash (iso)",
@@ -23,7 +23,7 @@ export const meta = {
   origin: [100, 112],
   duration: 2.8,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: ["#0e140a", "#1c3010", "#2c5214", "#457e18", "#6aae1c", "#a0dc2a", "#dcff6a", "#f8ffd0"], seed: 6 },
@@ -151,7 +151,7 @@ function ringSolid(p, cx, cy, r, cols, keep) {
   }
 
   // ---- the gob: a teardrop stretched by its fall, lit on its upper left, a trail of droplets above it
-  const gob = (p) => {
+  const gobAir = (p) => {
     if (t >= HIT) return;
     const h = fall(t), y = -h, v = vfall(t), st = 1 + v * 0.0022, rx = 3 / Math.sqrt(st), ry = 3.2 * st;
     p.shade(-rx - 1, y - ry - 4, rx + 1, y + ry + 1, (x, yy, out) => {
@@ -164,10 +164,14 @@ function ringSolid(p, cx, cy, r, cols, keep) {
     for (let i = 1; i <= 3; i++) p.dot(0, y - ry - 2 - i * 4, C[5], 1 - i * 0.25);
     p.glow(0, y, 10, C[5], 0.45);
     p.glow(0, y, 4, WHITE, 0.3);
-    // its light on the floor, and its shadow tightening under it
+  };
+  const gobFloor = (p) => {
+    if (t >= HIT) return;
+    const h = fall(t);
     p.glow(0, 0, 12 + h * 0.3, C[4], 0.16 + 0.2 * smooth(0.04, HIT, t));
     blendShadow(p, 0, 0, 1.5 + (SKY - h) * 0.05, C[2], 0.3);
   };
+  const gob = (p) => { gobAir(p); gobFloor(p); };
 
   // ---- the crown, near half or far half: the rim a level 2:1 ring in the air, the wall a curtain of drops below it,
   // the spikes leaning out over the floor with beads on their tips
@@ -331,7 +335,140 @@ function ringSolid(p, cx, cy, r, cols, keep) {
       for (const q of wisps) wisp(p, q, false);
       sizzle(p, false);
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        gobFloor(p);
+        pit(p);
+        spatter(p);
+        const e = t - HIT;
+        if (e >= 0 && e < 0.07) {
+          const k = 1 - e / 0.07, rr = 6 + 6 * (1 - k);
+          p.ellipse(0, 0, rr, rr * FL, k > 0.5 ? WHITE : C[7]);
+        }
+        return;
+      }
+      if (opts?.part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject;
+        const o0 = fp(0, 0);
+        if (o0) {
+          shiftAt(p, o0.x, o0.y, o0.dvz, () => {
+            gobAir(p);
+            const e = t - HIT;
+            if (e >= 0 && e < 0.07) {
+              const k = 1 - e / 0.07;
+              sparkle(p, 0, -4, 8 * k, C[7], C[6], 0.6);
+            }
+            const hk = heat(t);
+            if (hk > 0.05) p.glow(0, -3, 16, C[5], 0.2 * hk);
+          });
+        }
+        const items = [];
+        // crown projected around the terrain surface
+        if (t >= HIT && t <= HIT + WIN) {
+          const r = crownR(t), h = crownH(t);
+          const cols = [C[3], C[5], C[6], C[7]];
+          const n = Math.ceil(r * TAU * 1.4);
+          for (let j = 0; j < n; j++) {
+            const a = (j / n) * TAU, ca = Math.cos(a), sa = Math.sin(a);
+            const pt = fp(ca * r, sa * r);
+            if (!pt) continue;
+            const v = 0.5 + 0.5 * sa;
+            const c = v > 0.82 ? cols[3] : v > 0.58 ? cols[2] : v > 0.3 ? cols[1] : cols[0];
+            items.push({ dvz: pt.dvz, fn: () => {
+              setDepth(p, pt.dvz);
+              p.px(pt.x, pt.y - h, c);
+              p.px(pt.x, pt.y - h + 1, c);
+              p.px(pt.x, pt.y - h + 2, c);
+            } });
+          }
+          for (let i = 0; i < 44; i++) {
+            const a = (i / 44) * TAU, ca = Math.cos(a), sa = Math.sin(a);
+            const pt = fp(ca * r, sa * r);
+            if (!pt) continue;
+            items.push({ dvz: pt.dvz + 0.01, fn: () => {
+              setDepth(p, pt.dvz);
+              for (let yy = pt.y - h + 1; yy <= pt.y; yy += 1) {
+                const v = (yy - (pt.y - h)) / Math.max(1, h);
+                const cc = v < 0.3 ? C[4] : v < 0.62 ? C[5] : C[6];
+                p.px(pt.x, yy, cc);
+                if (v < 0.72 || Math.abs(ca) > 0.35) p.px(pt.x + (ca < 0 ? -1 : 1), yy, v < 0.62 ? C[3] : C[5]);
+              }
+            } });
+          }
+          for (const s of spikes) {
+            const q = spikeAt(s, t);
+            const pb = fp(q.bx, q.bz), pt = fp(q.tx, q.tz);
+            if (!pb || !pt) continue;
+            const near = o0 ? pb.dvz <= o0.dvz : Math.sin(s.a) >= 0;
+            items.push({ dvz: (pb.dvz + pt.dvz) * 0.5, fn: () => {
+              setDepth(p, (pb.dvz + pt.dvz) * 0.5);
+              p.line(pb.x, pb.y - q.bh, pt.x, pt.y - q.th, near ? C[6] : C[4]);
+              p.line(pb.x + 1, pb.y - q.bh, (pb.x + pt.x) / 2 + 0.5, (pb.y - q.bh + pt.y - q.th) / 2, near ? C[5] : C[3]);
+              if (t < HIT + 0.09) {
+                p.px(pt.x, pt.y - q.th - 1, near ? C[7] : C[5]);
+                p.px(pt.x + 1, pt.y - q.th - 1, C[5]);
+              }
+            } });
+          }
+          if (o0) items.push({ dvz: o0.dvz, fn: () => { setDepth(p, o0.dvz); p.glow(o0.x, o0.y - h, r * 1.5 + 8, C[5], 0.45); } });
+        }
+        for (const q of bodies) {
+          const b = ball(q, t);
+          if (!b || !b.air) continue;
+          const pt = fp(b.x, b.z);
+          if (!pt) continue;
+          items.push({ dvz: pt.dvz, fn: () => {
+            setDepth(p, pt.dvz);
+            const x = pt.x, y = pt.y - b.h;
+            if (q.spark) {
+              const sx = x - q.vx * 0.012, sy = y - (q.vz * FL - b.vh) * 0.012;
+              p.px(x, y, b.h > 4 ? C[7] : C[6]);
+              p.dot(sx, sy, C[5], 0.8);
+              p.dot(x - q.vx * 0.024, y - (q.vz * FL - b.vh) * 0.024, C[4], 0.5);
+              p.glow(x, y, 3, C[6], 0.3);
+            } else {
+              p.px(x, y, b.h > 3 ? C[7] : C[6]);
+              const l = Math.hypot(q.vx, q.vz * FL - b.vh) || 1;
+              p.dot(x - (q.vx / l) * 1.5, y - ((q.vz * FL - b.vh) / l) * 1.5, C[5], 0.7);
+              p.dot(x - (q.vx / l) * 2.8, y - ((q.vz * FL - b.vh) / l) * 2.8, C[4], 0.45);
+            }
+          } });
+        }
+        for (const q of wisps) {
+          const age = t - q.t0;
+          if (age < 0 || age >= q.life) continue;
+          const pt = fp(q.x, q.z);
+          if (!pt) continue;
+          items.push({ dvz: pt.dvz, fn: () => {
+            setDepth(p, pt.dvz);
+            const u = age / q.life, head = q.rise * age, tail = Math.max(0, head - q.len);
+            const fade = smooth(0, 0.15, u) * (1 - smooth(0.4, 1, u)), y0 = pt.y - 1;
+            for (let hh = tail; hh <= head; hh += 0.5) {
+              const s = (hh - tail) / Math.max(1, head - tail);
+              const x = pt.x + q.amp * Math.sin(hh * q.k + q.ph) * (0.2 + s) + q.drift * age;
+              p.blend(x, y0 - hh, STEAM, fade * Math.sin(Math.PI * s) * 0.55);
+            }
+          } });
+        }
+        for (const q of pops) {
+          const age = t - q.t0;
+          if (age < 0 || age > 0.1) continue;
+          const pt = fp(q.x, q.z);
+          if (!pt) continue;
+          items.push({ dvz: pt.dvz - 0.02, fn: () => {
+            setDepth(p, pt.dvz - 0.02);
+            const k = age / 0.1, s = q.s;
+            p.px(pt.x, pt.y, WHITE);
+            for (const [dx, dy] of [[1, 0], [-1, 0], [0, -1]]) p.dot(pt.x + dx * (1 + k * 2) * s, pt.y + dy * (1 + k * 2) * s * 0.6, C[7], 1 - k);
+            p.glow(pt.x, pt.y, 4, C[6], 0.4 * (1 - k));
+          } });
+        }
+        items.sort((a, b) => b.dvz - a.dvz);
+        const prevD = p.depthByte;
+        for (const it of items) it.fn();
+        p.depthByte = prevD;
+        return;
+      }
       gob(p);
       crown(p, true);
       // the hero frame: a flat white burst where it lands

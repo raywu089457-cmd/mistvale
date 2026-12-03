@@ -15,7 +15,7 @@
 //     settles out of the ground a grain at a time.
 // 1 px = 1 character sprite px (32 x 16 px tiles).
 import { Particles, Lights, P, Rng, fit, flare, sparkle, clamp, smooth, ease, noise, rand, TAU, WHITE, hex, mix } from "../../core/index.js";
-import { FLOOR, bandFloor, floorShadow, Fly3 } from "../_iso.js";
+import { FLOOR, bandFloor, floorShadow, Fly3, setDepth, shiftAt } from "../_iso.js";
 
 export const meta = {
   name: "Boulder (iso)",
@@ -25,7 +25,7 @@ export const meta = {
   origin: [190, 130],
   duration: 2.3,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: {
@@ -176,20 +176,20 @@ export function create(o) {
         thrown = true;
         // it leaves the hand in a puff of dust, thrown along the way it goes
         for (let i = 0; i < 6; i++)
-          ps.spawn(P.DUST, R.range(-4, 4) + DX * 6, -H0 * FLOOR + R.range(-4, 4), DX * R.range(10, 40), DZ * R.range(10, 40) * FLOOR - R.range(4, 20), R.range(0.4, 0.7), DUST, R.range(2.5, 4.5));
-        lights.add(DX * 6, -H0, 30, WHITE, 0.3, 0.1);
+          ps.spawnAt(DX * 6, DZ * 6, P.DUST, R.range(-4, 4) + DX * 6, -H0 * FLOOR + R.range(-4, 4), DX * R.range(10, 40), DZ * R.range(10, 40) * FLOOR - R.range(4, 20), R.range(0.4, 0.7), DUST, R.range(2.5, 4.5));
+        lights.addAt(DX * 6, DZ * 6, DX * 6, -H0, 30, WHITE, 0.3, 0.1);
       }
       if (t < tHit) {
         // it sheds dust and the odd pebble as it flies, and draws a shadow on the floor under it
         const b = at(t), x = sx({ x: b.s * DX, z: b.s * DZ }), y = b.s * DZ * FLOOR - b.h;
-        if (R.chance(0.5 * f)) ps.spawn(P.DUST, x - R.range(2, 6), y + R.range(-4, 4), -R.range(10, 40), R.range(-10, 10), R.range(0.3, 0.6), DUST, R.range(2, 3.5));
+        if (R.chance(0.5 * f)) ps.spawnAt(b.s * DX, b.s * DZ, P.DUST, x - R.range(2, 6), y + R.range(-4, 4), -R.range(10, 40), R.range(-10, 10), R.range(0.3, 0.6), DUST, R.range(2, 3.5));
         if (R.chance(0.12 * f))
           fly.spawn(P.GRIT, b.s * DX + R.range(-3, 3), b.s * DZ + R.range(-3, 3), b.h, DX * R.range(20, 70), DZ * R.range(20, 70), R.range(-20, 20), Math.min(R.range(0.6, 0.9), meta.duration - 0.1 - t), R.pick([S[5], S[4]]), R.chance(0.3) ? 2 : 1);
       }
       if (!hit && t >= tHit) {
         hit = true;
-        lights.add(HXS, HYS, 40, WHITE, 0.8, 0.1);
-        lights.add(HXS, HYS, 66, hex("#ffb060"), 0.5, 0.5);
+        lights.addAt(HX, HZ, HXS, HYS, 40, WHITE, 0.8, 0.1);
+        lights.addAt(HX, HZ, HXS, HYS, 66, hex("#ffb060"), 0.5, 0.5);
         // the core of it stays where it broke, two heavy pieces settling in the dent
         ROCK({ x: HX, z: HZ, h: hitH * 0.9, vx: 10 * DX, vz: 10 * DZ, vh: 34, g: 1, drag: 2.6, bounce: 0.15, life: 1.95, s: 6.2, rot: S0, seed: R.int(1, 999) });
         ROCK({ x: HX + 5 * DZ, z: HZ - 5 * DX, h: hitH * 0.6, vx: 22 * DZ, vz: -22 * DX, vh: 26, g: 1, drag: 2.2, bounce: 0.2, life: 1.9, s: 4.4, rot: 2.1, seed: R.int(1, 999) });
@@ -209,16 +209,17 @@ export function create(o) {
         }
         for (let i = 0; i < 12; i++) {
           const a = R.range(0, TAU), sp = R.range(90, 220), up = R.range(60, 190);
-          fly.spawn(P.SPARK, HXS, HYS, 2, Math.cos(a) * sp + DX * 30, Math.sin(a) * sp + DZ * 30, up, Math.min(R.range(0.15, 0.4), meta.duration - 0.1 - t), 0, 1, { drag: 3 });
+          fly.spawn(P.SPARK, HX, HZ, hitH, Math.cos(a) * sp + DX * 30, Math.sin(a) * sp + DZ * 30, up, Math.min(R.range(0.15, 0.4), meta.duration - 0.1 - t), 0, 1, { drag: 3 });
         }
         // dust rolling out over the floor both ways, a cloud climbing off the break, and glints in it
         for (let i = 0; i < 14; i++) {
-          const a = R.range(0, TAU), v = R.range(50, 150);
-          ps.spawn(P.SMOKE, HX + Math.cos(a) * R.range(2, 8), HZ * FLOOR + Math.sin(a) * R.range(2, 8) * FLOOR - R.range(1, 5), Math.cos(a) * v, Math.sin(a) * v * FLOOR - R.range(4, 20), R.range(1.1, 1.8), R.chance(0.5) ? DUST : DUST2, R.range(3.6, 6.2));
+          const a = R.range(0, TAU), v = R.range(50, 150), rx0 = R.range(2, 8);
+          const fx = HX + Math.cos(a) * rx0, fz = HZ + Math.sin(a) * rx0;
+          ps.spawnAt(fx, fz, P.SMOKE, fx, fz * FLOOR - R.range(1, 5), Math.cos(a) * v, Math.sin(a) * v * FLOOR - R.range(4, 20), R.range(1.1, 1.8), R.chance(0.5) ? DUST : DUST2, R.range(3.6, 6.2));
         }
         for (let i = 0; i < 6; i++)
-          ps.spawn(P.SMOKE, HX + R.range(-6, 6), HZ * FLOOR - R.range(4, 14), R.range(-15, 25), -R.range(14, 42), R.range(1.0, 1.5), DUST, R.range(3, 5));
-        for (let i = 0; i < 3; i++) ps.spawn(P.STAR, HXS + R.range(-8, 8), HYS + R.range(-10, 4), 0, -4, R.range(0.2, 0.4), S[7], R.range(1, 2));
+          ps.spawnAt(HX, HZ, P.SMOKE, HX + R.range(-6, 6), HZ * FLOOR - R.range(4, 14), R.range(-15, 25), -R.range(14, 42), R.range(1.0, 1.5), DUST, R.range(3, 5));
+        for (let i = 0; i < 3; i++) ps.spawnAt(HX, HZ, P.STAR, HXS + R.range(-8, 8), HYS + R.range(-10, 4), 0, -4, R.range(0.2, 0.4), S[7], R.range(1, 2));
       }
       // the chunks: gravity, drag, a bounce on the floor at their own depth, then sliding to rest
       for (const b of chunks) {
@@ -234,10 +235,10 @@ export function create(o) {
           // it hits and kicks up a little dust where it lands
           b.vh = -b.vh * b.bounce; b.vx *= 0.7; b.vz *= 0.7; b.va *= 0.6;
           if (R.chance(0.7))
-            for (let i = 0; i < 2; i++) ps.spawn(P.DUST, b.x, b.z * FLOOR - 0.5, R.sign() * R.range(8, 35), R.range(-2, 10), Math.min(R.range(0.3, 0.6), meta.duration - 0.05 - t), DUST2, R.range(1.3, 2.6));
+            for (let i = 0; i < 2; i++) ps.spawnAt(b.x, b.z, P.DUST, b.x, b.z * FLOOR - 0.5, R.sign() * R.range(8, 35), R.range(-2, 10), Math.min(R.range(0.3, 0.6), meta.duration - 0.05 - t), DUST2, R.range(1.3, 2.6));
         } else {
           b.vh = 0; b.rest = true;
-          for (let i = 0; i < 2; i++) ps.spawn(P.DUST, b.x + R.range(-1.5, 1.5), b.z * FLOOR - 0.5, R.sign() * R.range(8, 30), R.range(-2, 12), Math.min(R.range(0.3, 0.6), meta.duration - 0.05 - t), DUST2, R.range(1.3, 2.6));
+          for (let i = 0; i < 2; i++) ps.spawnAt(b.x, b.z, P.DUST, b.x + R.range(-1.5, 1.5), b.z * FLOOR - 0.5, R.sign() * R.range(8, 30), R.range(-2, 12), Math.min(R.range(0.3, 0.6), meta.duration - 0.05 - t), DUST2, R.range(1.3, 2.6));
         }
       }
       fly.update(dt);
@@ -257,8 +258,81 @@ export function create(o) {
       fly.draw(p, (q) => q.z < HZ, null);
       ps.draw(p, "back");
     },
-    draw(p) {
+    draw(p, tt, opts) {
       if (t >= meta.duration - 1e-6) return;
+      if (opts?.part === "floor-decal") {
+        if (t < tHit) {
+          const b = at(t), x = b.s * DX, z = b.s * DZ;
+          blendShadow(p, x, z * FLOOR, RAD * clamp(0.35 + 0.65 * (1 - b.h / 120), 0.2, 1), S[3], 0.45);
+        }
+        scar(p);
+        const e = t - tHit, k = e / 0.45;
+        if (k > 0 && k < 1) {
+          p.glow(HXS, HYS, 50 * ease.outCubic(k), hex("#ffb060"), 0.3 * (1 - k));
+          dustWave(p, HXS, HYS, 46 * ease.outCubic(k), WAVE, () => true, S0 + 1, 1 - k * 0.7);
+        }
+        if (e >= 0 && e < 0.14) {
+          const fk = e / 0.14;
+          for (let i = 0; i < 9; i++) {
+            const a = (i / 9) * TAU, r0 = RAD + 4 + 16 * fk, r1 = r0 + 8 * (1 - fk);
+            const dx = Math.cos(a), dz = Math.sin(a) * FLOOR;
+            p.line(HXS + dx * r0, HYS + dz * r0, HXS + dx * r1, HYS + dz * r1, fk < 0.5 ? WHITE : S[6]);
+          }
+        }
+        for (const b of chunks) {
+          if (b.h < 60 && meltOf(b) > 0) blendShadow(p, b.x, b.z * FLOOR, b.s * (0.9 + b.h / 140), S[3], 0.5 * (1 - b.h / 60));
+        }
+        return;
+      }
+      if (opts?.part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject;
+        if (t < tHit) {
+          const b = at(t), x = b.s * DX, z = b.s * DZ;
+          const pt = fp(x, z);
+          if (pt) {
+            const y = pt.y - b.h;
+            const vx = VS * DX, vz = VS * DZ, vy = vz * FLOOR - (VH - G * t), sp = Math.hypot(vx, vy) || 1, ux = vx / sp, uy = vy / sp;
+            const prevD = p.depthByte;
+            setDepth(p, pt.dvz);
+            for (let i = 0; i < 4; i++) {
+              const off = (i - 1.5) * RAD * 0.55, nx = -uy * off, ny = ux * off, L = 10 + (i % 2) * 6;
+              p.line(pt.x - ux * (RAD + 2) + nx, y - uy * (RAD + 2) + ny, pt.x - ux * (RAD + 2 + L) + nx, y - uy * (RAD + 2 + L) + ny, i % 2 ? S[3] : S[4]);
+            }
+            rock(p, pt.x, y, RAD, t * 13, S0, S);
+            moss(p, pt.x, y, RAD * 0.82, t * 13, S0, MOSS, false);
+            p.glow(pt.x, y, RAD * 2, S[6], 0.12);
+            p.depthByte = prevD;
+          }
+        }
+        const e = t - tHit;
+        if (e >= 0 && e < 0.07) {
+          const pH = fp(HX, HZ);
+          if (pH) {
+            const prevD = p.depthByte;
+            setDepth(p, pH.dvz - 0.05);
+            rock(p, pH.x, pH.y - hitH, RAD, tHit * 13, S0, S, 1, true);
+            sparkle(p, pH.x, pH.y - hitH, 12 * (1 - e / 0.07), WHITE, hex("#ffd27a"), 0.6);
+            p.depthByte = prevD;
+          }
+        }
+        const cList = [];
+        for (const b of chunks) {
+          if (meltOf(b) <= 0) continue;
+          const pt = fp(b.x, b.z);
+          if (pt) cList.push({ b, pt });
+        }
+        cList.sort((a, b) => b.pt.dvz - a.pt.dvz);
+        const prevD = p.depthByte;
+        for (const { b, pt } of cList) {
+          setDepth(p, pt.dvz);
+          rock(p, pt.x, pt.y - b.h, b.s, b.rot, b.seed, S, meltOf(b), false, b.s > 4.2 ? 6 : b.s > 2.6 ? 5 : 4);
+        }
+        p.depthByte = prevD;
+        fly.draw3D(p, fp, null, null);
+        ps.draw(p, null, fp);
+        lights.draw(p, fp);
+        return;
+      }
       if (t < tHit) {
         const b = at(t), x = b.s * DX, z = b.s * DZ, y = z * FLOOR - b.h;
         // its shadow on the floor under it, tightening as it comes down; then the speed lines trailing it

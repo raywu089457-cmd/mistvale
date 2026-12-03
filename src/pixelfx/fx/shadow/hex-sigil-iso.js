@@ -5,7 +5,7 @@
 // a flat flare that races out along the floor and leaves the char behind.
 // 1 px = 1 character sprite px (32 x 16 px tiles).
 import { fit, clamp, smooth, ease, Rng, TAU, WHITE } from "../../core/index.js";
-import { FLOOR, bandFloor, ringNoise } from "../_iso.js";
+import { FLOOR, bandFloor, ringNoise, setDepth, shiftAt } from "../_iso.js";
 import { floorLight } from "../fire/_lib.js";
 import { VOID } from "./_lib.js";
 
@@ -19,7 +19,7 @@ export const meta = {
   origin: [66, 82],
   duration: D,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: VOID, aim: 0, seed: 7 },
@@ -35,7 +35,7 @@ const RUNES = [
 export function create(o) {
   const C = fit(o.palette, 8), S = o.seed ?? 7, RNG = new Rng(S);
   const aim = o.aim ?? 0;
-  const SX = Math.cos(aim) * AHEAD, SY = Math.sin(aim) * AHEAD * FL; // the aim point, on the floor and on screen
+  const SX = Math.cos(aim) * AHEAD, SZ = Math.sin(aim) * AHEAD, SY = SZ * FL; // the aim point, on the floor and on screen
   let t = 0;
 
   // ---- the strokes, in the order the pen walks them: outer ring, spokes, hexagon, hub
@@ -261,10 +261,138 @@ export function create(o) {
       drawGlyphs(p, t, true, pulse);
       penHead(p, t, true);
     },
-    draw(p, tt) {
+    draw(p, tt, opts) {
       const t = tt;
       if (t >= END) return;
       const pulse = 0.5 + 0.5 * Math.sin(t * 9 + S);
+      if (opts?.part === "floor-decal") {
+        if (t > 0.4) charFloor(p, t);
+        if (t < FLARE + 0.4) floorLight(p, SX, SY, R * 1.35, R * 1.35 * FL, C[4], t < FLARE ? 0.14 + 0.08 * pulse + 0.14 * smooth(DRAWN, FLARE, t) : 0.26 * (1 - (t - FLARE) / 0.4));
+        if (t < 0.16) {
+          const k = t / 0.16;
+          p.glow(SX, SY, 4 + 8 * k, C[6], 0.4 * k);
+          p.px(SX, SY, k > 0.55 ? WHITE : C[6]);
+        }
+        drawStrokes(p, t, true, pulse);
+        drawStrokes(p, t, false, pulse);
+        penHead(p, t, true);
+        penHead(p, t, false);
+        if (t > DRAWN && t < FLARE) {
+          for (const g of [(t * 4.1) % TAU, (t * 4.1 + Math.PI) % TAU]) {
+            const r = ringR(g), x = SX + Math.cos(g) * r, y = SY + Math.sin(g) * r * FL;
+            p.px(x, y, WHITE);
+            p.px(x, y - 1, C[7]);
+            p.glow(x, y, 7, C[6], 0.4);
+          }
+        }
+        if (t >= FLARE) {
+          floorLight(p, SX, SY, R * 1.55, R * 1.55 * FL, C[6], 0.4 * (1 - clamp((t - FLARE) / 0.3)));
+          const a = t - FLARE, L = 9 + 30 * ease.outCubic(clamp(a / 0.26));
+          for (let i = 0; i < 8; i++) {
+            const an = (i * TAU) / 8 + 0.35, len = (i % 2 ? 0.55 : 1) * L, px = -Math.sin(an), py = Math.cos(an) * FL;
+            for (let d = 1; d <= len; d += 0.5) {
+              const u = d / len, c = u < 0.18 ? WHITE : u < 0.42 ? C[7] : u < 0.7 ? C[6] : C[5];
+              p.px(SX + Math.cos(an) * d, SY + Math.sin(an) * d * FL, c);
+              if (u < 0.55) p.px(SX + Math.cos(an) * d + px, SY + Math.sin(an) * d * FL + py, C[4]);
+            }
+          }
+          if (a < 0.16) {
+            const k = 1 - a / 0.16;
+            for (let i = 0; i < 12; i++) {
+              const an = (i * TAU) / 12, len = (i % 3 ? 2.5 : 5) * k;
+              for (let d = 0.5; d < len; d += 0.5) p.px(SX + Math.cos(an) * d, SY + Math.sin(an) * d * FL, d < 1.5 ? WHITE : C[7]);
+            }
+          }
+          if (a < 0.5) bandFloor(p, SX, SY, 4 + 30 * ease.outCubic(clamp(a / 0.42)), 2.4, 1, [C[1], C[3], C[5], C[6], WHITE], (g) => 0.3 + 0.7 * Math.max(0, Math.sin(g)));
+          if (a < 0.3) bandFloor(p, SX, SY, 3 + 17 * ease.outCubic(clamp(a / 0.28)), 1.3, 1, [C[1], C[4], C[6], WHITE]);
+          p.glow(SX, SY, 20, C[6], 0.6 * (1 - clamp(a / 0.5)));
+          p.glow(SX, SY, 7, WHITE, 0.75 * (1 - clamp(a / 0.14)));
+          p.px(SX, SY, WHITE);
+        }
+        return;
+      }
+      if (opts?.part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject;
+        const items = [];
+        if (t < FLARE + 0.06) {
+          for (const g of glyphs) {
+            const age = t - g.t0;
+            if (age < 0) continue;
+            const pt = fp(g.x, SZ + g.z);
+            if (!pt) continue;
+            items.push({ dvz: pt.dvz, fn: () => shiftAt(p, pt.x - g.x, pt.y - g.y, pt.dvz, () => {
+              const reveal = smooth(0, 0.15, age), flip = t > FLARE ? 0.5 + 0.5 * Math.sin((t - FLARE) * 60) : 1;
+              const lit = clamp(reveal * (0.75 + 0.25 * pulse) * flip, 0, 1);
+              if (reveal > 0.82) { p.px(g.x - 1, g.y, C[2]); p.px(g.x + 1, g.y, C[2]); }
+              for (let r = 0; r < g.rows.length; r++)
+                for (let q = 0; q < 3; q++) {
+                  if (g.rows[r][q] !== "x") continue;
+                  const idx = (g.rows.length - 1 - r) * 3 + q;
+                  if (idx / 15 > reveal) continue;
+                  const pa = t - (g.t0 + idx * 0.011);
+                  p.px(g.x + q - 1, g.y - 1 - (g.rows.length - 1 - r), pa < 0.04 ? WHITE : pa < 0.13 ? C[6] : pulse > 0.5 ? C[6] : C[5]);
+                }
+              p.glow(g.x, g.y - 3, 8, C[6], 0.14 + 0.2 * lit);
+              if (lit > 0.5) for (let h = 2; h < 11; h += 2) p.px(g.x, g.y - h, C[3]);
+            }) });
+          }
+        }
+        const a = t - FLARE;
+        if (a >= 0) {
+          for (const q of sparks) {
+            if (a > q.life) continue;
+            const r = 3 + q.sp * a, h = q.vh * a - 160 * a * a, u = a / q.life;
+            if (h < -1) continue;
+            const pt = fp(SX + Math.cos(q.a) * r, SZ + Math.sin(q.a) * r);
+            if (!pt) continue;
+            items.push({ dvz: pt.dvz, fn: () => {
+              setDepth(p, pt.dvz);
+              const x = pt.x, y = pt.y - h;
+              p.px(x, y, a < 0.07 ? WHITE : u < 0.5 ? C[6] : C[5]);
+              if (u < 0.6) p.px(x - Math.cos(q.a) * 2, y - Math.sin(q.a) * 2 * FL - (q.vh - 320 * a) * 0.03, C[4]);
+            } });
+          }
+          for (const q of shards) {
+            if (a > q.life) continue;
+            const r = R * 0.85 + q.sp * a, h = q.vh * a - 300 * a * a, u = a / q.life;
+            if (h < -1) continue;
+            const pt = fp(SX + Math.cos(q.a) * r, SZ + Math.sin(q.a) * r);
+            if (!pt) continue;
+            items.push({ dvz: pt.dvz, fn: () => {
+              setDepth(p, pt.dvz);
+              const x = pt.x, y = pt.y - h;
+              p.px(x, y, u < 0.2 ? WHITE : q.bl < 0.5 ? C[7] : C[6]);
+              if (u < 0.6) p.px(x - Math.cos(q.a), y + Math.sin(q.a) * FL - (q.vh - 600 * a) * 0.04, C[4]);
+            } });
+          }
+          for (const q of motes) {
+            if (a > q.life) continue;
+            const u = a / q.life;
+            if (u > 0.82) continue;
+            const rr = q.rr + u * 3.5, an = q.a + u * q.sw, pt = fp(SX + Math.cos(an) * rr, SZ + Math.sin(an) * rr);
+            if (!pt) continue;
+            items.push({ dvz: pt.dvz, fn: () => { setDepth(p, pt.dvz); p.px(pt.x, pt.y - q.h * ease.outQuad(u) - 1, q.bl < 0.22 ? WHITE : q.bl < 0.6 ? C[6] : C[5]); } });
+          }
+          for (const q of puffs) {
+            if (a > q.life) continue;
+            const u = a / q.life, rr = q.rr + u * 6, an = q.a + u * 0.7;
+            const pt = fp(SX + Math.cos(an) * rr, SZ + Math.sin(an) * rr);
+            if (!pt) continue;
+            const s = 0.62 + 0.38 * (1 - smooth(0.6, 1, u)), r = (q.s + 1.6 + u * 2.2) * s;
+            items.push({ dvz: pt.dvz, fn: () => {
+              setDepth(p, pt.dvz);
+              const y = pt.y - q.rise * ease.outQuad(u) - 1;
+              p.disc(pt.x, y, r, q.bl < 0.5 ? C[2] : C[3], 1);
+              p.disc(pt.x, y, r * 0.6, q.bl < 0.5 ? C[1] : C[2], 1);
+            } });
+          }
+        }
+        items.sort((a, b) => b.dvz - a.dvz);
+        const prevD = p.depthByte;
+        for (const it of items) it.fn();
+        p.depthByte = prevD;
+        return;
+      }
       // before the ink lands: the point of light the pen comes from
       if (t < 0.16) {
         const k = t / 0.16;

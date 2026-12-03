@@ -24,7 +24,7 @@
 // the ground scarred behind) is adapted from Sprite Fusion's open-source ice
 // (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
 import { Particles, Lights, P, Rng, fit, sparkle, clamp, smooth, seg, ease, lerp, rand, noise, TAU, WHITE, GRAVITY, hex, mix } from "../../core/index.js";
-import { FLOOR, Fly3 } from "../_iso.js";
+import { FLOOR, Fly3, setDepth, shiftAt } from "../_iso.js";
 
 export const meta = {
   name: "Earth spikes (iso)",
@@ -34,7 +34,7 @@ export const meta = {
   origin: [240, 162],
   duration: 3,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: {
@@ -232,8 +232,8 @@ export function create(o) {
   // a shard punches up out of the ground: chips, grit, dust and light
   function erupt(b) {
     const k = clamp(b.h / H, 0.25, 1.2);
-    lights.add(b.x, b.z * FL - b.h * 0.35, 20 + b.h * 0.5, WHITE, 0.22 + 0.18 * k, 0.12);
-    lights.add(b.x, b.z * FL - 3, 18 + 24 * k, G[2], 0.14 + 0.12 * k, 0.5);
+    lights.addAt(b.x, b.z, b.x, b.z * FL - b.h * 0.35, 20 + b.h * 0.5, WHITE, 0.22 + 0.18 * k, 0.12);
+    lights.addAt(b.x, b.z, b.x, b.z * FL - 3, 18 + 24 * k, G[2], 0.14 + 0.12 * k, 0.5);
     for (let i = 0; i < Math.round(1.6 * k) + 1; i++) {
       const a = R.range(0, TAU), sp = R.range(40, 130) * (0.6 + 0.4 * k);
       launch(b.x + R.range(-b.hw * 0.5, b.hw * 0.5), b.z + R.range(-2, 2), R.range(1, 5), Math.cos(a) * sp, Math.sin(a) * sp, R.range(28, 88), R.range(1.2, 1.9), R.range(2.4, 3.8) * (0.7 + 0.3 * k));
@@ -252,12 +252,13 @@ export function create(o) {
 //      ps.spawn(P.SMOKE, b.x + Math.cos(a) * R.range(2, 8), b.z * FL + Math.sin(a) * R.range(2, 8) * FL - R.range(0, 2), Math.cos(a) * v, Math.sin(a) * v * FL - R.range(0.2, 1.6), R.range(0.5, 0.9), R.chance(0.5) ? DUST : DUST2, R.range(2.6, 4.2) * (0.7 + 0.3 * k));
     }
     for (let i = 0; i < Math.round(9 * k) + 3; i++) {
-      const a = R.range(0, TAU), v = R.range(40, 150);
-      ps.spawn(P.DUST, b.x + Math.cos(a) * R.range(0, 8), b.z * FL + Math.sin(a) * R.range(0, 8) * FL - R.range(0, 3), Math.cos(a) * v, Math.sin(a) * v * FL - R.range(0, 5), R.range(0.35, 0.8), R.chance(0.5) ? DUST : DUST2, R.range(1.5, 2.8));
+      const a = R.range(0, TAU), v = R.range(40, 150), rr = R.range(0, 8);
+      const fx = b.x + Math.cos(a) * rr, fz = b.z + Math.sin(a) * rr;
+      ps.spawnAt(fx, fz, P.DUST, fx, fz * FL - R.range(0, 3), Math.cos(a) * v, Math.sin(a) * v * FL - R.range(0, 5), R.range(0.35, 0.8), R.chance(0.5) ? DUST : DUST2, R.range(1.5, 2.8));
     }
     if (b.main) {
-      ps.spawn(P.STAR, b.x + R.range(-4, 4), b.z * FL - R.range(8, b.h * 0.9), 0, -3, R.range(0.22, 0.42), S[7], R.range(1, 2));
-      if (b.h > 26) ps.spawn(P.VAPOUR, b.x, b.z * FL - R.range(4, 12), R.range(-10, 10), -R.range(6, 16), R.range(0.5, 0.9), DUST, R.range(2.4, 3.8));
+      ps.spawnAt(b.x, b.z, P.STAR, b.x + R.range(-4, 4), b.z * FL - R.range(8, b.h * 0.9), 0, -3, R.range(0.22, 0.42), S[7], R.range(1, 2));
+      if (b.h > 26) ps.spawnAt(b.x, b.z, P.VAPOUR, b.x, b.z * FL - R.range(4, 12), R.range(-10, 10), -R.range(6, 16), R.range(0.5, 0.9), DUST, R.range(2.4, 3.8));
     }
   }
 
@@ -269,7 +270,7 @@ export function create(o) {
     launch(cx, b.z + R.range(-2, 2), ((u0 + u1) / 2) * b.h, R.range(-22, 22), R.range(-20, 20), R.range(15, 55), R.range(0.8, 1.3), clamp(b.hw * 0.55, 2.2, 4.2));
     for (let i = 0; i < 2; i++)
       fly.spawn(P.GRIT, cx + R.range(-2, 2), b.z + R.range(-2, 2), u0 * b.h + R.range(-2, 2), R.range(-30, 30), R.range(-25, 25), -R.range(10, 60), R.range(0.7, 1.3), S[4], R.range(1.6, 2.4));
-    if (R.chance(0.4)) ps.spawn(P.DUST, cx, b.z * FL - u1 * b.h, R.sign() * R.range(12, 34), R.range(6, 26), R.range(0.3, 0.5), DUST, R.range(1.4, 2.4));
+    if (R.chance(0.4)) ps.spawnAt(cx, b.z, P.DUST, cx, b.z * FL - u1 * b.h, R.sign() * R.range(12, 34), R.range(6, 26), R.range(0.3, 0.5), DUST, R.range(1.4, 2.4));
   }
 
   return {
@@ -277,10 +278,11 @@ export function create(o) {
       t += dt;
       // the cast: the floor trembles and puffs of dust jump out where the wave begins
       if (t - dt <= START && t > START) {
-        lights.add(wx(4, 0), wz(4, 0) * FL - 2, 12, G[2], 0.45, 0.3);
+        lights.addAt(wx(4, 0), wz(4, 0), wx(4, 0), wz(4, 0) * FL - 2, 12, G[2], 0.45, 0.3);
         for (let i = 0; i < 5; i++) {
-          const a = R.range(0, TAU);
-          ps.spawn(P.DUST, wx(R.range(0, 8), R.range(-3, 3)), wz(R.range(4, 8), 0) * FL - R.range(0, 2), Math.cos(a) * R.range(10, 40), Math.sin(a) * R.range(10, 40) * FL - R.range(2, 8), R.range(0.4, 0.7), DUST2, R.range(1.6, 2.6));
+          const a = R.range(0, TAU), sx = R.range(0, 8), sy = R.range(-3, 3);
+          const fx = wx(sx, sy), fz = wz(R.range(4, 8), 0);
+          ps.spawnAt(fx, fz, P.DUST, fx, fz * FL - R.range(0, 2), Math.cos(a) * R.range(10, 40), Math.sin(a) * R.range(10, 40) * FL - R.range(2, 8), R.range(0.4, 0.7), DUST2, R.range(1.6, 2.6));
         }
       }
       // the running head: grit kicked ahead, a thin dust trail, sparks where the stone splits
@@ -288,7 +290,7 @@ export function create(o) {
       if (t > START && fr < REACH - 1) {
         const hx = wx(fr, 0), hz = wz(fr, 0);
         if (R.chance(0.5)) fly.spawn(P.GRIT, hx + R.range(-3, 3), hz + R.range(-3, 3), R.range(0, 3), DX * R.range(20, 60), DZ * R.range(20, 60), R.range(20, 90), R.range(0.3, 0.7), S[4], R.range(1.5, 2.2));
-        if (R.chance(0.4)) ps.spawn(P.DUST, hx, hz * FL - R.range(0, 3), DX * R.range(-10, 30), DZ * R.range(-10, 30) * FL - R.range(1, 6), R.range(0.3, 0.6), DUST2, R.range(1.4, 2.4));
+        if (R.chance(0.4)) ps.spawnAt(hx, hz, P.DUST, hx, hz * FL - R.range(0, 3), DX * R.range(-10, 30), DZ * R.range(-10, 30) * FL - R.range(1, 6), R.range(0.3, 0.6), DUST2, R.range(1.4, 2.4));
         if (R.chance(0.14)) {
           const a = R.range(0, TAU), sp = R.range(60, 150);
           fly.spawn(P.SPARK, hx, hz, 1, Math.cos(a) * sp, Math.sin(a) * sp, R.range(70, 160), R.range(0.1, 0.22), 0, 1, { drag: 2.4 });
@@ -300,17 +302,17 @@ export function create(o) {
         for (const b of c.list) erupt(b);
         if (c === crest) {
           const [cx, cz] = ofCluster(c);
-          lights.add(cx, cz * FL - c.main.h * 0.5, 48, WHITE, 0.4, 0.14);
+          lights.addAt(cx, cz, cx, cz * FL - c.main.h * 0.5, 48, WHITE, 0.4, 0.14);
           for (let i = 0; i < 4; i++) {
             const a = R.range(0, TAU), v = R.range(20, 80);
-            ps.spawn(P.VAPOUR, cx + R.range(-6, 6), cz * FL - R.range(0, 6), Math.cos(a) * v, Math.sin(a) * v * FL - R.range(4, 16), R.range(0.5, 0.9), DUST, R.range(2.6, 4));
+            ps.spawnAt(cx, cz, P.VAPOUR, cx + R.range(-6, 6), cz * FL - R.range(0, 6), Math.cos(a) * v, Math.sin(a) * v * FL - R.range(4, 16), R.range(0.5, 0.9), DUST, R.range(2.6, 4));
           }
         }
       }
       // while they stand: glints wink on the stone, dust keeps sifting out of the split at their feet
       if (t > START + RUN && t < TREMBLE && R.chance(0.1) && blades.length) {
         const b = R.pick(blades), g = clamp((t - b.t0) / 0.1), u = R.range(0.3, 0.92);
-        ps.spawn(P.STAR, b.x + b.lean * u, b.z * FL - u * b.h * g, 0, -3, R.range(0.2, 0.42), R.chance(0.6) ? S[7] : G[3], R.range(0.6, 1.8));
+        ps.spawnAt(b.x, b.z, P.STAR, b.x + b.lean * u, b.z * FL - u * b.h * g, 0, -3, R.range(0.2, 0.42), R.chance(0.6) ? S[7] : G[3], R.range(0.6, 1.8));
       }
       if (t > START + RUN && t < CRUMB + 0.4 && R.chance(0.14 * Math.min(1, dt * 120))) {
         const b = R.pick(blades);
@@ -333,14 +335,14 @@ export function create(o) {
           b.topLast -= 0.085;
         }
         if (b.main && t < b.crum + 0.2 && R.chance(0.3)) {
-          lights.add(b.x, b.z * FL - b.h * 0.4, 24, G[2], 0.18, 0.2);
+          lights.addAt(b.x, b.z, b.x, b.z * FL - b.h * 0.4, 24, G[2], 0.18, 0.2);
         }
       }
       fly.update(dt);
       for (const q of fly.list)
         if (q.rest && !q.dusted) {
           q.dusted = true;
-          if (R.chance(0.5)) ps.spawn(P.DUST, q.x + R.range(-1.5, 1.5), q.z * FL - 0.5, R.sign() * R.range(6, 24), -R.range(2, 10), R.range(0.3, 0.5), DUST2, R.range(1.2, 2));
+          if (R.chance(0.5)) ps.spawnAt(q.x, q.z, P.DUST, q.x + R.range(-1.5, 1.5), q.z * FL - 0.5, R.sign() * R.range(6, 24), -R.range(2, 10), R.range(0.3, 0.5), DUST2, R.range(1.2, 2));
         }
       ps.update(dt);
       lights.update(dt);
@@ -355,7 +357,95 @@ export function create(o) {
       flying(p, false);
       ps.draw(p, "back");
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        strip(p);
+        const k = (1 - smooth(SETTLE, SETTLE + 0.5, t)) * smooth(START, START + 0.25, t), fr = front(t);
+        if (k > 0.01)
+          for (let i = 0; i < 6; i++) {
+            const s = (Math.min(fr, REACH) * (i + 0.5)) / 6;
+            p.light(wx(s, 0), wz(s, 0) * FL, G[2], 0.1 * k);
+          }
+        for (const q of fly.list) {
+          if (q.delay > 0) continue;
+          if (q.h < 7 && q.z >= 5) blendShadow(p, q.x, q.z * FL, q.size * 0.9, S[4], 0.26);
+        }
+        return;
+      }
+      if (opts?.part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject;
+        const items = [];
+        // berm columns projected onto terrain
+        const fr = Math.min(front(t), REACH);
+        const bk = smooth(START, START + 0.15, t) * (1 - smooth(SETTLE - 0.3, END, t));
+        if (fr >= 2 && bk > 0.03) {
+          for (let s = -8; s <= fr + 8; s += 1) {
+            const hh = (4 + 8 * (0.4 + 0.6 * Math.abs(noise(s * 0.13, SD + 2)))) * bk * smooth(-8, 10, s) * smooth(fr + 9, fr - 3, s);
+            if (hh < 1.2) continue;
+            const bx = wx(s, -WID * 0.9), bz = wz(s, -WID * 0.9);
+            const pt = fp(bx, bz);
+            if (!pt) continue;
+            items.push({ dvz: pt.dvz, fn: () => {
+              setDepth(p, pt.dvz);
+              const x = Math.round(pt.x), y0 = Math.round(pt.y);
+              for (let h = 1; h <= hh; h++) p.px(x, y0 - h, h > hh - 1.2 ? S[4] : h > hh * 0.4 ? S[2] : S[1]);
+            } });
+          }
+        }
+        for (const b of blades) {
+          if (t < b.t0 || topOf(b) <= 0.006) continue;
+          const pt = fp(b.x, b.z);
+          if (!pt) continue;
+          items.push({ dvz: pt.dvz, fn: () => shiftAt(p, pt.x - b.x, pt.y - b.z * FL, pt.dvz, () => drawShard(p, b)) });
+        }
+        items.sort((a, b) => b.dvz - a.dvz);
+        const prevD = p.depthByte;
+        for (const it of items) it.fn();
+        p.depthByte = prevD;
+        const frRaw = front(t);
+        if (t > START && frRaw < REACH) {
+          const hx = wx(frRaw, 0), hz = wz(frRaw, 0), pt = fp(hx, hz);
+          if (pt) {
+            setDepth(p, pt.dvz - 0.05);
+            p.glow(pt.x, pt.y - 1, 15, G[3], 0.4);
+            p.glow(pt.x, pt.y - 1, 6, G[4], 0.45);
+            p.px(pt.x, pt.y - 1, G[4]);
+            p.px(pt.x, pt.y - 2, G[3]);
+          }
+        }
+        if (t > SHIMMER && t < SHIMMER + 0.5) {
+          const gl = (t - SHIMMER) / 0.5;
+          for (const b of blades) {
+            if (Math.abs(b.s / REACH - gl) > 0.08) continue;
+            const pt = fp(b.x, b.z);
+            if (!pt) continue;
+            const g = clamp((t - b.t0) / 0.1);
+            setDepth(p, pt.dvz - 0.05);
+            p.px(pt.x + b.lean * 0.7, pt.y - b.h * g * 0.7, S[7]);
+          }
+        }
+        p.depthByte = prevD;
+        fly.draw3D(p, fp, null, (flp) => {
+          for (const q of flp.list) {
+            if (q._depthByte) p.depthByte = q._depthByte;
+            const a = q.seed * 6.283 + fly.t * (2.2 + q.seed * 0.02);
+            chip(p, q.x, q.y, q.size, a, q.seed * 37, S, Math.min(1, q.life / 0.4), 5);
+          }
+        });
+        ps.draw(p, null, fp);
+        const m = crest.main, e = t - m.t0;
+        if (e > 0 && e < 0.22) {
+          const pt = fp(m.x, m.z);
+          if (pt) {
+            const g = ease.outBack(clamp(e / 0.1), 2.2);
+            setDepth(p, pt.dvz - 0.05);
+            sparkle(p, pt.x + m.lean, pt.y - m.h * g, 8 * (1 - e / 0.22), S[7], G[3], 0.5);
+            p.depthByte = prevD;
+          }
+        }
+        lights.draw(p, fp);
+        return;
+      }
       for (const b of blades) if (b.z >= 0) drawShard(p, b);
       // the light the broken ground gives off, running along the path behind the head
       const k = (1 - smooth(SETTLE, SETTLE + 0.5, t)) * smooth(START, START + 0.25, t), fr = front(t);

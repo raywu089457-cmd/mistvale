@@ -13,7 +13,7 @@
 // 1 px = 1 character sprite px (32 x 16 px tiles).
 import { Particles, Lights, P, Rng, fit, band, flare, clamp, smooth, ease, rand, noise2, TAU, WHITE, GRAVITY } from "../../core/index.js";
 import { floorLight } from "../fire/_lib.js";
-import { spike, SPIKE_KIND } from "./_lib.js";
+import { spike, SPIKE_KIND, setDepth } from "./_lib.js";
 import { pixelSet, setPx, drawSet, ringNoise } from "../_iso.js";
 
 export const meta = {
@@ -24,7 +24,7 @@ export const meta = {
   origin: [138, 118],
   duration: 3.4,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], reach: 104, seed: 4, style: -1 },
@@ -147,9 +147,9 @@ export function create(o) {
       const fr = front(t);
       if (t > CHARGE && t < CHARGE + SPREAD)
         for (let k = 0; k < 4; k++) {
-          const a = R.range(0, TAU), c = Math.cos(a), s = Math.sin(a), v = R.range(15, 75);
-          ps.spawn(P.VAPOUR, c * fr, s * fr * FL - R.range(0, 5), c * v, s * v * FL - R.range(2, 15), R.range(0.6, 1), R.chance(0.7) ? C[6] : C[5], R.range(3, 5.5) * (1 - 0.4 * (fr / REACH)));
-          if (R.chance(0.05)) ps.spawn(P.FLAKE, c * fr, s * fr * FL - 2, c * R.range(10, 45), s * R.range(10, 45) * FL - R.range(30, 85), R.range(1.1, 1.9), C[6], R.range(1.5, 2.6));
+          const a = R.range(0, TAU), c = Math.cos(a), s = Math.sin(a), v = R.range(15, 75), fx = c * fr, fz = s * fr;
+          ps.spawnAt(fx, fz, P.VAPOUR, fx, fz * FL - R.range(0, 5), c * v, s * v * FL - R.range(2, 15), R.range(0.6, 1), R.chance(0.7) ? C[6] : C[5], R.range(3, 5.5) * (1 - 0.4 * (fr / REACH)));
+          if (R.chance(0.05)) ps.spawnAt(fx, fz, P.FLAKE, fx, fz * FL - 2, c * R.range(10, 45), s * R.range(10, 45) * FL - R.range(30, 85), R.range(1.1, 1.9), C[6], R.range(1.5, 2.6));
         }
       for (const s of sites) {
         if (!s.up && t >= s.t0) {
@@ -159,22 +159,22 @@ export function create(o) {
             const a = s.th + R.range(-1.3, 1.3), sp = R.range(30, 110) * (0.5 + s.h / 40);
             shard({ x: s.x + R.range(-3, 3), z: s.z + R.range(-3, 3), h: 1, vx: Math.cos(a) * sp * 0.6, vz: Math.sin(a) * sp * 0.6, vh: R.range(60, 200) * (0.5 + s.h / 40), drag: 0.6, bounce: 0.3, life: R.range(0.9, 1.6), s: R.range(1.5, 3), c: R.pick([C[7], C[6], C[5]]) });
           }
-          ps.spawn(P.VAPOUR, s.x, s.z * FL - 1, R.range(-30, 30), R.range(-15, 15) * FL - R.range(2, 8), R.range(0.5, 0.9), C[6], R.range(2.5, 4));
-          if (s.h > 10) ps.spawn(P.STAR, s.x + R.range(-3, 3), s.z * FL - R.range(4, s.h * 0.8), 0, -3, R.range(0.3, 0.6), C[6], R.range(1, 2.4));
+          ps.spawnAt(s.x, s.z, P.VAPOUR, s.x, s.z * FL - 1, R.range(-30, 30), R.range(-15, 15) * FL - R.range(2, 8), R.range(0.5, 0.9), C[6], R.range(2.5, 4));
+          if (s.h > 10) ps.spawnAt(s.x, s.z, P.STAR, s.x + R.range(-3, 3), s.z * FL - R.range(4, s.h * 0.8), 0, -3, R.range(0.3, 0.6), C[6], R.range(1, 2.4));
         }
       }
       // while it holds: glints run over the crystals, snow drifts down over the frost
       if (t > CHARGE + 0.2 && t < HOLD + 0.2) {
         if (R.chance(0.5)) {
           const s = R.pick(sites);
-          if (s.up) ps.spawn(P.STAR, s.x + R.range(-3, 3), s.z * FL - R.range(2, s.h * 0.9), 0, -3, R.range(0.3, 0.6), R.chance(0.6) ? C[6] : WHITE, R.range(0.6, 2.2));
+          if (s.up) ps.spawnAt(s.x, s.z, P.STAR, s.x + R.range(-3, 3), s.z * FL - R.range(2, s.h * 0.9), 0, -3, R.range(0.3, 0.6), R.chance(0.6) ? C[6] : WHITE, R.range(0.6, 2.2));
         }
         if (t < HOLD - 0.3 && R.chance(0.1)) {
-          const a = R.range(0, TAU), d = R.range(0, 1) * fr;
+          const a = R.range(0, TAU), d = R.range(0, 1) * fr, fx = Math.cos(a) * d, fz = Math.sin(a) * d;
           // the drift starts at most just inside the top of the canvas: the far edge of the patch is 52 px up
           // the floor, so the old 40..90 range could put a flake above the frame
-          const y = Math.max(6 - meta.origin[1], Math.sin(a) * d * FL - R.range(40, 90));
-          ps.spawn(P.FLAKE, Math.cos(a) * d, y, R.range(-5, 5), R.range(3, 10), R.range(1.1, 1.5), C[6], R.range(1.4, 2.4));
+          const y = Math.max(6 - meta.origin[1], fz * FL - R.range(40, 90));
+          ps.spawnAt(fx, fz, P.FLAKE, fx, y, R.range(-5, 5), R.range(3, 10), R.range(1.1, 1.5), C[6], R.range(1.4, 2.4));
         }
       }
       // melting: drips run off the crystals to the floor at their feet, vapour lifts off the frost
@@ -184,8 +184,8 @@ export function create(o) {
           shard({ kind: 1, x: s.x + R.range(-3, 3), z: s.z + R.range(-1, 1), h: R.range(3, Math.max(3.5, s.h * 0.6 * (1 - sink(t)))), vh: -10, drag: 0, bounce: 0, life: 1, s: 1, c: C[5] });
         }
         if (R.chance(0.25)) {
-          const a = R.range(0, TAU), d = R.range(0, 0.8) * REACH;
-          ps.spawn(P.VAPOUR, Math.cos(a) * d, Math.sin(a) * d * FL - R.range(0, 3), R.range(-10, 10), -R.range(6, 16), R.range(0.6, 1), C[5], R.range(3, 5));
+          const a = R.range(0, TAU), d = R.range(0, 0.8) * REACH, fx = Math.cos(a) * d, fz = Math.sin(a) * d;
+          ps.spawnAt(fx, fz, P.VAPOUR, fx, fz * FL - R.range(0, 3), R.range(-10, 10), -R.range(6, 16), R.range(0.6, 1), C[5], R.range(3, 5));
         }
       }
       for (let i = shards.length - 1; i >= 0; i--) {
@@ -220,8 +220,42 @@ export function create(o) {
       flying(p, false);
       ps.draw(p, "back");
     },
-    draw(p) {
+    draw(p, tt, opts) {
       if (t >= meta.duration - 1e-6) return;
+      if (opts?.part === "floor-decal") {
+        frost(p);
+        ring(p, true);
+        ring(p, false);
+        if (t > CHARGE) {
+          const k = (1 - smooth(HOLD, HOLD + MELT + 0.3, t)) * (0.85 + 0.15 * Math.sin(t * 2.4)), fr = Math.max(8, front(t));
+          floorLight(p, 0, 0, fr, fr * FL, C[4], 0.2 * k);
+        }
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) {
+          const prevDepth = p.depthByte;
+          ps.draw(p, "back", fp);
+          ticks3D(p, fp);
+          crystals3D(p, fp, "back");
+          setDepth(p, 0);
+          if (t < CHARGE) {
+            const k = t / CHARGE, beat = 1 + 0.25 * Math.exp(-((t - CHARGE * 0.55) ** 2) / 0.002) + 0.3 * Math.exp(-((t - CHARGE * 0.85) ** 2) / 0.002);
+            snowflake(p, C, 0, -CORE_H, (2 + 5.5 * k * k) * beat, t * 4, k);
+          } else if (t < CHARGE + 0.22) {
+            const a = (t - CHARGE) / 0.22;
+            flare(p, 0, -CORE_H, 36 * Math.pow(1 - a, 1.5), 1 - a, C);
+            p.glow(0, -CORE_H, 46, WHITE, 0.6 * (1 - a));
+          }
+          crystals3D(p, fp, "front");
+          flying3D(p, fp);
+          ps.draw(p, "front", fp);
+          lights.draw(p, fp);
+          p.depthByte = prevDepth;
+          return;
+        }
+      }
       ring(p, false);
       crystals(p, true);
       ticks(p, true);
@@ -318,6 +352,61 @@ export function create(o) {
     for (const b of shards) {
       if (b.z >= 0 !== near) continue;
       const x = b.x, y = b.z * FL - b.h;
+      if (b.kind) {
+        p.px(x, y, b.c);
+        p.px(x, y - 1, C[5]);
+        continue;
+      }
+      const s = b.s * Math.min(1, b.life / 0.4), ca = Math.cos(b.a), sa = Math.sin(b.a) * (b.rest ? FL : 1);
+      if (s < 0.4) continue;
+      for (let d = -s / 2; d <= s / 2; d += 0.5) p.px(x + ca * d, y + sa * d, d > s / 2 - 0.6 ? WHITE : b.c);
+    }
+  }
+
+  function ticks3D(p, fp) {
+    if (t <= CHARGE) return;
+    const fr = visR(t), gone = melt(t);
+    for (const k of TICKS) {
+      if (k.r > fr) continue;
+      const m = clamp((gone - (k.g - 0.3)) / 0.3), s = Math.round(k.s * (1 - m));
+      if (s <= 0) continue;
+      const pt = fp(k.x, k.y / FL);
+      if (!pt) continue;
+      setDepth(p, pt.dvz);
+      p.px(pt.x - 1, pt.y, C[4]); p.px(pt.x, pt.y, C[5]); p.px(pt.x + 1, pt.y, C[4]);
+      if (s >= 2) { p.px(pt.x - 1, pt.y - 1, C[5]); p.px(pt.x, pt.y - 1, C[6]); p.px(pt.x + 1, pt.y - 1, C[5]); }
+      if (s >= 3) p.px(pt.x, pt.y - 2, WHITE);
+    }
+  }
+
+  function crystals3D(p, fp, side) {
+    const m = sink(t);
+    if (m >= 1) return;
+    const list = [];
+    for (const s of sites) {
+      if (!s.up) continue;
+      const g = ease.outBack(clamp((t - s.t0) / 0.1), 2.6), white = t < s.t0 + 0.03, sw = (((t - s.t0) * 0.7 + s.phase * 3) % 1.6) / 0.5;
+      for (const q of s.parts) {
+        const pt = fp(s.x + q.dx, s.z + q.dz);
+        if (!pt) continue;
+        if (side === "back" ? pt.dvz <= 0 : pt.dvz > 0) continue;
+        list.push({ q, pt, g, white, sw });
+      }
+    }
+    list.sort((a, b) => b.pt.dvz - a.pt.dvz);
+    for (const { q, pt, g, white, sw } of list) {
+      const hh = q.h * g * (1 - m), lean = q.lx * g * (1 - m);
+      setDepth(p, pt.dvz);
+      spike(p, pt.x, pt.y, pt.x + lean, pt.y - Math.max(0, hh - q.lz * g * (1 - m) * FL), q.w * (1 - m * 0.3), C, { style: q.style, white, glint: sw <= 1 ? sw : -1 });
+    }
+  }
+
+  function flying3D(p, fp) {
+    for (const b of shards) {
+      const pt = fp(b.x, b.z);
+      if (!pt) continue;
+      setDepth(p, pt.dvz);
+      const x = pt.x, y = pt.y - b.h;
       if (b.kind) {
         p.px(x, y, b.c);
         p.px(x, y - 1, C[5]);

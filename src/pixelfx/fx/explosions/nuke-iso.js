@@ -21,7 +21,7 @@
 import { Particles, Lights, P, Rng, fit, band, clamp, smooth, ease, lerp, noise, noise2, rand, TAU, WHITE, GRAVITY, hex, mix, scale } from "../../core/index.js";
 import { fireRamp, drawPs, cull, fadeEdges, pool, glowDome, lobe, Plume } from "./_lib.js";
 import { spark, flameTongue, hotFirst, LAYERS } from "../fire/_lib.js";
-import { pixelSet, setPx, drawSet } from "../_iso.js";
+import { pixelSet, setPx, drawSet, encodeDvz, setDepth } from "../_iso.js";
 
 export const meta = {
   name: "Nuke (iso)",
@@ -31,7 +31,7 @@ export const meta = {
   origin: [220, 306],
   duration: 9,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: ["#4a1712", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"], dust: "#8a7466", seed: 5 },
@@ -399,7 +399,75 @@ export function create(o) {
       // the light on the floor: the cap's from high above, the melt's round the bowl, the flash's on the burn
       floorLights(p);
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        if (t < FLASH) return;
+        scorch(p);
+        bowlFloor(p);
+        const k = (t - LIFT) / 0.8;
+        if (k > 0 && k < 1) band(p, 0, 0.5, 196 * ease.outCubic(k), FL, Math.max(1, 5 * (1 - k)), 1.15 - k, [DUST[2], DUST[0], F[5], F[7]], () => true);
+        const u = (t - FLASH) / 0.7;
+        if (u < 1) {
+          const r = 30 + 250 * ease.outCubic(u), rho = Math.sqrt(Math.max(0, r * r - 26 * 26));
+          shockFoot(p, rho, u, false);
+          shockFoot(p, rho, u, true);
+        }
+        floorLights(p);
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) {
+          const prevDepth = p.depthByte;
+          setDepth(p, 0);
+          if (t < FLASH) {
+            wash(p, OX, OY, W, H, 0, -40, WHITE, 1.6);
+            p.circle(0, -40, 64, WHITE);
+            p.depthByte = prevDepth;
+            return;
+          }
+          const S = plume.shape(), E = plume.ember();
+          bowlLip3D(p, fp, "back");
+          drawFires3D(p, fp, "back");
+          drawThrown3D(p, fp, "back");
+          soft3D(p, fp, "back");
+          setDepth(p, 0);
+          skirtDraw(p, t, S, skirt, true);
+          veilDraw(p, t, S, veil, true);
+          const mid = () => {
+            column.draw(p, top(), FR, DUST, clamp(1 - t / 1.8), E * 0.8);
+            skirtDraw(p, t, S, skirt, false);
+          };
+          if (plume.t >= plume.o.fade[1] + 0.5) mid();
+          else plume.draw(p, FR, CAP, { mid });
+          veilDraw(p, t, S, veil, false);
+          const f = (t - FLASH) / 0.13;
+          if (f < 1) {
+            const r = 22 + 8 * f;
+            p.circle(0, -26, r + 1.5, F[2]);
+            p.circle(0, -26, r, f < 0.5 ? F[6] : F[5]);
+            p.circle(0, -26, r * 0.62, f < 0.5 ? WHITE : F[6]);
+          }
+          bowlLip3D(p, fp, "front");
+          drawFires3D(p, fp, "front");
+          soft3D(p, fp, "front");
+          drawThrown3D(p, fp, "front");
+          setDepth(p, 0);
+          drawPs(p, ps, "front", FR);
+          const u = (t - FLASH) / 0.7;
+          if (u < 1) {
+            const r = 30 + 250 * ease.outCubic(u), cy = -26;
+            const out = (a) => cy + Math.sin(a) * r > 0 || Math.abs(Math.cos(a) * r) > OX - 3 || cy + Math.sin(a) * r < 3 - OY;
+            p.ring(0, cy, r, Math.max(1, 2.5 * (1 - u)), u < 0.3 ? WHITE : F[6], (v, a) => (out(a) ? 0 : 1.1 - u));
+            glowDome(p, 0, cy, r, 7, F[5], 0.3 * (1 - u), [3 - OX, 3 - OY, W - OX - 4, 0]);
+          }
+          const w = Math.exp(-(t - FLASH) / 0.13);
+          if (w > 0.02) wash(p, OX, OY, W, H, 0, -40, WHITE, 0.9 * w);
+          lights.draw(p, fp);
+          p.depthByte = prevDepth;
+          return;
+        }
+      }
       // the blinding frame: a white-hot core in a wash of white light that fades out before the canvas edges
       if (t < FLASH) {
         wash(p, OX, OY, W, H, 0, -40, WHITE, 1.6);
@@ -445,7 +513,7 @@ export function create(o) {
     const pulse = clamp(1 - a / 1.1), ash = smooth(2.5, 6.5, t) * 0.5, gone = smooth(D - 1.5, D - 0.2, t);
     // every pixel's colour only changes while the burn spreads, the shock sweeps and the pulse glows (the first
     // second), then as the ash thickens and as it blows away: work it out again only then
-    const key = a < 1.2 ? String(t) : `${Math.round(ash * 24)}/${gone}`;
+    const key = a < 1.2 ? `s${Math.floor(a * 30)}` : `${Math.round(ash * 24)}/${Math.round(gone * 30)}`;
     if (key !== gKey) {
       gKey = key;
       const reach = 0.25 + 0.75 * ease.outCubic(Math.min(1, a / 0.55)), sr = shockR();
@@ -482,6 +550,18 @@ export function create(o) {
     const c = F[3], cr = c & 255, cg = (c >>> 8) & 255, cb = (c >>> 16) & 255, k0 = p.fade * p.lightK;
     const { X, Y, D, n } = LSET, rot = p.sn !== 0 || p.cs !== 1;
     const L = p.L, w = p.w, h = p.h, fx = p.fx, bx = Math.floor(p.tx + 0.5) - p.ox, by = Math.floor(p.ty + 0.5) - p.oy;
+    if (!rot && p.trk) {
+      const f = p.frame;
+      const sx0 = fx > 0 ? bx - LR : bx - 1 - LR, sx1 = fx > 0 ? bx + LR : bx - 1 + LR;
+      const x0 = Math.max(0, sx0), x1 = Math.min(w - 1, sx1);
+      const ry = Math.ceil(LR * FL), y0 = Math.max(0, by - ry), y1 = Math.min(h - 1, by + ry);
+      if (x0 <= x1 && y0 <= y1) {
+        if (x0 < f.dx0) f.dx0 = x0;
+        if (x1 > f.dx1) f.dx1 = x1;
+        if (y0 < f.dy0) f.dy0 = y0;
+        if (y1 > f.dy1) f.dy1 = y1;
+      }
+    }
     for (let i = 0; i < n; i++) {
       const d = D[i];
       let k = kc * (1 - d) * (1 - d);
@@ -500,11 +580,11 @@ export function create(o) {
 
   // the bowl the fireball melts into the floor: white-hot, cooling in patches to dark glass with a few glints, its
   // far wall facing us a step lighter, the earth it pushed out heaped low round its rim; it blows away with the scorch
-  function bowl(p) {
+  function bowlFloor(p) {
     const a = t - FLASH;
     if (a <= 0) return;
-    const rx = CR, ry = rx * FL, gone = smooth(D - 1.5, D - 0.2, t), cool = Math.pow(clamp(1 - a / 3.4), 1.3);
-    const key = cool > 0 ? String(t) : `g${gone}`;
+    const gone = smooth(D - 1.5, D - 0.2, t), cool = Math.pow(clamp(1 - a / 3.4), 1.3);
+    const key = cool > 0 ? `c${Math.floor(a * 30)}` : `g${Math.round(gone * 30)}`;
     if (key !== bKey) {
       bKey = key;
       BSET.n = 0;
@@ -516,6 +596,11 @@ export function create(o) {
       }
     }
     drawSet(p, BSET);
+  }
+  function bowlLip(p) {
+    const a = t - FLASH;
+    if (a <= 0) return;
+    const rx = CR, ry = rx * FL, gone = smooth(D - 1.5, D - 0.2, t);
     const n = Math.round(TAU * Math.sqrt((rx * rx + ry * ry) / 2) * 1.3), glow = clamp(1 - a / 2.4);
     for (let i = 0; i < n; i++) {
       const th = (i / n) * TAU, heap = 0.6 * ring(th, 3, S0 + 14) + 0.4 * ring(th, 7, S0 + 15);
@@ -526,6 +611,29 @@ export function create(o) {
       for (let j = 0; j < hh; j++) p.dot(x, y - j, j === hh - 1 ? mix(DUST[0], HF[3], (far ? 0.6 : 0.1) * glow) : j === 0 && !far ? OUTLINE : DUST[2], 1);
     }
   }
+  function bowlLip3D(p, fp, side) {
+    const a = t - FLASH;
+    if (a <= 0) return;
+    const rx = CR, ry = rx * FL, gone = smooth(D - 1.5, D - 0.2, t);
+    const n = Math.round(TAU * Math.sqrt((rx * rx + ry * ry) / 2) * 1.3), glow = clamp(1 - a / 2.4);
+    const cols = [];
+    for (let i = 0; i < n; i++) {
+      const th = (i / n) * TAU, heap = 0.6 * ring(th, 3, S0 + 14) + 0.4 * ring(th, 7, S0 + 15);
+      if (heap < -0.2) continue;
+      const fx = Math.cos(th) * rx * 1.04, fz = Math.sin(th) * rx * 1.04;
+      if (0.9 * clamp(0.5 + 0.75 * heap) + 0.1 * rand(Math.round(fx) + 500, Math.round(fz * FL) + 500, S0 + 16) < gone) continue;
+      const pt = fp(fx, fz);
+      if (!pt || (side === "back" ? pt.dvz <= 0 : pt.dvz > 0)) continue;
+      cols.push({ pt, hh: 1 + Math.round(1.6 * clamp(heap + 0.2)), far: pt.dvz > 0 });
+    }
+    cols.sort((u, v) => v.pt.dvz - u.pt.dvz);
+    for (const c of cols) {
+      setDepth(p, c.pt.dvz);
+      const x = Math.round(c.pt.x), y = Math.round(c.pt.y);
+      for (let j = 0; j < c.hh; j++) p.dot(x, y - j, j === c.hh - 1 ? mix(DUST[0], HF[3], (c.far ? 0.6 : 0.1) * glow) : j === 0 && !c.far ? OUTLINE : DUST[2], 1);
+    }
+  }
+  function bowl(p) { bowlFloor(p); bowlLip(p); }
 
   // the fires in the scorch, far ones (z < 0) behind the blast, near ones in front: they catch and grow, bend hard
   // outward when the shock's gust hits them, lean in toward the stem while the afterwinds blow, burn down and go out;
@@ -581,17 +689,142 @@ export function create(o) {
       }
     }
   }
+
+  function drawFires3D(p, fp, side) {
+    const NZ = (rate, seed = 0, off = 0) => noise(t * rate + off, seed), drift = 1 - smooth(4.4, 5.4, t);
+    const list = [];
+    for (const f of fires) {
+      if (t < f.ign || t > f.end) continue;
+      const pt = fp(f.x, f.z);
+      if (!pt || (side === "back" ? pt.dvz <= 0 : pt.dvz > 0)) continue;
+      list.push({ f, pt });
+    }
+    list.sort((u, v) => v.pt.dvz - u.pt.dvz);
+    for (const { f, pt } of list) {
+      setDepth(p, pt.dvz);
+      const x = pt.x, y = pt.y, [fl, sm] = flameAt(f), ux = f.x / f.r;
+      const gust = t > f.hit ? Math.exp(-(t - f.hit) / 0.14) : 0, inflow = smooth(0.8, 1.6, t) * drift * (1 - f.r / 220);
+      p.px(x - 1, y, SOOT2);
+      p.px(x + 1, y, SOOT2);
+      p.px(x, y, fl > 0.3 || sm > 0.5 ? HF[3] : HF[5]);
+      if (fl > 0.02) {
+        const h = (3 + 8 * f.size) * Math.pow(fl, 0.7) * (0.82 + 0.18 * NZ(6, f.n)) * (1 - 0.55 * gust);
+        flameTongue(p, x, y - 0.5, h, (1.2 + 0.9 * f.size) * (0.6 + 0.4 * fl), ux * (12 * gust - 4 * inflow) + NZ(2.4, f.n + 3) * 1.2, NZ, f.n, HF, LAYERS, 0.4, 0.8);
+        if (fl > 0.15) p.glow(x, y - 3, 5 + 4 * f.size * fl, HF[3], 0.34 * fl);
+      } else if (sm > 0) {
+        const k = sm * (0.6 + 0.4 * NZ(5, f.n + 9));
+        p.px(x + (f.n % 2 ? 1 : -1), y, k > 0.5 ? HF[4] : HF[6]);
+        p.glow(x, y - 1, 4, HF[4], 0.25 * k);
+      }
+    }
+  }
+
+  function soft3D(p, fp, side) {
+    const all = ps.list, entries = [];
+    for (const q of all) {
+      if (q.delay > 0 || (q.k !== P.SMOKE && q.k !== P.DUST && q.k !== P.VAPOUR)) continue;
+      if (q.fz !== undefined) {
+        const pt = fp(q.x, q.fz / FL);
+        if (!pt || (side === "back" ? pt.dvz <= 0 : pt.dvz > 0)) continue;
+        entries.push({ q, ox: q.x, oy: q.y, x: pt.x, y: q.y + (pt.y - q.fz), dvz: pt.dvz });
+      } else if (side === "back") {
+        entries.push({ q, ox: q.x, oy: q.y, x: q.x, y: q.y, dvz: 0 });
+      }
+    }
+    if (!entries.length) return;
+    entries.sort((a, b) => b.dvz - a.dvz);
+    const sub = [];
+    for (const e of entries) {
+      e.q.x = e.x; e.q.y = e.y; e.q._depthByte = encodeDvz(e.dvz);
+      sub.push(e.q);
+    }
+    ps.list = sub;
+    drawPs(p, ps, "back", FR);
+    ps.list = all;
+    for (const e of entries) {
+      e.q.x = e.ox; e.q.y = e.oy; e.q._depthByte = 0;
+    }
+  }
+
+  function drawThrown3D(p, fp, side) {
+    const list = [];
+    for (const b of thrown) {
+      const pt = fp(b.x, b.z);
+      if (!pt || (side === "back" ? pt.dvz <= 0 : pt.dvz > 0)) continue;
+      list.push({ b, pt });
+    }
+    list.sort((u, v) => v.pt.dvz - u.pt.dvz);
+    for (const { b, pt } of list) {
+      setDepth(p, pt.dvz);
+      const x = pt.x, y = pt.y - b.h, vy = b.vz * FL - b.vh;
+      if (b.kind === "spark") {
+        const k = 1 - (t - LIFT) / b.life;
+        if (k > 0) spark(p, x, y, b.vx, vy, k, SPK);
+        continue;
+      }
+      if (b.gone !== undefined && t > b.gone) continue;
+      const sp = Math.hypot(b.vx, vy);
+      if (!b.landed && sp > 140) {
+        const L = Math.min(5, sp * 0.012), ux = b.vx / sp, uy = vy / sp;
+        p.line(x - ux * L, y - uy * L, x, y, (v) => (v < 0.5 ? scale(b.c, 0.7) : b.c));
+      } else {
+        p.px(x, y, b.c);
+        if (b.s >= 2) p.px(x + 1, y, b.c), p.px(x, y + 1, scale(b.c, 0.8)), p.px(x + 1, y + 1, scale(b.c, 0.7));
+      }
+    }
+  }
 }
 
 // light over most of the canvas, brightest near (cx, cy), falling to nothing just inside the canvas edges so it
 // never shows the canvas as a box
 function wash(p, OX, OY, W, H, cx, cy, c, k) {
+  const effK = k * p.fade * p.lightK;
+  if (effK <= 0.004) return;
   const rx = Math.min(OX + cx, W - OX - cx) - 4, up = OY + cy - 4, down = H - OY - cy - 4;
-  p.shade(-OX, -OY, W - OX - 1, H - OY - 1, (x, y, out) => {
-    const d = Math.hypot((x - cx) / rx, (y - cy) / (y < cy ? up : down));
-    out.l = c;
-    out.k = k * (1 - smooth(0, 1, d));
-  });
+  if (p.sn !== 0 || p.cs !== 1) {
+    p.shade(-OX, -OY, W - OX - 1, H - OY - 1, (x, y, out) => {
+      const d = Math.hypot((x - cx) / rx, (y - cy) / (y < cy ? up : down));
+      out.l = c;
+      out.k = k * (1 - smooth(0, 1, d));
+    });
+    return;
+  }
+  const L = p.L, D = p.D, db = p.depthByte, setD = !!(D && db);
+  const w = p.w, h = p.h, ox = p.ox, oy = p.oy, tx = p.tx, ty = p.ty, fx = p.fx;
+  const cr = c & 255, cg = (c >>> 8) & 255, cb = (c >>> 16) & 255;
+  const irx = 1 / rx, iup = 1 / up, idown = 1 / down;
+  const sx0 = Math.max(ox, Math.floor(tx + (fx > 0 ? -OX : -(W - OX - 1)))), sx1 = Math.min(ox + w - 1, Math.ceil(tx + (fx > 0 ? W - OX - 1 : OX)));
+  const sy0 = Math.max(oy, Math.floor(ty - OY)), sy1 = Math.min(oy + h - 1, Math.ceil(ty + H - OY - 1));
+  let bx0 = w, bx1 = -1, by0 = h, by1 = -1;
+  for (let sy = sy0; sy <= sy1; sy++) {
+    const ly = sy + 0.5 - ty, dy = (ly - cy) * (ly < cy ? iup : idown), dy2 = dy * dy;
+    if (dy2 >= 1) continue;
+    const py = sy - oy, row = py * w;
+    for (let sx = sx0; sx <= sx1; sx++) {
+      const lx = (sx + 0.5 - tx) * fx, dx = (lx - cx) * irx, d2 = dx * dx + dy2;
+      if (d2 >= 1) continue;
+      const d = Math.sqrt(d2), kk = effK * (1 - d * d * (3 - 2 * d));
+      if (kk <= 0.004) continue;
+      const x = sx - ox;
+      if (x < bx0) bx0 = x;
+      if (x > bx1) bx1 = x;
+      if (py < by0) by0 = py;
+      if (py > by1) by1 = py;
+      const i = row + x, cur = L[i];
+      const rr = Math.min(255, (cur & 255) + cr * kk) | 0;
+      const gg = Math.min(255, ((cur >>> 8) & 255) + cg * kk) | 0;
+      const bb = Math.min(255, ((cur >>> 16) & 255) + cb * kk) | 0;
+      L[i] = (255 << 24) | (bb << 16) | (gg << 8) | rr;
+      if (setD && (!D[i] || db < D[i])) D[i] = db;
+    }
+  }
+  if (p.trk && bx1 >= 0) {
+    const f = p.frame;
+    if (bx0 < f.dx0) f.dx0 = bx0;
+    if (bx1 > f.dx1) f.dx1 = bx1;
+    if (by0 < f.dy0) f.dy0 = by0;
+    if (by1 > f.dy1) f.dy1 = by1;
+  }
 }
 
 // the condensation veil: a thin white dome over the cap that flashes and evaporates into wisps that drift apart.

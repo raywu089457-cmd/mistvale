@@ -12,7 +12,7 @@
 import { Lights, P, Rng, PAL, fit, flare, sparkle, clamp, smooth, ease, noise2, fract, TAU, WHITE } from "../../core/index.js";
 import { glyph } from "./_lib.js";
 import { floorLight } from "../fire/_lib.js";
-import { Fly3 } from "../_iso.js";
+import { Fly3, setDepth, shiftAt } from "../_iso.js";
 
 const R = 40, R2 = 35, RI = 24, RR = 30, FL = 0.5, TOP = 192, W = 11, NRUNE = 8;
 const PEN = [0.04, 0.42], PEN2 = [0.1, 0.48], INNER = [0.3, 0.6], STAR = [0.52, 0.88], RUNES = [0.9, 1.3];
@@ -26,7 +26,7 @@ export const meta = {
   origin: [120, 212],
   duration: END,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: PAL.arcane, seed: 6 },
@@ -215,8 +215,9 @@ export function create(o) {
   return {
     update(dt) {
       t += dt;
+      const dt30 = Math.min(1, dt * 120);
       // the pens shed glitter as they write
-      if (t > PEN[0] && t < STAR[1] && Rg.chance(0.5)) {
+      if (t > PEN[0] && t < STAR[1] && Rg.chance(0.5 * dt30)) {
         let x, z;
         if (t < PEN[1]) {
           const g = Math.PI / 2 + Rg.sign() * ((t - PEN[0]) / (PEN[1] - PEN[0])) * Math.PI;
@@ -231,14 +232,14 @@ export function create(o) {
         fly.spawn(P.EMBER, x, z, 1, Rg.range(-12, 12), Rg.range(-8, 8), Rg.range(8, 30), Rg.range(0.25, 0.55), C[6], 1);
       }
       // gathering: light rushes in over the floor to the heart of the circle from all round
-      if (t > RUNES[1] - 0.1 && t < FLASH - 0.05 && Rg.chance(0.7)) {
+      if (t > RUNES[1] - 0.1 && t < FLASH - 0.05 && Rg.chance(0.7 * dt30)) {
         const g = Rg.range(0, TAU), D = Rg.range(R * 0.7, R * 1.1), T = Rg.range(0.16, 0.24), v = (D * 3) / (Math.exp(3 * T) - 1);
         fly.spawn(P.STREAK, Math.cos(g) * D, Math.sin(g) * D, 1, -Math.cos(g) * v, -Math.sin(g) * v, 4, T, Rg.chance(0.5) ? C[6] : C[5]);
       }
       if (!flashed && t >= FLASH) {
         flashed = true;
-        lights.add(0, -56, 104, C[5], 0.9, 0.6);
-        lights.add(0, -5, 36, WHITE, 0.8, 0.14);
+        lights.addAt(0, 0, 0, -56, 104, C[5], 0.9, 0.6);
+        lights.addAt(0, 0, 0, -5, 36, WHITE, 0.8, 0.14);
         for (let i = 0; i < 36; i++) {
           const g = Rg.range(0, TAU), d = Rg.range(0, R * 0.5), sp = Rg.range(70, 150);
           fly.spawn(P.SPARK, Math.cos(g) * d, Math.sin(g) * d, 1, Math.cos(g) * sp, Math.sin(g) * sp, Rg.range(30, 180), Rg.range(0.25, 0.7));
@@ -254,24 +255,24 @@ export function create(o) {
         }
       }
       // glints pop along the burning circle
-      if (t > RUNES[0] && t < BREAK + 0.2 && Rg.chance(0.12)) {
+      if (t > RUNES[0] && t < BREAK + 0.2 && Rg.chance(0.12 * dt30)) {
         const g = Rg.range(0, TAU), r = Rg.pick([R, R2, RI]);
         star(Math.cos(g) * r, Math.sin(g) * r, 1, 0, 0, Rg.range(2, 8), Rg.range(0.25, 0.45), Rg.pick([WHITE, C[6]]), Rg.range(0.8, 2));
       }
       // the column throws off stars, and light streams up inside it
       if (t > FLASH && t < BREAK) {
-        if (Rg.chance(0.5)) {
+        if (Rg.chance(0.5 * dt30)) {
           const g = Rg.range(0, TAU), d = Rg.range(0, 1) * W * 1.5;
           star(Math.cos(g) * d, Math.sin(g) * d, Rg.range(0, 120), Rg.range(-10, 10), Rg.range(-6, 6), Rg.range(30, 85), Rg.range(0.5, 1.1), Rg.pick([WHITE, C[6], C[5]]), Rg.range(0.7, 2));
         }
-        if (Rg.chance(0.35)) fly.spawn(P.MOTE, Rg.range(-1, 1) * W * 0.8, Rg.range(-4, 4), Rg.range(0, 50), 0, 0, Rg.range(160, 300), Rg.range(0.2, 0.35), Rg.chance(0.5) ? WHITE : C[6], 0.8);
+        if (Rg.chance(0.35 * dt30)) fly.spawn(P.MOTE, Rg.range(-1, 1) * W * 0.8, Rg.range(-4, 4), Rg.range(0, 50), 0, 0, Rg.range(160, 300), Rg.range(0.2, 0.35), Rg.chance(0.5) ? WHITE : C[6], 0.8);
       }
       // it breaks apart into glints that twinkle as they drift up
       if (!broke && t >= BREAK) {
         broke = true;
         for (let i = 0; i < 46; i++) star(Rg.range(-1, 1) * W * 0.9, Rg.range(-5, 5), Rg.range(2, TOP * 0.8), Rg.range(-12, 12), Rg.range(-8, 8), Rg.range(8, 40), Rg.range(0.5, 1.15), Rg.pick([WHITE, WHITE, C[6], C[5]]), Rg.range(0.6, 2.4));
       }
-      if (t > BREAK && t < BREAK + 0.4 && Rg.chance(0.8)) {
+      if (t > BREAK && t < BREAK + 0.4 && Rg.chance(0.8 * dt30)) {
         star(Rg.range(-1, 1) * W * 0.7, Rg.range(-4, 4), Rg.range(2, TOP * 0.78), Rg.range(-8, 8), Rg.range(-5, 5), Rg.range(10, 50), Rg.range(0.4, 0.9), Rg.pick([WHITE, C[6], C[5]]), Rg.range(0.6, 1.8));
         if (Rg.chance(0.4)) fly.spawn(P.MOTE, Rg.range(-1, 1) * W * 0.5, 0, Rg.range(2, TOP * 0.7), 0, 0, Rg.range(60, 140), Rg.range(0.2, 0.4), C[6], 0.7);
       }
@@ -285,8 +286,8 @@ export function create(o) {
       // the circle's lines break up: a glint off a piece of it as it goes
       const cr = crumble();
       if (cr > lastCrumble && cr < 1)
-        for (let i = 0; i < 3; i++) {
-          if (!Rg.chance(0.8)) continue;
+        for (let acc = 3 * 0.8 * dt30; acc > 0; acc--) {
+          if (acc < 1 && !Rg.chance(acc)) break;
           const g = Rg.range(0, TAU), r = Rg.pick([R, R2, RI]), x = Math.cos(g) * r, z = Math.sin(g) * r, v = piece(x, z);
           if (v < cr * 1.1 && v > lastCrumble * 1.1 - 0.05) star(x, z, 1, 0, 0, Rg.range(4, 12), Rg.range(0.25, 0.45), Rg.pick([C[6], C[5]]), Rg.range(0.6, 1.4));
         }
@@ -308,7 +309,76 @@ export function create(o) {
       fly.draw(p, (q) => q.z < 0);
       column(p);
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        const lvl = level(t);
+        if (t < GONE) {
+          const k = lvl * smooth(PEN[0], PEN[1] + 0.2, t) * (1 - crumble());
+          floorLight(p, 0, 0, R * 1.3, R * 1.3 * FL, C[4], 0.3 * k);
+        }
+        shock(p, true);
+        shock(p, false);
+        circle(p, true);
+        circle(p, false);
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) {
+          const prevDepth = p.depthByte;
+          const o0 = fp(0, 0) || { x: 0, y: 0, dvz: 0 };
+          const rlist = [];
+          for (let k = 0; k < NRUNE; k++) {
+            const g = runeAngle(k);
+            if (t < innerAt(g) || t - runeOut(k) >= 0.07) continue;
+            const pt = fp(Math.cos(g) * RR, Math.sin(g) * RR);
+            if (pt) rlist.push({ k, g, pt });
+          }
+          rlist.sort((a, b) => b.pt.dvz - a.pt.dvz);
+          for (const { k, pt } of rlist) {
+            setDepth(p, pt.dvz);
+            const lit = t - runeLit(k), go = t - runeOut(k);
+            if (lit < 0) { glyph(p, k, pt.x, pt.y - 1, C[3]); continue; }
+            const rise = 3 * ease.outBack(clamp(lit / 0.2), 2.4), bob = lit > 0.2 ? Math.sin(t * 5 + k) * 0.5 : 0, y = pt.y - 1 - rise + bob;
+            const hot = lit < 0.07 || (t > FLASH && t < FLASH + 0.07) || go >= 0, lvl = level(t);
+            glyph(p, k, pt.x, y, hot ? WHITE : lvl > 0.8 ? WHITE : C[6], 1, hot ? C[6] : C[4]);
+            if (lit < 0.1) sparkle(p, pt.x, y - 2, 4 * (1 - lit / 0.1) + 1, C[6], C[5], 0.5);
+            p.glow(pt.x, y - 2, 8, C[5], 0.3 + 0.3 * lvl);
+          }
+          const pen3D = (fx, fz) => {
+            const pt = fp(fx, fz);
+            if (!pt) return;
+            setDepth(p, pt.dvz - 0.02);
+            sparkle(p, pt.x, pt.y, 2, C[6], C[5], 0.5);
+            p.glow(pt.x, pt.y, 7, C[6], 0.45);
+          };
+          if (t > PEN[0] && t < PEN[1]) for (const s of [-1, 1]) {
+            const g = Math.PI / 2 + s * ((t - PEN[0]) / (PEN[1] - PEN[0])) * Math.PI;
+            pen3D(Math.cos(g) * R, Math.sin(g) * R);
+          }
+          if (t > INNER[0] && t < INNER[1]) {
+            const g = -Math.PI / 2 + ((t - INNER[0]) / (INNER[1] - INNER[0])) * TAU;
+            pen3D(Math.cos(g) * RI, Math.sin(g) * RI);
+          }
+          for (const e of edges)
+            if (t > e.t0 && t < e.t0 + e.dur) {
+              const s = (t - e.t0) / e.dur;
+              pen3D(e.p0[0] + (e.p1[0] - e.p0[0]) * s, e.p0[1] + (e.p1[1] - e.p0[1]) * s);
+            }
+          shiftAt(p, o0.x, o0.y, o0.dvz - 0.04, () => {
+            column(p);
+            if (t >= FLASH && t < FLASH + 0.24) {
+              const a = (t - FLASH) / 0.24;
+              flare(p, 0, -8, 34 * Math.pow(1 - a, 1.5), 1 - a, C);
+              p.glow(0, -26, 56, WHITE, 0.5 * (1 - a));
+            }
+          });
+          fly.draw3D(p, fp);
+          lights.draw(p, fp);
+          p.depthByte = prevDepth;
+          return;
+        }
+      }
       shock(p, false);
       circle(p, false);
       runes(p, false);

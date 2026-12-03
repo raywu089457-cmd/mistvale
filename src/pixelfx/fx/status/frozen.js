@@ -1,4 +1,5 @@
 import { cycle, fit, mix, luma, rand, Rng, clamp, smooth, sparkle, TAU, WHITE } from "../../core/index.js";
+import { FLOOR, shiftAt } from "../_iso.js";
 import { shape, colorAt, eyes, travel } from "./_lib.js";
 
 export const meta = {
@@ -9,7 +10,7 @@ export const meta = {
   origin: [36, 54],
   duration: 2,
   loop: true,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   actor: 2,
   options: { palette: ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], seed: 4 },
@@ -95,33 +96,20 @@ function frost(p, C, t, reach) {
   }
 }
 
-export function drawBack(p, t, o) {
-  const C = fit(o.palette, 8), reach = 13 + 3.5 * Math.sin((t / D) * TAU);
-  p.shade(-28, -3, 28, 6, (x, y, out) => {
-    const d = Math.hypot(x / 24, (y - 0.5) / 4);
-    if (d < 1) (out.l = C[4]), (out.k = 0.24 * (1 - d) * (1 - d));
-  });
-  frost(p, C, t, reach);
-}
-
-export function draw(p, t, o) {
-  const C = fit(o.palette, 8), a = o.actor, S = shape(a), H = S.h, P = plan(a, o.seed), dx = shake(t), ph = since(t);
+function drawFrontInner(p, t, o, C, a) {
+  const S = shape(a), H = S.h, P = plan(a, o.seed), dx = shake(t), ph = since(t);
   const X = (mx) => a.x + mx + dx, Y = (my) => a.y + my;
-  // the body, chilled: its colours pulled toward ice; the rim frosted and lit
   for (const [mx, my] of S.body) {
     const c = colorAt(a, mx, my), ice = C[clamp(1 + Math.round(luma(c) * 5.6), 1, 7)];
     const rim = !S.on(mx - 1, my) || !S.on(mx, my - 1) || !S.on(mx + 1, my);
     p.px(X(mx), Y(my), rim && luma(c) < 0.3 ? (my < H * 0.5 || !S.on(mx - 1, my) ? C[5] : C[3]) : mix(c, ice, 0.38));
   }
-  // frost ferns creeping in from the outline; each shiver cracks most of it off and it creeps back
   const grow = 0.2 + 0.65 * smooth(0.05, 0.95, ph);
   for (const [x, y, u] of P.ferns) if (u < grow) p.px(X(x), Y(y), u > grow - 0.1 ? WHITE : rand(x, y, 5) < 0.5 ? C[6] : C[5]);
-  // snow settled on the head and shoulders
   for (const [x, y, d] of P.snow) {
     p.px(X(x), Y(y) - 1, C[7]);
     if (d > 1) p.px(X(x), Y(y) - 2, rand(x, y, 9) < 0.5 ? C[7] : C[6]);
   }
-  // icicles hanging under the chin, hands and hair: they grow, a drop gathers and falls, they shrink back
   for (const ic of P.icicles) {
     const per = ic.period, u = ((t / per + ic.phase) % 1 + 1) % 1, L = ic.len * (0.55 + 0.45 * smooth(0, 0.7, u)), x = X(ic.x), y0 = Y(ic.y);
     for (let j = 0; j < L; j++) {
@@ -129,7 +117,6 @@ export function draw(p, t, o) {
       p.px(x, y0 + j, v > 0.75 ? WHITE : v < 0.3 ? C[7] : C[6]);
       if (v < 0.5) p.px(x + 1, y0 + j, C[4]);
     }
-    // the drop: it swells at the tip, lets go and falls to the floor
     if (u > 0.7 && u < 0.86) p.px(x, y0 + L, C[6]);
     else if (u >= 0.86) {
       const f = (u - 0.86) * per, y = y0 + L + 0.5 * 760 * f * f;
@@ -137,7 +124,6 @@ export function draw(p, t, o) {
     }
     p.glow(x, y0 + L * 0.6, 4, C[5], 0.18);
   }
-  // breath steaming from the mouth between shivers
   const [mx0, my0] = P.mouth;
   for (let i = 0; i < 4; i++) {
     const age = ph - 0.35 - i * 0.05;
@@ -146,7 +132,6 @@ export function draw(p, t, o) {
     p.disc(x, y, rad, C[7], 0.5 * (1 - u) * Math.min(1, u * 8));
     p.disc(x - rad * 0.2, y - rad * 0.3, rad * 0.5, WHITE, 0.4 * (1 - u));
   }
-  // snow falling and settling; flakes flung off by the shiver
   cycle(t, D, 9, o.seed + 2, (r) => r.range(1.2, 1.8), (age, life, r) => {
     const x = r.range(-14, 14) + Math.sin(age * 3 + r.next() * TAU) * 1.5, y = a.y - 16 + age * 14;
     if (y > a.y + 2) return;
@@ -158,7 +143,41 @@ export function draw(p, t, o) {
       p.dot(x, y, i % 3 ? C[6] : WHITE, 1.2 - ph * 2);
     }
   if (ph < 0.25) sparkle(p, X(Math.round(S.w * 0.3)), Y(4), Math.round(3 * (1 - ph / 0.25)), C[6], C[5], 0.4);
-  // cold light: off the body, lifting with each shiver
   p.glow(0, a.y + H * 0.45, 30, C[4], 0.2 + 0.12 * Math.exp(-ph / 0.2));
   p.glow(0, a.y + 2, 16, C[5], 0.1);
+}
+
+export function drawBack(p, t, o) {
+  if (o?.part) return;
+  const C = fit(o.palette, 8), reach = 13 + 3.5 * Math.sin((t / D) * TAU);
+  p.shade(-28, -3, 28, 6, (x, y, out) => {
+    const d = Math.hypot(x / 24, (y - 0.5) / 4);
+    if (d < 1) (out.l = C[4]), (out.k = 0.24 * (1 - d) * (1 - d));
+  });
+  frost(p, C, t, reach);
+}
+
+export function draw(p, t, o) {
+  const C = fit(o.palette, 8), a = o.actor;
+  if (o?.part === "floor-decal") {
+    const reach = 13 + 3.5 * Math.sin((t / D) * TAU), ry = reach * FLOOR;
+    p.shade(-24, -12, 24, 12, (x, y, out) => {
+      const q = Math.hypot(x / reach, y / ry), h = rand(Math.floor(x), Math.floor(y), 17);
+      if (q <= 1 + h * 0.15) {
+        const tw = Math.sin((t / D) * TAU * 2 + rand(Math.floor(x), Math.floor(y), 3) * TAU) > 0.94;
+        out.c = tw || h < 0.25 ? C[7] : q > 0.8 ? C[5] : q > 0.5 ? C[6] : C[5];
+        out.a = q > 0.85 ? 0.72 : 0.88;
+      }
+      const dl = Math.hypot(x / 22, y / 11);
+      if (dl < 1) { out.l = C[4]; out.k = 0.24 * (1 - dl) * (1 - dl); }
+    });
+    return;
+  }
+  if (o?.part === "air-3d" && o.floorProject) {
+    const o0 = o.floorProject(0, 0);
+    if (!o0) return;
+    shiftAt(p, o0.x, o0.y, o0.dvz - 0.04, () => drawFrontInner(p, t, o, C, a));
+    return;
+  }
+  drawFrontInner(p, t, o, C, a);
 }

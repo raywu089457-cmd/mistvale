@@ -4,7 +4,7 @@
 // load-bearing: the brightest bone in the palette, two-pixel eye sockets, a teeth line across the jaw.
 // 1 px = 1 character sprite px (32 x 16 px tiles).
 import { fit, clamp, smooth, ease, Rng, TAU } from "../../core/index.js";
-import { FLOOR, bandFloor } from "../_iso.js";
+import { FLOOR, bandFloor, setDepth } from "../_iso.js";
 import { floorLight } from "../fire/_lib.js";
 
 const D = 1.8, FL = FLOOR, AHEAD = 15, ORB = 14, NS = 3, END = D - 1 / 40;
@@ -19,7 +19,7 @@ export const meta = {
   origin: [68, 74],
   duration: D,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: TEAL, aim: 0, seed: 9 },
@@ -31,7 +31,7 @@ const SKULL = [".kkkkk.", "khhhhhk", "keeweek", "khhhhhk", "kwwwwwk", "kwkwkwk",
 export function create(o) {
   const C = fit(o.palette, 8), S = o.seed ?? 9, RNG = new Rng(S);
   const aim = o.aim ?? 0;
-  const SX = Math.cos(aim) * AHEAD, SY = Math.sin(aim) * AHEAD * FL; // the aim point: floor and screen
+  const SX = Math.cos(aim) * AHEAD, SZ = Math.sin(aim) * AHEAD, SY = SZ * FL; // the aim point: floor and screen
   let t = 0;
 
   // bone is the brightest thing on the floor; the far skulls use a half-step dimmer set
@@ -56,12 +56,14 @@ export function create(o) {
   const smoke = [];
   for (let i = 0; i < 18; i++) {
     const g = RNG.range(0, TAU), r = ORB * RNG.range(0.3, 1.5);
-    smoke.push({ x: SX + Math.cos(g) * r, y: SY + Math.sin(g) * r * FL, ph: RNG.range(0, 1.4), life: RNG.range(1.4, 2.3), rise: RNG.range(6, 14), drift: RNG.range(-2.4, 2.4), s: RNG.range(1, 2), bl: RNG.next() });
+    const fx = SX + Math.cos(g) * r, fz = SZ + Math.sin(g) * r;
+    smoke.push({ x: fx, y: fz * FL, fz, ph: RNG.range(0, 1.4), life: RNG.range(1.4, 2.3), rise: RNG.range(6, 14), drift: RNG.range(-2.4, 2.4), s: RNG.range(1, 2), bl: RNG.next() });
   }
   const motes = [];
   for (let i = 0; i < 6; i++) {
     const g = RNG.range(0, TAU), r = ORB * RNG.range(0.2, 1.4);
-    motes.push({ x: SX + Math.cos(g) * r, y: SY + Math.sin(g) * r * FL, ph: RNG.range(0, 1.2), life: RNG.range(0.8, 1.5), rise: RNG.range(10, 20), sw: RNG.range(-2, 2), bl: RNG.next() });
+    const fx = SX + Math.cos(g) * r, fz = SZ + Math.sin(g) * r;
+    motes.push({ x: fx, y: fz * FL, fz, ph: RNG.range(0, 1.2), life: RNG.range(0.8, 1.5), rise: RNG.range(10, 20), sw: RNG.range(-2, 2), bl: RNG.next() });
   }
 
   // the ground the skulls come through: unlit green-black in three solid bands, with a cold torn ring where
@@ -146,9 +148,72 @@ export function create(o) {
     update(dt) {
       t += dt;
     },
-    draw(p, tt) {
+    draw(p, tt, opts) {
       const t = tt;
       if (t >= END) return;
+      if (opts?.part === "floor-decal") {
+        drawFloor(p, t);
+        const states = skulls.map((sk) => skullState(sk, t)).filter(Boolean);
+        for (const st of states) {
+          const fy = SY + st.fz * FL;
+          p.ellipse(st.bx, fy - 1, 3.1 * st.up, 1.55 * st.up, C[1], 1);
+          p.ellipse(st.bx, fy - 3, 2.2 * st.up, 1.1 * st.up, C[0], 1);
+          p.glow(st.bx, fy, 7, C[3], 0.2 * st.up);
+        }
+        if (t < 0.3) p.glow(SX, SY, 14, C[4], 0.4 * (1 - t / 0.3));
+        return;
+      }
+      if (opts?.part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject, pS = fp(SX, SZ), dz0 = pS ? pS.dvz : 0;
+        const items = [];
+        for (const q of smoke) {
+          const a = ((t + q.ph) % q.life) / q.life, pt = fp(q.x + q.drift * a, q.fz);
+          if (!pt) continue;
+          const s = 0.6 + 0.4 * Math.sin(Math.PI * a), r = (1.8 + a * 1.6) * s;
+          items.push({ dvz: pt.dvz, fn: () => {
+            setDepth(p, pt.dvz);
+            const y = pt.y - a * q.rise;
+            p.disc(pt.x, y, r, C[2], 1);
+            p.disc(pt.x, y, r * 0.62, C[1], 1);
+          } });
+        }
+        for (const q of motes) {
+          const a = ((t + q.ph) % q.life) / q.life;
+          if (a > 0.8) continue;
+          const pt = fp(q.x + q.sw * a, q.fz);
+          if (!pt) continue;
+          items.push({ dvz: pt.dvz, fn: () => { setDepth(p, pt.dvz); p.px(pt.x, pt.y - a * q.rise, q.bl < 0.35 ? C[6] : C[5]); } });
+        }
+        for (const sk of skulls) {
+          const st = skullState(sk, t);
+          if (!st) continue;
+          const pt = fp(SX + st.fx, SZ + st.fz);
+          if (!pt) continue;
+          const dim = pt.dvz > dz0 + 0.05;
+          items.push({ dvz: pt.dvz, fn: () => {
+            setDepth(p, pt.dvz);
+            const bx = pt.x, by = pt.y - st.h;
+            p.glow(bx, by - 2, 8, C[3], 0.18 * st.up);
+            if (st.up > 0.42)
+              for (let k = 2; k >= 0; k--) {
+                const wa = st.ang - sk.dir * (k + 1) * 0.22, wr = st.rr * (1 - 0.03 * k);
+                const wpt = fp(SX + Math.cos(wa) * wr, SZ + Math.sin(wa) * wr);
+                if (!wpt) continue;
+                setDepth(p, wpt.dvz);
+                p.px(wpt.x, wpt.y - st.h * (1 - 0.12 * k) + Math.sin(t * 3 - k * 0.9 + sk.a0) * 0.9, k === 0 ? C[6] : C[5]);
+              }
+            setDepth(p, pt.dvz - 0.02);
+            const tx = Math.round(bx) - 3, ty = Math.round(by) - 3;
+            p.sprite(SKULL, dim ? palBack : palFront, tx, ty, { flip: sk.flip });
+            if (st.up > 0.5) p.px(tx + 3, ty + 7, C[0]);
+          } });
+        }
+        items.sort((a, b) => b.dvz - a.dvz);
+        const prevD = p.depthByte;
+        for (const it of items) it.fn();
+        p.depthByte = prevD;
+        return;
+      }
       drawFloor(p, t);
       drawSmoke(p, t);
       const states = skulls.map((sk) => skullState(sk, t)).filter(Boolean);

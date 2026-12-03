@@ -13,7 +13,7 @@
 // The character is the game's own: pass it as `actor` and the bubble lights it. 1 px = 1 character sprite px.
 import { Lights, P, Rng, fit, sparkle, cycle, clamp, smooth, ease, TAU, WHITE } from "../../core/index.js";
 import { GOLD, oval, shapeOf } from "./_lib.js";
-import { Fly3 } from "../_iso.js";
+import { Fly3, shiftAt } from "../_iso.js";
 
 const CY = 22, FL = 0.5, N = 4, T = 2.4, FORM = 0.4, HOLD = 2.6, BURST = 0.32;
 
@@ -25,7 +25,7 @@ export const meta = {
   origin: [48, 76],
   duration: 0.5 + FORM + HOLD + BURST + 0.45,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   actor: 2,
   pixels: 1,
@@ -74,7 +74,7 @@ export function create(o) {
       t += dt;
       if (!formed && t >= T0) {
         formed = true;
-        lights.add(0, 0, 30, C[5], 0.7, 0.3);
+        lights.addAt(0, 0, 0, 0, 30, C[5], 0.7, 0.3);
         for (let i = 0; i < 8; i++) {
           const g = R.range(0, TAU);
           fly.spawn(P.STAR, Math.cos(g) * rf, Math.sin(g) * rf, 1, 0, 0, R.range(10, 40), R.range(0.3, 0.6), R.pick([WHITE, C[6]]), R.range(0.6, 1.4));
@@ -82,7 +82,7 @@ export function create(o) {
       }
       if (!burst && t >= T2) {
         burst = true;
-        lights.add(0, -TOP, 30, WHITE, 0.6, 0.1);
+        lights.addAt(0, 0, 0, -TOP, 30, WHITE, 0.6, 0.1);
       }
       // the film running down as it bursts sheds glitter off its torn edge, which falls to the floor and goes out
       if (t >= T2 && t < T3)
@@ -101,7 +101,36 @@ export function create(o) {
       if (t < T3) p.glow(0, -CY, r * 1.1, C[4], 0.14 * sealK());
       fly.draw(p, (q) => q.z < 0);
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        if (t < T0) return;
+        seal(p, false);
+        seal(p, true);
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) {
+          const o0 = fp(0, 0) || { x: 0, y: 0, dvz: 0 };
+          if (t >= T0) {
+            shiftAt(p, o0.x, o0.y, o0.dvz + 0.08, () => {
+              film(p, FAR, true);
+              if (t < T3) p.glow(0, -CY, r * 1.1, C[4], 0.14 * sealK());
+            });
+            const k = sealK();
+            if (shape && k > 0) shiftAt(p, o0.x, o0.y, o0.dvz - 0.02, () => { for (const [x, y] of shape.out) p.light(x, y, C[5], 0.3 * k); });
+            shiftAt(p, o0.x, o0.y, o0.dvz - 0.1, () => {
+              film(p, NEAR, false);
+              globe(p);
+              rim(p);
+              front(p);
+            });
+          }
+          fly.draw3D(p, fp);
+          lights.draw(p, fp);
+          return;
+        }
+      }
       if (t >= T0) {
         // the bubble lights the character from all round while it stands
         const k = sealK();

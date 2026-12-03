@@ -15,7 +15,7 @@
 // 1 px = 1 character sprite px (32 x 16 px tiles).
 import { Lights, P, Rng, fit, sparkle, bolt, forks, clamp, smooth, rand, hex, TAU, WHITE } from "../../core/index.js";
 import { floorLight } from "../fire/_lib.js";
-import { Fly3 } from "../_iso.js";
+import { Fly3, shiftAt } from "../_iso.js";
 
 export const meta = {
   name: "Force field (iso)",
@@ -25,7 +25,7 @@ export const meta = {
   origin: [150, 152],
   duration: 3.8,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: {
@@ -170,7 +170,7 @@ export function create(o) {
         if (!e.lit && t >= e.on) {
           e.lit = true;
           for (let i = 0; i < 4; i++) fly.spawn(P.SPARK, e.x, e.z, 1, rn.range(-40, 40), rn.range(-30, 30), rn.range(40, 110), rn.range(0.2, 0.4));
-          lights.add(e.x, e.z * FL, 12, C[5], 0.5, 0.2);
+          lights.addAt(e.x, e.z, e.x, e.z * FL, 12, C[5], 0.5, 0.2);
         }
         if (!e.out && t >= e.off) {
           e.out = true;
@@ -182,9 +182,9 @@ export function create(o) {
         if (s.fired || t < s.t) continue;
         s.fired = true;
         const m = s.big ? 1 : 0.55, [hx, hy] = scr(R, s.n), k = s.vis ? 1 : 0.5;
-        lights.add(hx, hy, 56 * m, C[4], 0.45 * k, 0.45);
-        lights.add(hx, hy, 12, WHITE, 0.5 * m * k, 0.08);
-        lights.add(hx, hy, 22, SP[1], 0.4 * m * k, 0.15);
+        lights.addAt(s.hit[0], s.hit[1], hx, hy, 56 * m, C[4], 0.45 * k, 0.45);
+        lights.addAt(s.hit[0], s.hit[1], hx, hy, 12, WHITE, 0.5 * m * k, 0.08);
+        lights.addAt(s.hit[0], s.hit[1], hx, hy, 22, SP[1], 0.4 * m * k, 0.15);
         // glancing off the curve: the shot's way, turned by the shell, sprayed, then falling to the floor
         const din = [s.hit[0] - s.p0[0], s.hit[1] - s.p0[1], s.hit[2] - s.p0[2]], dl = Math.hypot(...din), u = din.map((v) => v / dl);
         const dn = u[0] * s.n[0] + u[1] * s.n[1] + u[2] * s.n[2], rf = u.map((v, i) => v - 2 * dn * s.n[i]);
@@ -218,7 +218,38 @@ export function create(o) {
       tracers(p, false);
       fly.draw(p, (q) => q.z < 0);
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        const up = smooth(UP0, UP1, t) * (1 - smooth(DOWN0, DOWN1, t));
+        floorLight(p, 0, 0, R, R * FL, C[3], 0.22 * up);
+        foot(p, false);
+        foot(p, true);
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) {
+          const o0 = fp(0, 0) || { x: 0, y: 0, dvz: 0 };
+          shiftAt(p, o0.x, o0.y, o0.dvz + 0.08, () => {
+            surface(p, FAR, false);
+            tracers(p, false);
+          });
+          shiftAt(p, o0.x, o0.y, o0.dvz - 0.1, () => {
+            surface(p, NEAR, true);
+            fractures(p);
+            tracers(p, true);
+            for (const s of SHOTS) {
+              const age = t - s.t, [hx, hy] = scr(R, s.n), m = s.big ? 1 : 0.6;
+              if (age >= 0 && age < 0.14 && s.vis) sparkle(p, hx, hy, (7 * (1 - age / 0.14) + 1) * m, C[6], C[5], 0.4);
+            }
+            const up = smooth(UP0, UP1, t) * (1 - smooth(DOWN0, DOWN1, t));
+            if (up > 0) p.glow(0, -R * 0.5, R * 1.3, C[3], 0.1 * up + 0.1 * Math.max(0, 1 - (t - SHOTS[0].t) * 2) * (t > SHOTS[0].t ? 1 : 0));
+          });
+          fly.draw3D(p, fp);
+          lights.draw(p, fp);
+          return;
+        }
+      }
       surface(p, NEAR, true);
       foot(p, true);
       fractures(p);

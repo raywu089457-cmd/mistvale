@@ -15,6 +15,32 @@ export function createFrame(w, h, ox = 0, oy = 0) {
 export function clearFrame(f) {
   f.color.fill(0);
   f.light.fill(0);
+  if (f.depth) f.depth.fill(0);
+  if (f.tracked) { f.dx0 = f.w; f.dy0 = f.h; f.dx1 = -1; f.dy1 = -1; }
+  return f;
+}
+/** Clear only the padded dirty rectangle of a frame (avoids megabyte memsets on large 3D-padded canvases). */
+export function clearFrameRect(f, bb) {
+  if (!bb) {
+    if (f.tracked) {
+      if (f.dx1 < 0) return f;
+      bb = { x0: f.dx0, y0: f.dy0, x1: f.dx1, y1: f.dy1 };
+    } else {
+      return clearFrame(f);
+    }
+  }
+  const w = f.w, h = f.h;
+  const x0 = Math.max(0, (bb.x0 | 0) - 2), y0 = Math.max(0, (bb.y0 | 0) - 2);
+  const x1 = Math.min(w - 1, (bb.x1 | 0) + 2), y1 = Math.min(h - 1, (bb.y1 | 0) + 2);
+  if (x0 === 0 && y0 === 0 && x1 === w - 1 && y1 === h - 1) return clearFrame(f);
+  const C = f.color, L = f.light, D = f.depth;
+  for (let y = y0; y <= y1; y++) {
+    const s = y * w + x0, e = y * w + x1 + 1;
+    C.fill(0, s, e);
+    L.fill(0, s, e);
+    if (D) D.fill(0, s, e);
+  }
+  if (f.tracked) { f.dx0 = w; f.dy0 = h; f.dx1 = -1; f.dy1 = -1; }
   return f;
 }
 

@@ -15,7 +15,7 @@
 //   - the only thing on the floor is the scuff: a faint 2:1 scratch under each rake, with the dust it lifts.
 // 1 px = 1 character sprite px. aim is a floor angle: 0 = screen right, PI/2 = down the screen toward the viewer.
 import { Rng, fit, clamp, smooth, ease, TAU, WHITE, sparkle } from "../../core/index.js";
-import { FLOOR, bandFloor } from "../_iso.js";
+import { FLOOR, setDepth } from "../_iso.js";
 
 export const meta = {
   name: "Claw swipe (iso)",
@@ -25,7 +25,7 @@ export const meta = {
   origin: [100, 150],
   duration: 0.54,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   actor: 2,
@@ -135,8 +135,9 @@ export function create(o) {
   const DUST = [];
   for (let i = 0; i < 6; i++) {
     const a = R.range(-0.7, 0.7), r = R.range(5, 15);
-    const [x, y] = P(Math.cos(a) * r, Math.sin(a) * r, 0);
-    DUST.push({ x, y, t0: R.range(0.005, 0.1), life: R.range(0.24, 0.4), r: R.range(2, 3), rise: R.range(8, 16), d: R.range(-4, 4) });
+    const du = Math.cos(a) * r, dv = Math.sin(a) * r;
+    const [x, y] = P(du, dv, 0);
+    DUST.push({ u: du, v: dv, x, y, t0: R.range(0.005, 0.1), life: R.range(0.24, 0.4), r: R.range(2, 3), rise: R.range(8, 16), d: R.range(-4, 4) });
   }
 
   let T = 0;
@@ -249,12 +250,168 @@ export function create(o) {
     }
   };
 
+  const furrow3D = (p, fpUV, m, t, fade) => {
+    const u = t - m.t0;
+    if (u < 0) return;
+    const head = ease.outExpo(clamp(u / RAKE));
+    const close = smooth(CLOSE0, CLOSE0 + CLOSE, u);
+    const lo = 0.5 * close, hi = Math.min(head, 1 - 0.5 * close);
+    if (hi - lo < 0.012) return;
+    const i0 = Math.max(0, Math.ceil(lo * (N - 1))), i1 = Math.min(N - 1, Math.floor(hi * (N - 1)));
+    const hiI = hi * (N - 1);
+    const pts3 = new Array(N);
+    const getPt = (idx) => {
+      if (pts3[idx] === undefined) {
+        const q = m.pts[idx];
+        pts3[idx] = fpUV(q.u, q.v) || null;
+      }
+      return pts3[idx];
+    };
+    for (let i = i0; i <= i1; i++) {
+      const q = m.pts[i], age = u - q.tp;
+      if (age < 0) continue;
+      const pt = getPt(i);
+      if (!pt) continue;
+      const z = q.u * az + q.v * ax;
+      const heat = clamp(1 - age / COOL) * (z < 0 ? 0.8 : 1);
+      if (heat <= 0.02) continue;
+      const near = hiI - i < 2.5, w = q.w * (1 - 0.5 * close);
+      if (w < 0.22) continue;
+      setDepth(p, pt.dvz);
+      const qx = pt.x, qy = pt.y - q.h;
+      for (let off = -w * q.r1; off <= w * q.r2; off += 0.5) {
+        if (q.h - q.ny * off < 0.5) continue;
+        const x = qx + q.nx * off, y = qy + q.ny * off;
+        const e = Math.abs(off) / w;
+        const rr = (i * 7 + Math.round(off * 4) * 13) & 7;
+        if (e > 0.76 && (q.g * 7 < rr || rr === 6)) continue;
+        const hp = clamp(heat * (1 - e * 0.34) + (near ? 0.42 : 0));
+        const c = hp > 0.99 && near && e < 0.5 ? WHITE
+          : hp > 0.88 ? C[6] : hp > 0.68 ? C[5] : hp > 0.46 ? C[4] : hp > 0.26 ? C[3] : C[2];
+        if (e < 0.55) p.px(x, y, c); else p.dot(x, y, c, 0.62);
+      }
+    }
+    for (let i = i0; i <= i1; i += 4) {
+      const q = m.pts[i], age = u - q.tp;
+      if (age < 0) continue;
+      const pt = getPt(i);
+      if (!pt) continue;
+      setDepth(p, pt.dvz);
+      p.glow(pt.x, pt.y - q.h, 3.5, C[4], 0.06 * clamp(1 - age / COOL) * fade);
+    }
+    const q1 = m.pts[i1], pt1 = getPt(i1), g = u - q1.tp;
+    if (pt1 && g > -0.01 && g < 0.1) {
+      const k = 1 - clamp(g / 0.1);
+      setDepth(p, pt1.dvz);
+      sparkle(p, pt1.x, pt1.y - q1.h, 2 + (1 - clamp(u / RAKE)), C[6], WHITE, 0.26 * k * fade);
+    }
+    const sk = 0.5 * (1 - clamp((u - CLOSE0 - CLOSE * 0.5) / 0.36)) * fade;
+    if (close > 0.06 && sk > 0.01) {
+      for (let i = 1; i < i0; i += 2) {
+        const pt = getPt(i);
+        if (pt) { setDepth(p, pt.dvz); p.dot(pt.x, pt.y - m.pts[i].h, C[2], sk); }
+      }
+      for (let i = i1 + 2; i < N - 1; i += 2) {
+        const pt = getPt(i);
+        if (pt) { setDepth(p, pt.dvz); p.dot(pt.x, pt.y - m.pts[i].h, C[2], sk); }
+      }
+    }
+  };
+
   return {
     update(dt) { T += dt; },
-    draw(p, tt) {
+    draw(p, tt, opts) {
       const t = tt ?? T;
       const fade = 1 - smooth(0.46, 0.52, t);
       if (fade <= 0) return;
+      const part = opts?.part;
+      if (part === "floor-decal") {
+        for (const q of SCUFF) {
+          const age = t - q.t0;
+          if (age < 0 || age > 0.5) continue;
+          p.dot(q.x, q.y, q.c, q.k * fade);
+          p.dot(q.x, q.y + 1, q.c, q.k * 0.45 * fade);
+        }
+        if (t < 0.42) {
+          const [lx, ly] = P(13, 0, 0);
+          p.glow(lx, ly, 16, C[3], 0.11 * (1 - t / 0.42));
+        }
+        for (const b of CHIPS) {
+          const age = t - b.t0;
+          if (age < 0 || age > b.life - b.t0) continue;
+          const [u, v, h] = tossAt(b, age);
+          if (h > 0.4) continue;
+          const [x, y] = P(u, v, 0), k = clamp(1 - (t - b.t0) / (b.life - b.t0));
+          p.dot(x, y, k > 0.4 ? C[3] : C[2], 0.7 * k * fade);
+        }
+        return;
+      }
+      if (part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject;
+        const fpUV = (u, v) => fp(u * ax - v * az, u * az + v * ax);
+        const items = [];
+        for (const q of DUST) {
+          const age = t - q.t0;
+          if (age < 0 || age > q.life) continue;
+          const pt = fpUV(q.u, q.v);
+          if (!pt) continue;
+          const u = age / q.life;
+          items.push({ dvz: pt.dvz, draw: () => { setDepth(p, pt.dvz); p.disc(pt.x + q.d * u, pt.y - q.rise * ease.outCubic(u), q.r + age * 7, C[4], 0.3 * (1 - u) * (1 - u)); } });
+        }
+        for (const s of SPARKS) {
+          const age = t - s.t0;
+          if (age < 0 || age > s.life) continue;
+          const u = s.u + s.vu * age, v = s.v + s.vv * age, h = s.h + s.vh * age - 0.5 * G * age * age;
+          if (h < 0.5) continue;
+          const pt = fpUV(u, v);
+          if (!pt) continue;
+          const vy = (s.vv * ax) * FL - (s.vh - G * age), vx = s.vu * ax - s.vv * az;
+          const sp = Math.hypot(vx, vy) || 1, len = Math.min(5, 1.4 + sp * 0.018), k = 1 - age / s.life;
+          items.push({
+            dvz: pt.dvz,
+            draw: () => {
+              setDepth(p, pt.dvz);
+              const x = pt.x, y = pt.y - h;
+              p.line(x - (vx / sp) * len, y - (vy / sp) * len, x - (vx / sp) * len * 0.35, y - (vy / sp) * len * 0.35, k > 0.6 ? C[6] : C[4], 0.9 * k * fade);
+              p.px(x, y, k > 0.45 ? WHITE : C[5]);
+              if (k > 0.4) p.glow(x, y, 3, C[4], 0.14 * k * fade);
+            },
+          });
+        }
+        for (const b of CHIPS) {
+          const age = t - b.t0;
+          if (age < 0 || age > b.life - b.t0) continue;
+          const [u, v, h] = tossAt(b, age);
+          if (h <= 0.4) continue;
+          const pt = fpUV(u, v);
+          if (!pt) continue;
+          const k = clamp(1 - (t - b.t0) / (b.life - b.t0));
+          items.push({
+            dvz: pt.dvz,
+            draw: () => {
+              setDepth(p, pt.dvz);
+              const x = pt.x, y = pt.y - h, c = age < 0.05 ? WHITE : age < 0.16 ? C[5] : b.c;
+              p.px(x, y, c);
+              if (b.s > 1) p.px(x + 1, y + 1, b.c);
+              if (age < 0.1) {
+                const [u0, v0, h0] = tossAt(b, Math.max(0, age - 0.01)), pt0 = fpUV(u0, v0);
+                if (pt0) p.line(pt0.x, pt0.y - h0, x, y, C[5], 0.55);
+                p.glow(x, y, 3, C[4], 0.1 * k);
+              }
+            },
+          });
+        }
+        for (const m of RAKES) {
+          const mid = m.pts[N >> 1], mPt = fpUV(mid.u, mid.v);
+          if (mPt) items.push({ dvz: mPt.dvz, draw: () => furrow3D(p, fpUV, m, t, fade) });
+        }
+        items.sort((a, b) => b.dvz - a.dvz);
+        const prevDepth = p.depthByte;
+        for (const it of items) it.draw();
+        p.depthByte = prevDepth;
+        return;
+      }
+      // 2D fallback
       floorDraw(p, t, fade);
       sparkDraw(p, t, fade);
       chipDraw(p, t, fade);
