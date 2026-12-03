@@ -100,7 +100,8 @@ import {
 } from './heroloom-outfits.js';
 
 const OFF_RE = /^(0|off|no|sheet|none|false)$/i;
-const FALLBACK_TIMEOUT = 8000;
+const FALLBACK_TIMEOUT = 25000;   // 2026-12-03:134 張分層圖在 GitHub Pages 冷載入下避免排隊誤判逾時
+const PRELOAD_CONCURRENCY = 16;
 const MAX_CELLS = 420;   // tinted 64×56 cells (≈14 KB each)
 const MAX_CROPS = 640;   // cropped frames (≈5 KB each)
 const MAX_TINTS = 96;    // tinted full images, only used by bakeRecipe() (lab/tests)
@@ -255,16 +256,33 @@ export function createDollHero(opts = {}) {
     const list = [...urls];
     if (!list.length) throw new Error('heroloom: no part images in character.json');
     missingParts.clear();
-    await Promise.all(list.map(async (u) => {
+    // 2026-12-03:134 張分層圖改用 16 並發池（每張開始抓取才起算逾時）並對網路瞬斷重試一次，避免 GitHub Pages 冷載入尾端誤落入 missingParts
+    const loadOne = async (u) => {
       if (images.has(u)) return;
+      const track = optional.has(u) ? undefined : opts.trackImage;
       try {
-        // optional parts are not tracked: a missing hammer.png must not trip the game's asset-failure boot gate
-        const img = await loadImageUrl(u, opts.loadImage, timeoutMs, optional.has(u) ? undefined : opts.trackImage);
+        const img = await loadImageUrl(u, opts.loadImage, timeoutMs, track);
         images.set(u, img);
       } catch (e) {
+        if (!opts.loadImage) {
+          try {
+            await new Promise((r) => setTimeout(r, 250));
+            const img = await loadImageUrl(u, undefined, timeoutMs, undefined);
+            images.set(u, img);
+            return;
+          } catch (_) { /* fall through to fallback/error handling */ }
+        }
         // 2026-11-24 a part with a fallback (hammer → sword) must not take the whole pack down
         if (!optional.has(u)) throw e;
         missingParts.add(optional.get(u));
+      }
+    };
+    const concurrency = opts.loadImage ? list.length : Math.min(PRELOAD_CONCURRENCY, list.length);
+    let cursor = 0;
+    await Promise.all(Array.from({ length: concurrency }, async () => {
+      while (cursor < list.length) {
+        const u = list[cursor++];
+        await loadOne(u);
       }
     }));
   }
