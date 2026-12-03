@@ -11,7 +11,7 @@
 // 1 px = 1 character sprite px (32 x 16 px tiles).
 import { Lights, P, Rng, fit, band, clamp, smooth, ease, noise, noise2, TAU, WHITE, hex, mix, rgb } from "../../core/index.js";
 import { hotFirst, simDraw, floorLight } from "./_lib.js";
-import { Fly3, pixelSet, setPx, drawSet, ringNoise } from "../_iso.js";
+import { Fly3, pixelSet, setPx, drawSet, ringNoise, setDepth } from "../_iso.js";
 
 export const meta = {
   name: "Fire ring (iso)",
@@ -21,7 +21,7 @@ export const meta = {
   origin: [118, 140],
   duration: 3.9,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: {
@@ -65,7 +65,8 @@ export function create(o) {
   const LICKS = [];
   for (let i = 0; i < 56; i++) {
     const a = R.range(0, TAU), d = Math.sqrt(R.range(0.02, 0.88)) * REACH;
-    LICKS.push({ x: Math.round(Math.cos(a) * d), y: Math.round(Math.sin(a) * d * FL), d, at: reachedAt(d) + R.range(0, 0.12), life: R.range(1.5, 2.5), ph: R.range(0, TAU), s: R.range(0.55, 1.3) });
+    const fx = Math.cos(a) * d, fz = Math.sin(a) * d;
+    LICKS.push({ x: Math.round(fx), y: Math.round(fz * FL), fx, fz, d, at: reachedAt(d) + R.range(0, 0.12), life: R.range(1.5, 2.5), ph: R.range(0, TAU), s: R.range(0.55, 1.3) });
   }
   // the coals left lying in it: a handful of discrete embers, each cooling at its own time
   const EMBERS = [];
@@ -122,7 +123,40 @@ export function create(o) {
       groundFire(p);
       fly.draw(p, behind, (ps) => simDraw(p, ps, H));
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        scorch(p);
+        const fr = front(t), k = t < CHARGE ? 0 : 1 - smooth(CHARGE + SPREAD, CHARGE + SPREAD + 1.4, t);
+        if (k > 0) for (let i = 0; i < 18; i++) p.glow(Math.cos((i / 18) * TAU) * fr, Math.sin((i / 18) * TAU) * fr * FL, 16, GLOW, 0.2 * k);
+        if (t < CHARGE) floorLight(p, 0, 0, 6 + 20 * (t / CHARGE), (6 + 20 * (t / CHARGE)) * FL, GLOW, 0.5 * (t / CHARGE));
+        ring(p, true);
+        ring(p, false);
+        if (t >= CHARGE && t < CHARGE + 0.1) {
+          const fk = 1 - (t - CHARGE) / 0.1;
+          p.ellipse(0, 0, 16 * (0.6 + 0.4 * fk), 8 * (0.6 + 0.4 * fk), H[2]);
+          p.ellipse(0, 0, 10 * (0.6 + 0.4 * fk), 5 * (0.6 + 0.4 * fk), fk > 0.5 ? WHITE : H[1]);
+        }
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) {
+          const prevDepth = p.depthByte;
+          groundFire3D(p, fp, "back");
+          flames3D(p, fp, "back");
+          fly.draw3D(p, fp, (_, pt) => pt.dvz > 0, (ps) => simDraw(p, ps, H));
+          setDepth(p, 0);
+          if (t < CHARGE) p.glow(0, -3, 8 + 22 * (t / CHARGE), GLOW, 0.6 * (t / CHARGE));
+          const k = smooth(CHARGE - 0.05, CHARGE, t) * (1 - smooth(CHARGE + SPREAD * 0.5, CHARGE + SPREAD + 1.2, t));
+          if (k > 0) p.glow(0, -8, 92, GLOW, 0.26 * k);
+          lights.draw(p, fp);
+          groundFire3D(p, fp, "front");
+          flames3D(p, fp, "front");
+          fly.draw3D(p, fp, (_, pt) => pt.dvz <= 0, (ps) => simDraw(p, ps, H));
+          p.depthByte = prevDepth;
+          return;
+        }
+      }
       ring(p, false);
       // the white flash at his feet: a hot 2:1 splash on the floor
       if (t >= CHARGE && t < CHARGE + 0.1) {
@@ -263,6 +297,127 @@ export function create(o) {
       if (k <= 0) continue;
       p.px(e.x, e.y, k > 0.66 ? H[3] : k > 0.36 ? H[4] : H[5]);
       if (e.twin && k > 0.5) p.px(e.x + 1, e.y, H[5]);
+    }
+  }
+
+  function flames3D(p, fp, side) {
+    const fr = front(t);
+    if (fr < 6) return;
+    const burn = smooth(CHARGE, CHARGE + 0.05, t) * (1 - smooth(CHARGE + SPREAD + 0.85, CHARGE + SPREAD + 2.15, t));
+    if (burn <= 0) return;
+    const q = Math.min(1, fr / REACH), HM = 22, top0 = 9 + 15 * q;
+    const hot = burn > 0.72 ? 0 : burn > 0.5 ? 1 : burn > 0.3 ? 2 : 3;
+    const CR = [H[1], H[2], H[3], H[4], H[5]];
+    const rowCol = new Int32Array(48);
+    for (let j = 0; j < 48; j++) {
+      const v = j / HM;
+      rowCol[j] = CR[Math.min(4, hot + (v < 0.16 ? 0 : v < 0.4 ? 1 : v < 0.62 ? 2 : v < 0.82 ? 3 : 4))];
+    }
+    const per = TAU * Math.sqrt((fr * fr + (fr * FL) * (fr * FL)) * 0.5);
+    const lobes = Math.max(8, Math.round(per / 15)), lobeK = Math.max(2, lobes / Math.PI);
+    const heightAt = (a) => {
+      const clump = 0.85 + 0.2 * ringNoise(a, 5, S + 9) + 0.1 * ringNoise(a, 13, S + 21);
+      const lobe = 0.5 + 0.5 * ringNoise(a, lobeK, S + 33);
+      return Math.round(top0 * burn * (0.5 + 0.95 * lobe) * clump * (1 + 0.12 * noise(t * 3.2 + a * 2, S + 31)));
+    };
+    const N = Math.max(48, Math.ceil(fr * TAU * 0.85));
+    const cols = [];
+    for (let i = 0; i < N; i++) {
+      const a = (i / N) * TAU;
+      const pt = fp(Math.cos(a) * fr, Math.sin(a) * fr);
+      if (!pt || (side === "back" ? pt.dvz <= 0 : pt.dvz > 0)) continue;
+      const top = heightAt(a);
+      if (top < 1) continue;
+      cols.push({ pt, x: Math.round(pt.x), y: Math.round(pt.y), top });
+    }
+    cols.sort((u, v) => v.pt.dvz - u.pt.dvz);
+    const direct = p.sn === 0 && p.cs === 1 && p.fade === 1;
+    if (direct) {
+      const C = p.C, D = p.D, w = p.w, h = p.h, fx = p.fx;
+      const bx = Math.floor(p.tx + 0.5) - p.ox, by = Math.floor(p.ty + 0.5) - p.oy;
+      let bx0 = w, bx1 = -1, by0 = h, by1 = -1;
+      for (const c of cols) {
+        const db = Math.max(1, Math.min(255, Math.round(128 + c.pt.dvz * 20)));
+        const sxA = fx > 0 ? bx + c.x : bx - 1 - c.x;
+        const sxB = fx > 0 ? sxA + 1 : sxA - 1;
+        const yBot = by + c.y, yTop = yBot - c.top + 1;
+        const y0 = Math.max(0, yTop), y1 = Math.min(h - 1, yBot);
+        if (y0 > y1) continue;
+        const okA = sxA >= 0 && sxA < w, okB = sxB >= 0 && sxB < w;
+        if (!okA && !okB) continue;
+        if (okA) { if (sxA < bx0) bx0 = sxA; if (sxA > bx1) bx1 = sxA; }
+        if (okB) { if (sxB < bx0) bx0 = sxB; if (sxB > bx1) bx1 = sxB; }
+        if (y0 < by0) by0 = y0;
+        if (y1 > by1) by1 = y1;
+        for (let py = y0; py <= y1; py++) {
+          const j = yBot - py, col = rowCol[j < 48 ? j : 47], row = py * w;
+          if (okA) { C[row + sxA] = col; if (D) D[row + sxA] = db; }
+          if (okB) { C[row + sxB] = col; if (D) D[row + sxB] = db; }
+        }
+      }
+      if (p.trk && bx1 >= 0) {
+        const f = p.frame;
+        if (bx0 < f.dx0) f.dx0 = bx0;
+        if (bx1 > f.dx1) f.dx1 = bx1;
+        if (by0 < f.dy0) f.dy0 = by0;
+        if (by1 > f.dy1) f.dy1 = by1;
+      }
+    } else {
+      for (const c of cols) {
+        setDepth(p, c.pt.dvz);
+        for (let j = 0; j < c.top; j++) {
+          const col = rowCol[Math.min(47, j)];
+          p.px(c.x, c.y - j, col);
+          p.px(c.x + 1, c.y - j, col);
+        }
+      }
+    }
+    const tips = [];
+    for (let i = 0; i < lobes; i++) {
+      const a = ((i + 0.5) / lobes) * TAU;
+      const pt = fp(Math.cos(a) * fr, Math.sin(a) * fr);
+      if (!pt || (side === "back" ? pt.dvz <= 0 : pt.dvz > 0)) continue;
+      const amp = clamp(0.5 + 0.55 * ringNoise(a, 9, S + 71));
+      if (amp < 0.3) continue;
+      const L = Math.round((4 + 10 * amp) * burn);
+      if (L < 2) continue;
+      tips.push({ a, pt, amp, L, top: Math.round(pt.y) - heightAt(a) });
+    }
+    tips.sort((u, v) => v.pt.dvz - u.pt.dvz);
+    for (const tp of tips) {
+      setDepth(p, tp.pt.dvz);
+      const x = Math.round(tp.pt.x), w = 1 + Math.round(2 * tp.amp), sway = noise(t * 4.2 + tp.a * 1.3, S + 61) * 1.8;
+      for (let j = 0; j < tp.L; j++) {
+        const vv = j / tp.L, ox = Math.round(sway * vv * vv);
+        const ww = Math.max(1, Math.round(w * (1 - vv * 0.85)));
+        const col = vv < 0.4 ? H[3] : vv < 0.75 ? H[4] : H[5];
+        for (let k2 = 0; k2 < ww; k2++) p.px(x + ox - (ww >> 1) + k2, tp.top - j, col);
+      }
+    }
+  }
+
+  function groundFire3D(p, fp, side) {
+    const fr = front(t);
+    if (fr < 4) return;
+    const list = [];
+    for (const l of LICKS) {
+      if (l.d > fr) continue;
+      const k = 1 - (t - l.at) / l.life;
+      if (k <= 0.02) continue;
+      const pt = fp(l.fx, l.fz);
+      if (!pt || (side === "back" ? pt.dvz <= 0 : pt.dvz > 0)) continue;
+      list.push({ l, k, pt });
+    }
+    list.sort((u, v) => v.pt.dvz - u.pt.dvz);
+    for (const { l, k, pt } of list) {
+      setDepth(p, pt.dvz);
+      const flick = 0.74 + 0.26 * Math.sin(t * 11 + l.ph) + 0.1 * Math.sin(t * 23.5 + l.ph * 2.3);
+      const top = Math.max(1, Math.round((1.2 + 3.6 * l.s * flick) * k));
+      for (let j = 0; j < top; j++) {
+        const f = j / Math.max(1, top - 1);
+        p.px(pt.x, pt.y - j, f < 0.3 ? H[2] : f < 0.6 ? H[3] : f < 0.86 ? H[4] : H[5]);
+      }
+      p.px(pt.x, pt.y, H[1]);
     }
   }
 }

@@ -2,6 +2,7 @@
 // adapted from Sprite Fusion's open-source poison (https://www.spritefusion.com/pixel-art-vfx/poison),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 import { fit, rand, clamp, luma, mix, smooth, tileFbm, TAU } from "../../core/index.js";
+import { FLOOR, shiftAt } from "../_iso.js";
 import { shape, colorAt, eyes, icon, bitmap } from "./_lib.js";
 
 export const meta = {
@@ -12,7 +13,7 @@ export const meta = {
   origin: [32, 76],
   duration: 2.4,
   loop: true,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   actor: 2,
   options: { palette: ["#0c0612", "#1f0f2e", "#3a1a55", "#5e2a85", "#8a3fc0", "#b86ef0", "#e0b0ff", "#ffffff"], seed: 9 },
@@ -68,27 +69,8 @@ function trails(p, C, a, S, t, seed, front) {
   });
 }
 
-export function drawBack(p, t, o) {
-  const C = fit(o.palette, 8), a = o.actor, S = shape(a);
-  // the stain pooling round the feet, its rim glowing
-  const [fl, fr] = S.rows[S.h - 1], cx = a.x + (fl + fr + 1) / 2, rx = (fr - fl) / 2 + 7 + 2 * Math.sin((t / D) * TAU);
-  for (let x = Math.floor(cx - rx - 1); x <= cx + rx + 1; x++) {
-    const q = Math.abs(x + 0.5 - cx) / rx, n = rand(x, 31);
-    if (q > 1 + n * 0.12) continue;
-    p.px(x, 0, q > 0.8 ? C[4] : n < 0.2 ? C[3] : C[2]);
-    if (q < 0.85) p.px(x, 1, C[1]);
-    if (q < 0.55 && n < 0.7) p.px(x, 2, C[1]);
-  }
-  p.shade(cx - rx - 6, -4, cx + rx + 6, 5, (x, y, out) => {
-    const d = Math.hypot((x - cx) / (rx + 6), y / 4);
-    if (d < 1) (out.l = C[4]), (out.k = 0.2 * (1 - d) * (1 - d));
-  });
-  trails(p, C, a, S, t, o.seed, false);
-}
-
-export function draw(p, t, o) {
-  const C = fit(o.palette, 8), a = o.actor, S = shape(a), H = S.h;
-  // the stain on the body: everything below the creeping line drowned in violet, the line itself burning
+function drawFrontInner(p, t, o, C, a, S) {
+  const H = S.h;
   for (const [mx, my] of S.body) {
     const c = colorAt(a, mx, my), up = 1 - (my + 0.5) / H, lv = reach(mx, t, o.seed);
     if (up > lv + 0.035) continue;
@@ -101,13 +83,11 @@ export function draw(p, t, o) {
     const lv = reach(mx, t, o.seed), my = Math.floor((1 - lv) * H);
     if (S.on(mx, my)) p.glow(a.x + mx, a.y + my, 4, C[5], 0.14);
   }
-  // the eyes burn
   for (const e of eyes(a)) {
     for (const [x, y] of e.px) p.px(a.x + x, a.y + y, y === e.y0 ? C[7] : C[5]);
     p.glow(a.x + (e.x0 + e.x1 + 1) / 2, a.y + (e.y0 + e.y1 + 1) / 2, 5, C[5], 0.4);
   }
   trails(p, C, a, S, t, o.seed, true);
-  // the skull glitches in, hangs there bobbing, and glitches out
   if (t >= IN && t < GONE) {
     const glitch = t < HOLD ? 1 - (t - IN) / (HOLD - IN) : t > OUT ? (t - OUT) / (GONE - OUT) : 0;
     const f = Math.floor(t * 30), on = glitch < 0.15 || rand(f, 3) > glitch * 0.6;
@@ -126,7 +106,6 @@ export function draw(p, t, o) {
       p.glow(x + 3, y - 1, 5, C[5], 0.6);
       p.glow(x, y, 16, C[4], 0.24 + 0.3 * glitch);
     }
-    // scanlines fizzing as it comes and goes
     if (glitch > 0.1)
       for (let k = 0; k < 3; k++) {
         const ly = y - 5 + Math.floor(rand(f, k, 11) * 11), lx = Math.round((rand(f, k, 12) - 0.5) * 10), len = 3 + Math.floor(rand(f, k, 13) * 8);
@@ -135,4 +114,48 @@ export function draw(p, t, o) {
   }
   p.glow(0, a.y + H * (1 - tide(t)), 24, C[4], 0.2);
   p.glow(0, a.y + H * 0.45, 30, C[3], 0.12);
+}
+
+export function drawBack(p, t, o) {
+  if (o?.part) return;
+  const C = fit(o.palette, 8), a = o.actor, S = shape(a);
+  const [fl, fr] = S.rows[S.h - 1], cx = a.x + (fl + fr + 1) / 2, rx = (fr - fl) / 2 + 7 + 2 * Math.sin((t / D) * TAU);
+  for (let x = Math.floor(cx - rx - 1); x <= cx + rx + 1; x++) {
+    const q = Math.abs(x + 0.5 - cx) / rx, n = rand(x, 31);
+    if (q > 1 + n * 0.12) continue;
+    p.px(x, 0, q > 0.8 ? C[4] : n < 0.2 ? C[3] : C[2]);
+    if (q < 0.85) p.px(x, 1, C[1]);
+    if (q < 0.55 && n < 0.7) p.px(x, 2, C[1]);
+  }
+  p.shade(cx - rx - 6, -4, cx + rx + 6, 5, (x, y, out) => {
+    const d = Math.hypot((x - cx) / (rx + 6), y / 4);
+    if (d < 1) (out.l = C[4]), (out.k = 0.2 * (1 - d) * (1 - d));
+  });
+  trails(p, C, a, S, t, o.seed, false);
+}
+
+export function draw(p, t, o) {
+  const C = fit(o.palette, 8), a = o.actor, S = shape(a);
+  if (o?.part === "floor-decal") {
+    const [fl, fr] = S.rows[S.h - 1], cx = a.x + (fl + fr + 1) / 2, rx = (fr - fl) / 2 + 7 + 2 * Math.sin((t / D) * TAU);
+    const ry = rx * FLOOR;
+    p.shade(cx - rx - 4, -ry - 4, cx + rx + 4, ry + 4, (x, y, out) => {
+      const q = Math.hypot((x - cx) / rx, y / ry), n = rand(Math.floor(x), Math.floor(y), 31);
+      if (q <= 1 + n * 0.12) {
+        out.c = q > 0.8 ? C[4] : q > 0.55 ? (n < 0.2 ? C[3] : C[2]) : C[1];
+        out.a = q > 0.9 ? 0.85 : 0.92;
+      }
+      const dl = Math.hypot((x - cx) / (rx + 4), y / (ry + 3));
+      if (dl < 1) { out.l = C[4]; out.k = 0.2 * (1 - dl) * (1 - dl); }
+    });
+    return;
+  }
+  if (o?.part === "air-3d" && o.floorProject) {
+    const o0 = o.floorProject(0, 0);
+    if (!o0) return;
+    shiftAt(p, o0.x, o0.y, o0.dvz + 0.08, () => trails(p, C, a, S, t, o.seed, false));
+    shiftAt(p, o0.x, o0.y, o0.dvz - 0.04, () => drawFrontInner(p, t, o, C, a, S));
+    return;
+  }
+  drawFrontInner(p, t, o, C, a, S);
 }

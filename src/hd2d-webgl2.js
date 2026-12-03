@@ -3509,6 +3509,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
   }
 
   let texMap = new WeakMap();
+  let rgbaTexMap = new WeakMap();
   let depthTexMap = new WeakMap();
   const reg = new Set();
   let bytes = 0, frame = 0, uploads = 0, draws = 0, inst = 0;
@@ -3721,7 +3722,55 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     bytes -= e.bytes;
   }
 
-  function ensureDepthTex(src, depthBytes, w, h, gen) {
+  function ensureRgbaTex(src, rgbaU8, w, h, gen, dirtyRect) {
+    let rec = rgbaTexMap.get(src);
+    if (!rec) {
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      rec = { tex, w: 0, h: 0, gen: -1, bytes: 0 };
+      rgbaTexMap.set(src, rec);
+    }
+    if (rec.gen !== gen || rec.w !== w || rec.h !== h) {
+      gl.bindTexture(gl.TEXTURE_2D, rec.tex);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      if (rec.w === w && rec.h === h) {
+        if (dirtyRect && dirtyRect.x1 >= dirtyRect.x0 && dirtyRect.y1 >= dirtyRect.y0) {
+          const x0 = Math.max(0, dirtyRect.x0 | 0), y0 = Math.max(0, dirtyRect.y0 | 0);
+          const x1 = Math.min(w - 1, dirtyRect.x1 | 0), y1 = Math.min(h - 1, dirtyRect.y1 | 0);
+          const rw = x1 - x0 + 1, rh = y1 - y0 + 1;
+          if (rw === w && rh === h) {
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, rgbaU8);
+          } else {
+            gl.pixelStorei(gl.UNPACK_ROW_LENGTH, w);
+            gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x0);
+            gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y0);
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, rw, rh, gl.RGBA, gl.UNSIGNED_BYTE, rgbaU8);
+            gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+            gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+            gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+          }
+        } else {
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, rgbaU8);
+        }
+      } else {
+        bytes += w * h * 4 - rec.bytes;
+        rec.bytes = w * h * 4;
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgbaU8);
+        rec.w = w; rec.h = h;
+      }
+      rec.gen = gen;
+      uploads++;
+    }
+    return rec;
+  }
+
+  function ensureDepthTex(src, depthBytes, w, h, gen, dirtyRect) {
     let rec = depthTexMap.get(src);
     if (!rec) {
       const tex = gl.createTexture();
@@ -3730,7 +3779,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      rec = { tex, w: 0, h: 0, gen: -1 };
+      rec = { tex, w: 0, h: 0, gen: -1, bytes: 0 };
       depthTexMap.set(src, rec);
     }
     if (rec.gen !== gen || rec.w !== w || rec.h !== h) {
@@ -3739,8 +3788,27 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       if (rec.w === w && rec.h === h) {
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RED, gl.UNSIGNED_BYTE, depthBytes);
+        if (dirtyRect && dirtyRect.x1 >= dirtyRect.x0 && dirtyRect.y1 >= dirtyRect.y0) {
+          const x0 = Math.max(0, dirtyRect.x0 | 0), y0 = Math.max(0, dirtyRect.y0 | 0);
+          const x1 = Math.min(w - 1, dirtyRect.x1 | 0), y1 = Math.min(h - 1, dirtyRect.y1 | 0);
+          const rw = x1 - x0 + 1, rh = y1 - y0 + 1;
+          if (rw === w && rh === h) {
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RED, gl.UNSIGNED_BYTE, depthBytes);
+          } else {
+            gl.pixelStorei(gl.UNPACK_ROW_LENGTH, w);
+            gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x0);
+            gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y0);
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, rw, rh, gl.RED, gl.UNSIGNED_BYTE, depthBytes);
+            gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+            gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+            gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+          }
+        } else {
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RED, gl.UNSIGNED_BYTE, depthBytes);
+        }
       } else {
+        bytes += w * h - rec.bytes;
+        rec.bytes = w * h;
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, depthBytes);
         rec.w = w; rec.h = h;
       }
@@ -3761,9 +3829,16 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
 
   function release(src) {
     invalidate(src);
+    const rr = src && rgbaTexMap.get(src);
+    if (rr) {
+      if (rr.tex) gl.deleteTexture(rr.tex);
+      bytes -= rr.bytes || 0;
+      rgbaTexMap.delete(src);
+    }
     const dr = src && depthTexMap.get(src);
     if (dr) {
       if (dr.tex) gl.deleteTexture(dr.tex);
+      bytes -= dr.bytes || 0;
       depthTexMap.delete(src);
     }
   }
@@ -4422,14 +4497,21 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     };
   }
 
-  function camSig() {
-    return `${camX.toFixed(2)},${camZ.toFixed(2)},${camPitch.toFixed(3)},${curScale.toFixed(3)}`;
+  function shiftFloorXZ(wx, wz, fx, fz, pxPerWorld) {
+    if (!Number.isFinite(wx) || !Number.isFinite(wz) || !(pxPerWorld > 0)) return { x: wx, z: wz };
+    const inv = 1 / pxPerWorld;
+    return {
+      x: wx + camRight[0] * (fx * inv) + YAW_C * (fz * inv),
+      z: wz + camRight[2] * (fx * inv) + YAW_S * (fz * inv),
+    };
   }
 
-  function drawGroundDecal3D(img, wx, wz, ox, oy, bb, pxPerWorld, alpha = 1) {
+  function camSig() {
+    return camPitch.toFixed(2);
+  }
+
+  function drawGroundDecal3D(img, wx, wz, ox, oy, bb, pxPerWorld, alpha = 1, raw = null) {
     if (!img || lost || !bb || !(pxPerWorld > 0) || !(alpha > 0)) return false;
-    const e = entry(img, false);
-    if (!e || e.tiles) return false;
     const cy = terrainHeight(wx, wz);
     const rMin = (bb.x0 - ox - 1) / pxPerWorld, rMax = (bb.x1 - ox + 2) / pxPerWorld;
     const fMin = ((bb.y0 - oy - 1) * 2) / pxPerWorld, fMax = ((bb.y1 - oy + 2) * 2) / pxPerWorld;
@@ -4480,6 +4562,8 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
       ny0 = 1 - (y1 / cssH) * 2;
       ny1 = 1 - (y0 / cssH) * 2;
     }
+    const e = raw?.bytes ? ensureRgbaTex(img, raw.bytes, raw.w, raw.h, raw.gen, raw.dirty) : entry(img, false);
+    if (!e || e.tiles) return false;
     groundDecals.push({
       insertAt: mainList.n,
       e, wx, wy: cy, wz, ox, oy,
@@ -4490,11 +4574,12 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     return true;
   }
 
-  function drawDepthSprite3D(img, depthBytes, w, h, depthGen, sx, sy, sw, sh, dxCss, dyCss, dwCss, dhCss, centerViewZ, depthTol = 1.05, alpha = 1) {
+  function drawDepthSprite3D(img, depthBytes, w, h, depthGen, sx, sy, sw, sh, dxCss, dyCss, dwCss, dhCss, centerViewZ, depthTol = 1.05, alpha = 1, raw = null) {
     if (!img || !depthBytes || lost || !(sw > 0 && sh > 0 && dwCss > 0 && dhCss > 0) || !(alpha > 0)) return false;
-    const e = entry(img, false);
+    if (dxCss + dwCss < -4 || dxCss > cssW + 4 || dyCss + dhCss < -4 || dyCss > cssH + 4) return false;
+    const e = raw?.bytes ? ensureRgbaTex(img, raw.bytes, raw.w, raw.h, raw.gen, raw.dirty) : entry(img, false);
     if (!e || e.tiles) return false;
-    const depthTex = ensureDepthTex(img, depthBytes, w, h, depthGen);
+    const depthTex = ensureDepthTex(img, depthBytes, w, h, depthGen, raw?.dirty || null);
     depthSprites.push({
       insertAt: mainList.n,
       e, depthTex,
@@ -5202,7 +5287,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     try { onLost(); } catch (err) { console.error(err); }
   });
   canvas.addEventListener('webglcontextrestored', () => {
-    texMap = new WeakMap(); depthTexMap = new WeakMap(); reg.clear(); bytes = 0;
+    texMap = new WeakMap(); rgbaTexMap = new WeakMap(); depthTexMap = new WeakMap(); reg.clear(); bytes = 0;
     groundTex = villageTex = sceneColorTex = sceneMetaTex = shadowFboTex = compColorTex = compDepthTex = terrainTex = detailTex = maxMipTex = cloudTex = null;
     cwTexA = cwTexH = cwAtmoTex = cwLitColorTex = cwLitDepthTex = cwDofTex = cwBloomATex = cwBloomA2Tex = cwBloomBTex = cwBloomB2Tex = cwFinalTex = null;
     cwAtmoFbo = cwLitFbo = cwDofFbo = cwBloomAFbo = cwBloomA2Fbo = cwBloomBFbo = cwBloomB2Fbo = cwFinalFbo = null;
@@ -5366,6 +5451,7 @@ export function createHD2DRenderer(canvas, { onLost = () => {}, onRestored = () 
     restoreDepthTag,
     castShadow3D,
     makeFloorProject,
+    shiftFloorXZ,
     camSig,
     drawGroundDecal3D,
     drawDepthSprite3D,

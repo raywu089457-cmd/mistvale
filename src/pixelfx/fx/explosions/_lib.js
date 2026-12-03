@@ -16,8 +16,8 @@ export function stone(c) {
 export const fireRamp = (F) => [F[7], F[6], F[5], F[4], F[3], F[2], F[1], mix(F[1], F[0], 0.5), F[0]];
 
 /** One FIRE particle drawn in the fire ramp FR: a darker rim, a lit core, a tongue on top, a hot heart. */
-export function fireBall(p, q, FR) {
-  const k = q.life / q.max, age = 1 - k, n = FR.length, x = q.x, y = q.y;
+export function fireBall(p, q, FR, x = q.x, y = q.y) {
+  const k = q.life / q.max, age = 1 - k, n = FR.length;
   const heat = Math.min(0.999, Math.pow(age, 0.62) + (q.seed % 1) * 0.1), idx = Math.min(n - 2, Math.floor(heat * (n - 1)));
   const r = q.size * (0.55 + 0.45 * Math.min(1, age * 7)) * (1 - age * 0.55), c = FR[idx];
   if (idx >= n - 2) return p.disc(x, y, r, c, Math.min(1, k * 3) * 0.85);
@@ -30,15 +30,39 @@ export function fireBall(p, q, FR) {
 }
 
 /** A particle system's layer ("back" or "front") with its FIRE puffs in the fire ramp FR, so a palette recolors them. */
-export function drawPs(p, ps, layer, FR) {
+export function drawPs(p, ps, layer, FR, fp = null) {
   const all = ps.list, fires = [], rest = [];
   for (const q of all) (q.k === P.FIRE ? fires : rest).push(q);
   const back = layer === "back";
-  if (!back) for (const q of fires) if (q.delay <= 0 && !(q.flag & PF.BACK)) fireBall(p, q, FR);
+  const prevDepth = p.depthByte;
+  const drawFire = (q) => {
+    let x = q.x, y = q.y;
+    if (q._depthByte && p.D) {
+      p.depthByte = q._depthByte;
+    } else if (fp) {
+      if (q.fx !== undefined) {
+        const pt = fp(q.fx, q.fz);
+        if (!pt) return;
+        x += pt.x - q.fx;
+        y += pt.y - q.fz * 0.5;
+        if (p.D) p.depthByte = Math.max(1, Math.min(255, Math.round(128 + pt.dvz * 20)));
+      } else if (p.D) {
+        p.depthByte = 128;
+      }
+    }
+    fireBall(p, q, FR, x, y);
+  };
+  if (!back) {
+    for (const q of fires) if (q.delay <= 0 && !(q.flag & PF.BACK)) drawFire(q);
+    p.depthByte = prevDepth;
+  }
   ps.list = rest;
-  ps.draw(p, layer);
+  ps.draw(p, layer, fp);
   ps.list = all;
-  if (back) for (const q of fires) if (q.delay <= 0 && q.flag & PF.BACK) fireBall(p, q, FR);
+  if (back) {
+    for (const q of fires) if (q.delay <= 0 && q.flag & PF.BACK) drawFire(q);
+    p.depthByte = prevDepth;
+  }
 }
 
 const LIFTS = new Set([P.SMOKE, P.DUST, P.FIRE, P.EMBER, P.VAPOUR]);
@@ -88,14 +112,61 @@ export function fadeEdges(ps, x0, x1, w = 30, y1 = Infinity) {
 
 /** A soft pool of light, an ellipse rx by ry at (x, y): light falling on the floor (keep ry small, it's perspective). */
 export function pool(p, x, y, rx, ry, c, k) {
-  if (k <= 0.004 || rx < 1 || ry < 0.5) return;
-  p.shade(x - rx, y - ry, x + rx, y + ry, (px, py, out) => {
-    const dx = (px - x) / rx, dy = (py - y) / ry, d = dx * dx + dy * dy;
-    if (d >= 1) return;
-    const f = 1 - Math.sqrt(d);
-    out.l = c;
-    out.k = f * f * k;
-  });
+  const effK = k * p.fade * p.lightK;
+  if (effK <= 0.004 || rx < 1 || ry < 0.5) return;
+  if (p.sn !== 0 || p.cs !== 1) {
+    p.shade(x - rx, y - ry, x + rx, y + ry, (px, py, out) => {
+      const dx = (px - x) / rx, dy = (py - y) / ry, d = dx * dx + dy * dy;
+      if (d >= 1) return;
+      const f = 1 - Math.sqrt(d);
+      out.l = c;
+      out.k = f * f * k;
+    });
+    return;
+  }
+  const lim = 1 - Math.sqrt(0.004 / effK);
+  if (lim <= 0) return;
+  const lim2 = lim * lim, irx = 1 / rx, iry = 1 / ry;
+  const cx = p.tx + x * p.fx, cy = p.ty + y;
+  const ox = p.ox, oy = p.oy, w = p.w, h = p.h;
+  const radY = ry * lim;
+  const sy0 = Math.max(oy, Math.floor(cy - radY)), sy1 = Math.min(oy + h - 1, Math.ceil(cy + radY));
+  if (sy0 > sy1) return;
+  const L = p.L, D = p.D, db = p.depthByte, setD = !!(D && db);
+  const cr = c & 255, cg = (c >>> 8) & 255, cb = (c >>> 16) & 255;
+  let bx0 = w, bx1 = -1, by0 = h, by1 = -1;
+  for (let sy = sy0; sy <= sy1; sy++) {
+    const dy = (sy + 0.5 - cy) * iry, dy2 = dy * dy;
+    if (dy2 >= lim2) continue;
+    const span = rx * Math.sqrt(lim2 - dy2);
+    const sx0 = Math.max(ox, Math.ceil(cx - span - 0.5)), sx1 = Math.min(ox + w - 1, Math.floor(cx + span - 0.5));
+    if (sx0 > sx1) continue;
+    const py = sy - oy, x0 = sx0 - ox, x1 = sx1 - ox;
+    if (x0 < bx0) bx0 = x0;
+    if (x1 > bx1) bx1 = x1;
+    if (py < by0) by0 = py;
+    if (py > by1) by1 = py;
+    let i = py * w + x0;
+    for (let sx = sx0; sx <= sx1; sx++, i++) {
+      const dx = (sx + 0.5 - cx) * irx, d = dx * dx + dy2;
+      if (d >= lim2) continue;
+      const f = 1 - Math.sqrt(d), kk = f * f * effK;
+      if (kk <= 0.004) continue;
+      const cur = L[i];
+      const rr = Math.min(255, (cur & 255) + cr * kk) | 0;
+      const gg = Math.min(255, ((cur >>> 8) & 255) + cg * kk) | 0;
+      const bb = Math.min(255, ((cur >>> 16) & 255) + cb * kk) | 0;
+      L[i] = (255 << 24) | (bb << 16) | (gg << 8) | rr;
+      if (setD && (!D[i] || db < D[i])) D[i] = db;
+    }
+  }
+  if (p.trk && bx1 >= 0) {
+    const f = p.frame;
+    if (bx0 < f.dx0) f.dx0 = bx0;
+    if (bx1 > f.dx1) f.dx1 = bx1;
+    if (by0 < f.dy0) f.dy0 = by0;
+    if (by1 > f.dy1) f.dy1 = by1;
+  }
 }
 
 /** A translucent ellipse (blended, never dithered): c and a may be functions of d (0 centre .. 1 rim). */
@@ -161,13 +232,77 @@ export function rock(p, b, st, FR) {
  * box [x0, y0, x1, y1] (local) keeps it inside a canvas.
  */
 export function glowDome(p, x, y, R, w, c, k, box = [-Infinity, -Infinity, Infinity, Infinity]) {
-  if (k <= 0.004 || w < 1) return;
-  p.shade(Math.max(box[0], x - R - w), Math.max(box[1], y - R - w), Math.min(box[2], x + R + w), Math.min(box[3], y + 0.5), (px, py, out) => {
-    const d = Math.abs(Math.hypot(px - x, py - y) - R) / w;
-    if (d >= 1) return;
-    out.l = c;
-    out.k = (1 - d) * (1 - d) * k;
-  });
+  const effK = k * p.fade * p.lightK;
+  if (effK <= 0.004 || w < 1) return;
+  if (p.sn !== 0 || p.cs !== 1) {
+    p.shade(Math.max(box[0], x - R - w), Math.max(box[1], y - R - w), Math.min(box[2], x + R + w), Math.min(box[3], y + 0.5), (px, py, out) => {
+      const d = Math.abs(Math.hypot(px - x, py - y) - R) / w;
+      if (d >= 1) return;
+      out.l = c;
+      out.k = (1 - d) * (1 - d) * k;
+    });
+    return;
+  }
+  const lim = 1 - Math.sqrt(0.004 / effK);
+  if (lim <= 0) return;
+  const hw = w * lim, rOut = R + hw, rIn = Math.max(0, R - hw), rOut2 = rOut * rOut, rIn2 = rIn * rIn, iw = 1 / w;
+  const cx = p.tx + x * p.fx, cy = p.ty + y;
+  const ox = p.ox, oy = p.oy, pw = p.w, ph = p.h, fx = p.fx, tx = p.tx;
+  const lx0 = Math.max(box[0], x - rOut), lx1 = Math.min(box[2], x + rOut);
+  const ly0 = Math.max(box[1], y - rOut), ly1 = Math.min(box[3], y + 0.5);
+  const ax = tx + lx0 * fx, bx = tx + lx1 * fx;
+  const sxMin = Math.max(ox, Math.floor(Math.min(ax, bx))), sxMax = Math.min(ox + pw - 1, Math.ceil(Math.max(ax, bx)));
+  const sy0 = Math.max(oy, Math.floor(p.ty + ly0)), sy1 = Math.min(oy + ph - 1, Math.ceil(p.ty + ly1));
+  if (sy0 > sy1 || sxMin > sxMax) return;
+  const L = p.L, D = p.D, db = p.depthByte, setD = !!(D && db);
+  const cr = c & 255, cg = (c >>> 8) & 255, cb = (c >>> 16) & 255;
+  let bx0 = pw, bx1 = -1, by0 = ph, by1 = -1;
+  const runSpan = (sy, py, dy2, s0, s1) => {
+    if (s0 > s1) return;
+    const row = py * pw;
+    for (let sx = s0; sx <= s1; sx++) {
+      const dx = sx + 0.5 - cx, d2 = dx * dx + dy2;
+      if (d2 > rOut2 || d2 < rIn2) continue;
+      const d = Math.abs(Math.sqrt(d2) - R) * iw;
+      if (d >= lim) continue;
+      const kk = (1 - d) * (1 - d) * effK;
+      if (kk <= 0.004) continue;
+      const px = sx - ox;
+      if (px < bx0) bx0 = px;
+      if (px > bx1) bx1 = px;
+      if (py < by0) by0 = py;
+      if (py > by1) by1 = py;
+      const i = row + px, cur = L[i];
+      const rr = Math.min(255, (cur & 255) + cr * kk) | 0;
+      const gg = Math.min(255, ((cur >>> 8) & 255) + cg * kk) | 0;
+      const bb = Math.min(255, ((cur >>> 16) & 255) + cb * kk) | 0;
+      L[i] = (255 << 24) | (bb << 16) | (gg << 8) | rr;
+      if (setD && (!D[i] || db < D[i])) D[i] = db;
+    }
+  };
+  for (let sy = sy0; sy <= sy1; sy++) {
+    const dy = sy + 0.5 - cy, dy2 = dy * dy;
+    const remOut = rOut2 - dy2;
+    if (remOut < 0) continue;
+    const outS = Math.sqrt(remOut), py = sy - oy;
+    const o0 = Math.max(sxMin, Math.floor(cx - outS - 0.5)), o1 = Math.min(sxMax, Math.ceil(cx + outS));
+    const remIn = rIn2 - dy2;
+    if (remIn <= 0) {
+      runSpan(sy, py, dy2, o0, o1);
+    } else {
+      const inS = Math.sqrt(remIn);
+      const l1 = Math.min(o1, Math.ceil(cx - inS)), r1 = Math.max(o0, Math.floor(cx + inS - 0.5));
+      runSpan(sy, py, dy2, o0, l1);
+      runSpan(sy, py, dy2, Math.max(l1 + 1, r1), o1);
+    }
+  }
+  if (p.trk && bx1 >= 0) {
+    const f = p.frame;
+    if (bx0 < f.dx0) f.dx0 = bx0;
+    if (bx1 > f.dx1) f.dx1 = bx1;
+    if (by0 < f.dy0) f.dy0 = by0;
+    if (by1 > f.dy1) f.dy1 = by1;
+  }
 }
 
 /**
@@ -304,16 +439,101 @@ export function lobe(p, x, y, r, FR, SM, fire, glow, a, z = 0, dark = 0, style =
     if (k > 0) p.add(sx, sy, c, k);
   };
   if (p.sn !== 0 || p.cs !== 1) return p.each(x - r, y - r, x + r, y + r, px);
-  // unrotated (the usual case): walk the screen pixels directly
+  // unrotated (the usual case): walk the screen pixels directly into frame buffers with O(1) bounds
   const ax = p.tx + (x - r) * p.fx, bx = p.tx + (x + r) * p.fx;
-  const sx0 = Math.max(p.ox, Math.floor(Math.min(ax, bx))), sx1 = Math.min(p.ox + p.w - 1, Math.ceil(Math.max(ax, bx)));
-  const sy0 = Math.max(p.oy, Math.floor(p.ty + y - r)), sy1 = Math.min(p.oy + p.h - 1, Math.ceil(p.ty + y + r));
+  const ox = p.ox, oy = p.oy, pw = p.w, ph = p.h, fx = p.fx, tx = p.tx, ty = p.ty;
+  const sx0 = Math.max(ox, Math.floor(Math.min(ax, bx))), sx1 = Math.min(ox + pw - 1, Math.ceil(Math.max(ax, bx)));
+  const sy0 = Math.max(oy, Math.floor(ty + y - r)), sy1 = Math.min(oy + ph - 1, Math.ceil(ty + y + r));
+  if (sy0 > sy1 || sx0 > sx1) return;
+  const C = p.C, L = p.L, Dep = p.D, db = p.depthByte, setD = !!(Dep && db);
+  const fade = p.fade, lightK = p.fade * p.lightK, ir = 1 / r, cx = tx + x * fx;
+  const sm0 = D(0), sm1 = D(1), sm2 = D(2), sm3 = D(3), sm4 = D(4);
+  const fr4 = FR[4], fr5 = FR[5], fr6 = FR[6], fr7 = FR[7];
+  const aBody = a * fade, aSoft = a * soft * fade;
+  if (aBody <= 0.004 && aSoft <= 0.004) return;
+  let bx0 = pw, bx1 = -1, by0 = ph, by1 = -1;
   for (let sy = sy0; sy <= sy1; sy++) {
-    const ly = sy + 0.5 - p.ty, q = (ly - y) / r;
-    if (q * q >= 1) continue;
-    // only the span of this row inside the circle
-    const hw = r * Math.sqrt(1 - q * q), cx = p.tx + x * p.fx;
-    for (let sx = Math.max(sx0, Math.floor(cx - hw - 0.5)), e = Math.min(sx1, Math.ceil(cx + hw)); sx <= e; sx++) px((sx + 0.5 - p.tx) * p.fx, ly, sx, sy);
+    const ly = sy + 0.5 - ty, dy = (ly - y) * ir, dy2 = dy * dy;
+    if (dy2 >= 1) continue;
+    const hw = r * Math.sqrt(1 - dy2);
+    const s0 = Math.max(sx0, Math.floor(cx - hw - 0.5)), s1 = Math.min(sx1, Math.ceil(cx + hw));
+    if (s0 > s1) continue;
+    const py = sy - oy, row = py * pw;
+    for (let sx = s0; sx <= s1; sx++) {
+      const dx = ((sx + 0.5 - tx) * fx - x) * ir, d2 = dx * dx + dy2;
+      if (d2 > 1) continue;
+      const d = Math.sqrt(d2), nz = Math.sqrt(1 - d2), sky = -0.5 * dx - 0.66 * dy + 0.56 * nz;
+      const v = fire * (1.32 - 0.78 * d) + 0.14 * sky * fire;
+      let c, k = 0, solid = false;
+      if (v > 0.44) {
+        let i = Math.min(n - 3, Math.max(0, Math.floor((1.3 - v) * (n - 1) * 0.78)));
+        if (d > seam) i = Math.min(6, Math.max(4, i + 2));
+        else if (d > seam - 0.22) i = Math.min(n - 3, i + 1);
+        c = FR[i];
+        k = 0.05 * fire;
+        solid = true;
+      } else if (style) {
+        const lam = -0.42 * dx - 0.78 * dy + 0.46 * nz;
+        if (lam > 0.66 && d > 0.4) c = sm0;
+        else if (lam > 0.16) c = sm1;
+        else if (lam > -0.3) c = sm2;
+        else {
+          c = lam < -0.64 ? sm4 : sm3;
+          const g = glow * (0.6 + 0.4 * dy);
+          if (g > 0.55) (c = g > 0.8 ? fr5 : fr6), (k = 0.08 * g);
+          else if (g > 0.34) c = mix(c, fr6, 0.6);
+          else if (g > 0.16) c = mix(c, fr7, 0.45);
+        }
+      } else {
+        const g = glow * (0.82 * dy + 0.3 * nz);
+        if (g > 0.45) (c = g > 0.66 ? fr4 : fr5), (k = 0.1 * glow);
+        else if (g > 0.3) c = fr6;
+        else if (g > 0.2) c = fr7;
+        else {
+          const s = sky * 0.5 + 0.5;
+          c = s > 0.8 ? sm0 : s > 0.62 ? sm1 : s > 0.42 ? sm2 : s > 0.22 ? sm3 : sm4;
+        }
+      }
+      const al = solid || d <= rim ? aBody : aSoft;
+      const pxCol = sx - ox, idx = row + pxCol;
+      if (c && al > 0.004) {
+        if (pxCol < bx0) bx0 = pxCol;
+        if (pxCol > bx1) bx1 = pxCol;
+        if (py < by0) by0 = py;
+        if (py > by1) by1 = py;
+        const cur = C[idx];
+        if (cur === 0) {
+          C[idx] = (((al * 255) & 255) << 24) | (c & 0xffffff);
+        } else {
+          const da = (cur >>> 24) / 255, oa = al + da * (1 - al), bk = al / oa, bm = 1 - bk;
+          const rr = ((c & 255) * bk + (cur & 255) * bm) & 255;
+          const gg = (((c >>> 8) & 255) * bk + ((cur >>> 8) & 255) * bm) & 255;
+          const bb = (((c >>> 16) & 255) * bk + ((cur >>> 16) & 255) * bm) & 255;
+          C[idx] = (((oa * 255) & 255) << 24) | (bb << 16) | (gg << 8) | rr;
+        }
+        if (setD && al > 0.03 && (!Dep[idx] || db < Dep[idx])) Dep[idx] = db;
+      }
+      const lk = k * lightK;
+      if (lk > 0.004) {
+        if (pxCol < bx0) bx0 = pxCol;
+        if (pxCol > bx1) bx1 = pxCol;
+        if (py < by0) by0 = py;
+        if (py > by1) by1 = py;
+        const curL = L[idx];
+        const rr = Math.min(255, (curL & 255) + (c & 255) * lk) | 0;
+        const gg = Math.min(255, ((curL >>> 8) & 255) + ((c >>> 8) & 255) * lk) | 0;
+        const bb = Math.min(255, ((curL >>> 16) & 255) + ((c >>> 16) & 255) * lk) | 0;
+        L[idx] = (255 << 24) | (bb << 16) | (gg << 8) | rr;
+        if (setD && (!Dep[idx] || db < Dep[idx])) Dep[idx] = db;
+      }
+    }
+  }
+  if (p.trk && bx1 >= 0) {
+    const f = p.frame;
+    if (bx0 < f.dx0) f.dx0 = bx0;
+    if (bx1 > f.dx1) f.dx1 = bx1;
+    if (by0 < f.dy0) f.dy0 = by0;
+    if (by1 > f.dy1) f.dy1 = by1;
   }
 }
 

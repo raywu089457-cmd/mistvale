@@ -15,7 +15,7 @@
 // dust and glints) is adapted from Sprite Fusion's open-source ice (https://www.spritefusion.com/pixel-art-vfx/ice),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 import { Particles, Lights, P, Rng, fit, flare, sparkle, clamp, smooth, seg, ease, rand, mix, noise2, TAU, WHITE, GRAVITY } from "../../core/index.js";
-import { Panes, inPoly, splitPoly, iceOf, fractures, drawFractures } from "./_lib.js";
+import { Panes, inPoly, splitPoly, iceOf, fractures, drawFractures, encodeDvz, setDepth } from "./_lib.js";
 import { pixelSet, setPx, drawSet, ringNoise } from "../_iso.js";
 
 export const meta = {
@@ -26,7 +26,7 @@ export const meta = {
   origin: [92, 92],
   duration: 4,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   actor: 2,
   pixels: 1,
@@ -228,14 +228,15 @@ export function create(o) {
   return {
     update(dt) {
       t += dt;
+      const dt30 = Math.min(1, dt * 120);
       // frost lines race in along the floor from every side, vapour riding them
       if (t < SNAP)
         for (let k = 0; k < 3; k++) {
           const a = R.range(0, TAU), c = Math.cos(a), s = Math.sin(a), d = REACH * (1 - t / SNAP);
-          if (R.chance(0.1)) ps.spawn(P.VAPOUR, c * d, s * d * FL - R.range(0, 2), -c * R.range(40, 90), -s * R.range(40, 90) * FL - R.range(0, 5), R.range(0.3, 0.5), C[6], R.range(1.4, 2.4));
-          if (R.chance(0.4)) {
+          if (R.chance(0.1 * dt30)) ps.spawnAt(c * d, s * d, P.VAPOUR, c * d, s * d * FL - R.range(0, 2), -c * R.range(40, 90), -s * R.range(40, 90) * FL - R.range(0, 5), R.range(0.3, 0.5), C[6], R.range(1.4, 2.4));
+          if (R.chance(0.4 * dt30)) {
             const e = d + R.range(0, 6), v = R.range(50, 90);
-            ps.spawn(P.STREAK, c * e, s * e * FL - R.range(1, 3), -c * v, -s * v * FL, R.range(0.1, 0.16), R.chance(0.5) ? C[6] : C[5]);
+            ps.spawnAt(c * e, s * e, P.STREAK, c * e, s * e * FL - R.range(1, 3), -c * v, -s * v * FL, R.range(0.1, 0.16), R.chance(0.5) ? C[6] : C[5]);
           }
         }
       // stars and motes kicked off the climbing front
@@ -244,13 +245,13 @@ export function create(o) {
         while (lo < order.length && reach[order[lo]] < t - 0.06) lo++;
         let hi = lo;
         while (hi < order.length && reach[order[hi]] <= t) hi++;
-        if (hi > lo && R.chance(0.45)) {
+        if (hi > lo && R.chance(0.45 * dt30)) {
           const i = order[R.int(lo, hi - 1)];
-          ps.spawn(P.STAR, A.x + (i % W) + 0.5, A.y + ((i / W) | 0), R.range(-8, 8), -R.range(0, 18), R.range(0.2, 0.42), R.chance(0.5) ? C[6] : WHITE, R.range(0.6, 1.9));
+          ps.spawnAt(0, 0, P.STAR, A.x + (i % W) + 0.5, A.y + ((i / W) | 0), R.range(-8, 8), -R.range(0, 18), R.range(0.2, 0.42), R.chance(0.5) ? C[6] : WHITE, R.range(0.6, 1.9));
         }
-        if (hi > lo && R.chance(0.12)) {
+        if (hi > lo && R.chance(0.12 * dt30)) {
           const i = order[R.int(lo, hi - 1)];
-          ps.spawn(P.FLAKE, A.x + (i % W), A.y + ((i / W) | 0), R.range(-20, 20), -R.range(10, 30), R.range(0.5, 0.9), C[6], R.range(0.5, 1.2));
+          ps.spawnAt(0, 0, P.FLAKE, A.x + (i % W), A.y + ((i / W) | 0), R.range(-20, 20), -R.range(10, 30), R.range(0.5, 0.9), C[6], R.range(0.5, 1.2));
         }
       }
       // each pane snaps into place with a chip of shards flung off it, a puff at the foot and a glint
@@ -261,31 +262,31 @@ export function create(o) {
           const a = Math.atan2(cz, cx) + R.range(-0.7, 0.7), sp = R.range(40, 100);
           shard({ x: cx, z: cz, h: ch, vx: Math.cos(a) * sp, vz: Math.sin(a) * sp, vh: R.range(20, 60), drag: 0.8, bounce: 0.3, life: R.range(0.35, 0.7), s: R.range(1, 2.2), c: C[R.int(5, 7)] });
         }
-        if (ch < 14) ps.spawn(P.VAPOUR, cx * 1.15, cz * 1.15 * FL - 1, Math.sign(cx || 1) * R.range(10, 30), -R.range(2, 8), R.range(0.5, 0.8), C[6], R.range(2.2, 3.4));
-        if (F.front) ps.spawn(P.STAR, sx(F.c) + R.range(-2, 2), sy(F.c) + R.range(-2, 2), 0, -4, R.range(0.25, 0.45), WHITE, R.range(1.2, 2.2));
-        lights.add(sx(F.c), sy(F.c), 16, C[6], 0.4, 0.12);
+        if (ch < 14) ps.spawnAt(cx * 1.15, cz * 1.15, P.VAPOUR, cx * 1.15, cz * 1.15 * FL - 1, Math.sign(cx || 1) * R.range(10, 30), -R.range(2, 8), R.range(0.5, 0.8), C[6], R.range(2.2, 3.4));
+        if (F.front) ps.spawnAt(cx, cz, P.STAR, sx(F.c) + R.range(-2, 2), sy(F.c) + R.range(-2, 2), 0, -4, R.range(0.25, 0.45), WHITE, R.range(1.2, 2.2));
+        lights.addAt(cx, cz, sx(F.c), sy(F.c), 16, C[6], 0.4, 0.12);
       }
       if (!sealed && formed === FACES.length) {
         sealed = true;
-        lights.add(0, -26, 70, C[5], 0.6, 0.4);
-        for (let i = 0; i < 5; i++) ps.spawn(P.STAR, R.range(-15, 15), -R.range(6, 44), R.range(-6, 6), -R.range(0, 8), R.range(0.3, 0.6), R.chance(0.5) ? WHITE : C[6], R.range(1, 2.2));
+        lights.addAt(0, 0, 0, -26, 70, C[5], 0.6, 0.4);
+        for (let i = 0; i < 5; i++) ps.spawnAt(0, 0, P.STAR, R.range(-15, 15), -R.range(6, 44), R.range(-6, 6), -R.range(0, 8), R.range(0.3, 0.6), R.chance(0.5) ? WHITE : C[6], R.range(1, 2.2));
       }
       // while it holds: glints wink on the corners, cold vapour rolls off its foot over the floor, a little snow
       if (sealed && t < CRACK2) {
-        if (R.chance(0.035)) {
+        if (R.chance(0.035 * dt30)) {
           const [x, y] = R.pick(CORNERS);
-          ps.spawn(P.STAR, x + R.range(-1, 1), y + R.range(-1, 1), 0, -2, R.range(0.3, 0.6), R.chance(0.6) ? C[6] : WHITE, R.range(0.8, 2.2));
+          ps.spawnAt(0, 0, P.STAR, x + R.range(-1, 1), y + R.range(-1, 1), 0, -2, R.range(0.3, 0.6), R.chance(0.6) ? C[6] : WHITE, R.range(0.8, 2.2));
         }
-        if (R.chance(0.03)) {
+        if (R.chance(0.03 * dt30)) {
           const [bx, bz] = R.pick(BASE), d = Math.hypot(bx, bz) || 1, v = R.range(8, 24);
-          ps.spawn(P.VAPOUR, bx, bz * FL - R.range(1, 3), (bx / d) * v, (bz / d) * v * FL - R.range(1, 5), R.range(0.7, 1.1), C[6], R.range(1.8, 3));
+          ps.spawnAt(bx, bz, P.VAPOUR, bx, bz * FL - R.range(1, 3), (bx / d) * v, (bz / d) * v * FL - R.range(1, 5), R.range(0.7, 1.1), C[6], R.range(1.8, 3));
         }
-        if (R.chance(0.012)) ps.spawn(P.FLAKE, R.range(-30, 30), -R.range(56, 76), R.range(-4, 4), R.range(4, 10), R.range(1.2, 1.8), R.chance(0.5) ? WHITE : C[6], R.range(0.5, 1.4));
+        if (R.chance(0.012 * dt30)) ps.spawnAt(0, 0, P.FLAKE, R.range(-30, 30), -R.range(56, 76), R.range(-4, 4), R.range(4, 10), R.range(1.2, 1.8), R.chance(0.5) ? WHITE : C[6], R.range(0.5, 1.4));
       }
       // it cracks: a jolt, chips spall off, light leaks from the cracks
       if (struck === 0 && t >= CRACK) {
         struck = 1;
-        lights.add(CORE[0], CORE[1], 26, WHITE, 0.4, 0.1);
+        lights.addAt(0, 0, CORE[0], CORE[1], 26, WHITE, 0.4, 0.1);
         for (let i = 0; i < 4; i++) {
           const a = R.range(0, TAU);
           shard({ x: Math.cos(a) * 12, z: Math.sin(a) * 9, h: R.range(10, 40), vx: Math.cos(a) * R.range(10, 40), vz: Math.sin(a) * R.range(10, 40), vh: R.range(10, 60), drag: 0.6, bounce: 0.3, life: R.range(0.5, 0.9), s: R.range(1, 2), c: C[R.int(5, 7)] });
@@ -293,18 +294,18 @@ export function create(o) {
       }
       if (struck === 1 && t >= CRACK2) {
         struck = 2;
-        lights.add(CORE[0], CORE[1], 40, C[6], 0.35, 0.16);
-        for (let i = 0; i < 3; i++) ps.spawn(P.STAR, R.range(-12, 12), -R.range(8, 40), 0, -3, R.range(0.15, 0.3), WHITE, R.range(1, 2));
+        lights.addAt(0, 0, CORE[0], CORE[1], 40, C[6], 0.35, 0.16);
+        for (let i = 0; i < 3; i++) ps.spawnAt(0, 0, P.STAR, R.range(-12, 12), -R.range(8, 40), 0, -3, R.range(0.15, 0.3), WHITE, R.range(1, 2));
       }
       if (!white && t >= FLASH) {
         white = true;
-        lights.add(CORE[0], CORE[1], 60, WHITE, 0.9, 0.1);
+        lights.addAt(0, 0, CORE[0], CORE[1], 60, WHITE, 0.9, 0.1);
       }
       // it bursts: every pane flies off tumbling, out every way round and up, with shards, ice dust, glints and a flurry
       if (!burst && t >= BURST) {
         burst = true;
-        lights.add(CORE[0], CORE[1], 64, WHITE, 0.85, 0.14);
-        lights.add(CORE[0], CORE[1] - 4, 72, C[4], 0.55, 0.6);
+        lights.addAt(0, 0, CORE[0], CORE[1], 64, WHITE, 0.85, 0.14);
+        lights.addAt(0, 0, CORE[0], CORE[1] - 4, 72, C[4], 0.55, 0.6);
         const chop = (pts, depth) => {
           let ax = 0, ay = 0, area = 0;
           for (let i = 0; i < pts.length; i++) {
@@ -337,23 +338,23 @@ export function create(o) {
           if (R.chance(0.5)) shard({ x: f.x, z: R.range(-2, 2), h: -f.y, vx: f.dx * R.range(20, 70), vz: R.range(-30, 30), vh: R.range(20, 90), drag: 0.8, bounce: 0.3, life: R.range(0.4, 0.8), s: R.range(1, 1.8), c: WHITE });
         // ice dust rolling out over the floor every way round, and a cloud in the air
         for (let i = 0; i < 16; i++) {
-          const a = R.range(0, TAU), v = R.range(30, 90);
-          ps.spawn(P.VAPOUR, Math.cos(a) * R.range(2, 14), Math.sin(a) * R.range(2, 14) * FL - R.range(1, 6), Math.cos(a) * v, Math.sin(a) * v * FL - R.range(4, 16), R.range(0.6, 1.1), C[6], R.range(2.2, 4));
+          const a = R.range(0, TAU), v = R.range(30, 90), rr = R.range(2, 14);
+          ps.spawnAt(Math.cos(a) * rr, Math.sin(a) * rr, P.VAPOUR, Math.cos(a) * rr, Math.sin(a) * rr * FL - R.range(1, 6), Math.cos(a) * v, Math.sin(a) * v * FL - R.range(4, 16), R.range(0.6, 1.1), C[6], R.range(2.2, 4));
         }
-        for (let i = 0; i < 8; i++) ps.spawn(P.VAPOUR, R.range(-14, 14), -R.range(8, 40), R.range(-30, 30), -R.range(10, 30), R.range(0.6, 1), C[6], R.range(3, 5));
+        for (let i = 0; i < 8; i++) ps.spawnAt(0, 0, P.VAPOUR, R.range(-14, 14), -R.range(8, 40), R.range(-30, 30), -R.range(10, 30), R.range(0.6, 1), C[6], R.range(3, 5));
         for (let i = 0; i < 18; i++) {
           const a = R.range(-Math.PI, 0), sp = R.range(40, 130);
-          ps.spawn(P.FLAKE, R.range(-10, 10), CORE[1] + R.range(-12, 12), Math.cos(a) * sp, Math.sin(a) * sp, R.range(1, 1.5), R.chance(0.6) ? WHITE : C[6], R.range(0.5, 1.6));
+          ps.spawnAt(0, 0, P.FLAKE, R.range(-10, 10), CORE[1] + R.range(-12, 12), Math.cos(a) * sp, Math.sin(a) * sp, R.range(1, 1.5), R.chance(0.6) ? WHITE : C[6], R.range(0.5, 1.6));
         }
-        for (let i = 0; i < 7; i++) ps.spawn(P.STAR, R.range(-26, 26), -R.range(6, 52), R.range(-12, 12), -R.range(4, 16), R.range(0.4, 0.8), R.chance(0.5) ? WHITE : C[6], R.range(1, 2.4));
+        for (let i = 0; i < 7; i++) ps.spawnAt(0, 0, P.STAR, R.range(-26, 26), -R.range(6, 52), R.range(-12, 12), -R.range(4, 16), R.range(0.4, 0.8), R.chance(0.5) ? WHITE : C[6], R.range(1, 2.4));
       }
       // glints wink on the debris as it settles
-      if (burst && t < BURST + 0.9 && shards.length && R.chance(0.07)) {
+      if (burst && t < BURST + 0.9 && shards.length && R.chance(0.07 * dt30)) {
         const b = R.pick(shards);
-        ps.spawn(P.STAR, b.x, b.z * FL - b.h - 1, 0, -3, R.range(0.2, 0.4), R.chance(0.5) ? WHITE : C[6], R.range(0.6, 1.6));
+        ps.spawnAt(b.x, b.z, P.STAR, b.x, b.z * FL - b.h - 1, 0, -3, R.range(0.2, 0.4), R.chance(0.5) ? WHITE : C[6], R.range(0.6, 1.6));
       }
       // the last of the ice runs off the character and drips to the floor at its feet
-      if (A && burst && t < BURST + THAW && R.chance(0.12)) {
+      if (A && burst && t < BURST + THAW && R.chance(0.12 * dt30)) {
         const h = H - ease.inQuad(seg(t, BURST, BURST + THAW)) * H;
         shard({ kind: 1, x: R.range(-9, 9), z: R.range(-2, 2), h, vh: -10, drag: 0, bounce: 0, life: 0.8, s: 1, c: C[5] });
       }
@@ -370,8 +371,8 @@ export function create(o) {
           const a = Math.atan2(q.vz, q.vx) + R.range(-1, 1), v = Math.hypot(q.vx, q.vz) * 0.6 + R.range(10, 50);
           shard({ x: q.x, z: q.z, h: 0.5, vx: Math.cos(a) * v, vz: Math.sin(a) * v, vh: R.range(30, 100), drag: 0.6, bounce: 0.35, life: R.range(0.4, 0.8), s: R.range(1.2, 2.4), c: C[R.int(5, 7)] });
         }
-        ps.spawn(P.VAPOUR, q.x, q.z * FL - 1, R.range(-25, 25), R.range(-6, 6) * FL - R.range(2, 10), R.range(0.4, 0.7), C[6], R.range(1.4, 2.4));
-        if (R.chance(0.4)) ps.spawn(P.STAR, q.x, q.z * FL - 2, 0, -6, R.range(0.2, 0.4), WHITE, R.range(0.8, 1.6));
+        ps.spawnAt(q.x, q.z, P.VAPOUR, q.x, q.z * FL - 1, R.range(-25, 25), R.range(-6, 6) * FL - R.range(2, 10), R.range(0.4, 0.7), C[6], R.range(1.4, 2.4));
+        if (R.chance(0.4)) ps.spawnAt(q.x, q.z, P.STAR, q.x, q.z * FL - 2, 0, -6, R.range(0.2, 0.4), WHITE, R.range(0.8, 1.6));
       }
       for (let i = shards.length - 1; i >= 0; i--) {
         const b = shards[i];
@@ -407,11 +408,55 @@ export function create(o) {
       flying(p, false);
       ps.draw(p, "back");
     },
-    draw(p) {
-      drawCharacter(p);
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        frost(p);
+        const hold = smooth(CLIMB[0], SEAL, t) * (1 - smooth(BURST, BURST + 0.6, t));
+        if (hold > 0) p.glow(0, 0, 34, C[4], 0.22 * hold * (0.85 + 0.15 * Math.sin(t * 3)));
+        if (t < BURST && t >= SEAL - 0.08) {
+          const jx = jolt();
+          for (const e of EDGES) {
+            if (!e.foot || t < e.at) continue;
+            const [x0, y0, x1, y1] = e.s;
+            p.line(x0 + jx, y0, x1 + jx, y1, e.front ? C[5] : C[3]);
+          }
+        }
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) {
+          const prevDepth = p.depthByte;
+          const o0 = fp(0, 0) || { x: 0, y: 0, dvz: 0 }, ox = o0.x, oy = o0.y;
+          ps.draw(p, "back", fp);
+          ticks3D(p, fp);
+          setDepth(p, o0.dvz + 0.08);
+          faces(p, BACKF, ox, oy);
+          setDepth(p, o0.dvz - 0.02);
+          drawCharacter(p, ox, oy);
+          setDepth(p, o0.dvz - 0.1);
+          faces(p, FRONTF, ox, oy);
+          drawEdges(p, ox, oy, true);
+          const hold = smooth(CLIMB[0], SEAL, t) * (1 - smooth(BURST, BURST + 0.6, t)), crk = smooth(CRACK, FLASH, t);
+          if (hold > 0) p.glow(ox + CORE[0], oy + CORE[1] - 4, 40, C[3], (0.22 + 0.1 * crk) * hold);
+          if (A && t > CLIMB[0] && t < CLIMB[1]) p.glow(ox, oy - 38 * ease.outQuad(seg(t, CLIMB[0], CLIMB[1])), 18, C[5], 0.28);
+          const g = t - lastSet;
+          if (g > 0 && g < 0.3) sparkle(p, ox + crownTip[0], oy + crownTip[1], 8 * ease.outBack(Math.min(1, g / 0.06)) * (1 - g / 0.3), C[6], C[4], 0.6);
+          if (t >= FLASH && t < BURST + 0.16) {
+            const a = clamp((t - FLASH) / 0.22);
+            flare(p, ox + CORE[0], oy + CORE[1], 34 * Math.pow(1 - a, 1.4), 1 - a, C);
+          }
+          flying3D(p, fp);
+          ps.draw(p, "front", fp);
+          lights.draw(p, fp);
+          p.depthByte = prevDepth;
+          return;
+        }
+      }
+      drawCharacter(p, 0, 0);
       ticks(p, true);
-      faces(p, FRONTF);
-      drawEdges(p);
+      faces(p, FRONTF, 0, 0);
+      drawEdges(p, 0, 0, false);
       // the cold light: a pool on the floor under the ice, a glow in it that brightens as it cracks, the climbing front's
       const hold = smooth(CLIMB[0], SEAL, t) * (1 - smooth(BURST, BURST + 0.6, t)), crk = smooth(CRACK, FLASH, t);
       if (hold > 0) {
@@ -470,9 +515,9 @@ export function create(o) {
 
   // the crystal's faces, far ones first: each fills in as it sets (one flat tone per panel, never a per-pixel mosaic),
   // brighter as the light sweeps over it; all white for the frame before it bursts
-  function faces(p, list) {
+  function faces(p, list, ox = 0, oy = 0) {
     if (t >= BURST || t < SEAL - 0.08) return;
-    const jx = jolt(), wh = t >= FLASH;
+    const jx = jolt() + ox, wh = t >= FLASH;
     for (const F of list) {
       const age = t - F.at;
       if (age < 0) continue;
@@ -482,7 +527,7 @@ export function create(o) {
       const tone = wh ? (F.front ? WHITE : C[6]) : F.front ? [C[4], C[5], C[6]][step] : [C[2], C[3], C[4]][step];
       const al = wh ? 1 : (F.front ? 0.62 : 0.4) + 0.18 * fresh;
       for (let i = 0; i < pix.length; i += 2) {
-        const x = pix[i] + jx, y = pix[i + 1];
+        const x = pix[i] + jx, y = pix[i + 1] + oy;
         if (wh || fresh > 0.55) p.px(x, y, C[7]);
         else p.blend(x, y, tone, al);
         if (g > 0.05) p.light(x, y, C[5], 0.4 * g);
@@ -493,24 +538,24 @@ export function create(o) {
   // edges: the outline lit where it faces up and left, cool on its shadow side with a deep rim outside; inner edges
   // pale, the ones on the far side faint through the ice; the foot a cool line on the floor; a pane setting is traced
   // in white round its edge first, a bead of light at the head
-  function drawEdges(p) {
+  function drawEdges(p, ox = 0, oy = 0, skipFoot = false) {
     if (t >= BURST || t < SEAL - 0.08) return;
-    const jx = jolt(), wh = t >= FLASH;
+    const jx = jolt() + ox, wh = t >= FLASH;
     for (const e of EDGES) {
       if (t < e.at) continue;
       const [x0, y0, x1, y1] = e.s, fresh = e.fs.some((F) => t - F.at < 0.1);
       if (e.foot) {
-        if (e.front) p.line(x0 + jx, y0, x1 + jx, y1, C[5]);
+        if (!skipFoot && e.front) p.line(x0 + jx, y0 + oy, x1 + jx, y1 + oy, C[5]);
         continue;
       }
       if (!e.front) {
-        if (e.outer) p.line(x0 + jx, y0, x1 + jx, y1, wh ? C[6] : C[3]);
+        if (e.outer) p.line(x0 + jx, y0 + oy, x1 + jx, y1 + oy, wh ? C[6] : C[3]);
         continue;
       }
-      if (e.outer && e.lit < 0 && !wh) p.line(x0 + jx + 1, y0, x1 + jx + 1, y1, C[1]);
-      if (e.outer) p.glowLine(x0 + jx, y0, x1 + jx, y1, 5, C[4], 0.1);
+      if (e.outer && e.lit < 0 && !wh) p.line(x0 + jx + 1, y0 + oy, x1 + jx + 1, y1 + oy, C[1]);
+      if (e.outer) p.glowLine(x0 + jx, y0 + oy, x1 + jx, y1 + oy, 5, C[4], 0.1);
       // the silhouette carries the light; the facets inside it stay a calm dim step, never a bright lattice
-      p.line(x0 + jx, y0, x1 + jx, y1, wh ? C[6] : fresh ? WHITE : e.outer ? (e.lit > 0.3 ? WHITE : e.lit > -0.2 ? C[6] : C[4]) : (y0 + y1) / 2 < -30 ? C[5] : C[4]);
+      p.line(x0 + jx, y0 + oy, x1 + jx, y1 + oy, wh ? C[6] : fresh ? WHITE : e.outer ? (e.lit > 0.3 ? WHITE : e.lit > -0.2 ? C[6] : C[4]) : (y0 + y1) / 2 < -30 ? C[5] : C[4]);
     }
     for (const F of FACES) {
       const age = t - F.at;
@@ -519,17 +564,17 @@ export function create(o) {
       for (let k = 0; k < F.scr.length && left > 0; k++) {
         const [x0, y0] = F.scr[k], [x1, y1] = F.scr[(k + 1) % F.scr.length], L = Math.hypot(x1 - x0, y1 - y0), v = Math.min(1, left / L);
         left -= L;
-        p.line(x0 + jx, y0, x0 + jx + (x1 - x0) * v, y0 + (y1 - y0) * v, F.front ? WHITE : C[6]);
-        if (v < 1) p.glow(x0 + jx + (x1 - x0) * v, y0 + (y1 - y0) * v, 6, C[6], F.front ? 0.6 : 0.3);
+        p.line(x0 + jx, y0 + oy, x0 + jx + (x1 - x0) * v, y0 + oy + (y1 - y0) * v, F.front ? WHITE : C[6]);
+        if (v < 1) p.glow(x0 + jx + (x1 - x0) * v, y0 + oy + (y1 - y0) * v, 6, C[6], F.front ? 0.6 : 0.3);
       }
     }
-    if (t >= CRACK && !wh) drawFractures(p, cracks, (t - CRACK) * 150, C, { ox: jx });
-    if (t >= CRACK2 && !wh) drawFractures(p, cracks2, (t - CRACK2) * 190, C, { ox: jx });
+    if (t >= CRACK && !wh) drawFractures(p, cracks, (t - CRACK) * 150, C, { ox: jx, oy });
+    if (t >= CRACK2 && !wh) drawFractures(p, cracks2, (t - CRACK2) * 190, C, { ox: jx, oy });
   }
 
   // the frozen character: each pixel turns as the frost reaches it, white at the front; after the burst the ice runs
   // off it from the top down
-  function drawCharacter(p) {
+  function drawCharacter(p, ox = 0, oy = 0) {
     if (!A) return;
     const thaw = t >= BURST ? ease.inQuad(seg(t, BURST, BURST + THAW)) * (H + 2) - 2 : -1;
     for (const i of order) {
@@ -537,15 +582,69 @@ export function create(o) {
       if (age < 0) break;
       const x = i % W, y = (i / W) | 0;
       if (y < thaw) continue;
-      p.px(A.x + x, A.y + y, y < thaw + 1.2 && t >= BURST ? C[7] : age < 0.016 ? WHITE : age < 0.045 ? C[6] : ice[i]);
-      if (age < 0.03) p.light(A.x + x, A.y + y, C[6], 0.3);
+      p.px(A.x + x + ox, A.y + y + oy, y < thaw + 1.2 && t >= BURST ? C[7] : age < 0.016 ? WHITE : age < 0.045 ? C[6] : ice[i]);
+      if (age < 0.03) p.light(A.x + x + ox, A.y + y + oy, C[6], 0.3);
     }
     if (t >= BURST) return;
     for (const f of feathers) {
       const g = clamp((t - f.at) / 0.08);
       if (g <= 0) continue;
       const L = Math.round(f.L * g);
-      for (let j = 0; j < L; j++) p.px(f.x + f.dx * j, f.y + f.dy * j, j === L - 1 ? WHITE : C[6]);
+      for (let j = 0; j < L; j++) p.px(f.x + ox + f.dx * j, f.y + oy + f.dy * j, j === L - 1 ? WHITE : C[6]);
+    }
+  }
+
+  function ticks3D(p, fp) {
+    const gone = smooth(MELT[0], MELT[1], t);
+    for (const k of TICKS) {
+      const age = t - arrive(k.v);
+      if (age <= 0) continue;
+      const melt = clamp((gone - (k.g - 0.3)) / 0.3), s = Math.round(k.s * smooth(0, 0.3, age) * (1 - melt) * (1 - k.v * 0.35));
+      if (s < 1) continue;
+      const pt = fp(k.x, k.y / FL);
+      if (!pt) continue;
+      setDepth(p, pt.dvz);
+      p.px(pt.x - 1, pt.y, C[4]); p.px(pt.x, pt.y, C[5]); p.px(pt.x + 1, pt.y, C[4]);
+      if (s >= 2) { p.px(pt.x - 1, pt.y - 1, C[5]); p.px(pt.x, pt.y - 1, C[6]); p.px(pt.x + 1, pt.y - 1, C[5]); }
+      if (s >= 3) p.px(pt.x, pt.y - 2, WHITE);
+    }
+  }
+
+  function flying3D(p, fp) {
+    const vis = [];
+    for (const q of panes) {
+      const pt = fp(q.x, q.z);
+      if (!pt) continue;
+      q._ox = q.x;
+      q.x = pt.x; q.y = pt.y - q.h; q.rest = false;
+      q.depthByte = encodeDvz(pt.dvz); q._dvz = pt.dvz;
+      vis.push(q);
+    }
+    if (vis.length) {
+      vis.sort((a, b) => b._dvz - a._dvz);
+      const all = drawer.list;
+      drawer.list = vis;
+      drawer.draw(p, C);
+      drawer.list = all;
+      for (const q of vis) { q.x = q._ox; q.depthByte = 0; }
+    }
+    const sh = [];
+    for (const b of shards) {
+      const pt = fp(b.x, b.z);
+      if (pt) sh.push({ b, pt });
+    }
+    sh.sort((a, b) => b.pt.dvz - a.pt.dvz);
+    for (const { b, pt } of sh) {
+      setDepth(p, pt.dvz);
+      const x = pt.x, y = pt.y - b.h, melt = Math.min(1, b.life / 0.4);
+      if (b.kind) {
+        p.px(x, y, b.c);
+        p.px(x, y - 1, C[5]);
+        continue;
+      }
+      const s = b.s * melt, ca = Math.cos(b.a), sa = Math.sin(b.a) * (b.rest ? FL : 1);
+      if (s < 0.4) continue;
+      for (let d = -s / 2; d <= s / 2; d += 0.5) p.px(x + ca * d, y + sa * d, d > s / 2 - 0.6 ? WHITE : b.c);
     }
   }
 

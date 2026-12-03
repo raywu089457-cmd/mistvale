@@ -13,7 +13,7 @@
 // The break recipe (a white frame, the ice flung apart as shards with ice dust and glints) is adapted from Sprite
 // Fusion's open-source ice (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
 import { Particles, Lights, P, Rng, fit, sparkle, band, clamp, smooth, seg, ease, rand, noise2, TAU, WHITE, GRAVITY } from "../../core/index.js";
-import { Panes, splitPoly, centroid } from "./_lib.js";
+import { Panes, splitPoly, centroid, encodeDvz, setDepth } from "./_lib.js";
 import { pixelSet, setPx, drawSet, ringNoise } from "../_iso.js";
 
 export const meta = {
@@ -24,7 +24,7 @@ export const meta = {
   origin: [100, 126],
   duration: 3,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], seed: 4 },
@@ -157,15 +157,15 @@ export function create(o) {
         }
         // ice dust rolling out over the floor every way round, flakes thrown up, glints
         for (let i = 0; i < 10; i++) {
-          const a = R.range(0, TAU), v = R.range(25, 90), d = R.range(0, 8);
-          ps.spawn(P.VAPOUR, Math.cos(a) * d, Math.sin(a) * d * FL - R.range(1, 6), Math.cos(a) * v, Math.sin(a) * v * FL - R.range(2, 14), R.range(0.6, 1.1), C[6], R.range(2.2, 3.8));
+          const a = R.range(0, TAU), v = R.range(25, 90), d = R.range(0, 8), fx = Math.cos(a) * d, fz = Math.sin(a) * d;
+          ps.spawnAt(fx, fz, P.VAPOUR, fx, fz * FL - R.range(1, 6), Math.cos(a) * v, Math.sin(a) * v * FL - R.range(2, 14), R.range(0.6, 1.1), C[6], R.range(2.2, 3.8));
         }
         for (let i = 0; i < 12; i++) ps.spawn(P.FLAKE, R.range(-6, 6), -R.range(2, 16), R.range(-70, 70), -R.range(30, 110), R.range(1, 1.5), R.chance(0.6) ? WHITE : C[6], R.range(0.5, 1.5));
         for (let i = 0; i < 6; i++) ps.spawn(P.STAR, R.range(-24, 24), -R.range(4, 34), R.range(-10, 10), -R.range(4, 14), R.range(0.4, 0.8), R.chance(0.5) ? WHITE : C[6], R.range(1, 2.2));
       }
       if (landed && t < IMPACT + 0.9 && R.chance(0.08) && shards.length) {
         const b = R.pick(shards);
-        ps.spawn(P.STAR, b.x, b.z * FL - b.h - 1, 0, -3, R.range(0.2, 0.4), R.chance(0.5) ? WHITE : C[6], R.range(0.6, 1.4));
+        ps.spawnAt(b.x, b.z, P.STAR, b.x, b.z * FL - b.h - 1, 0, -3, R.range(0.2, 0.4), R.chance(0.5) ? WHITE : C[6], R.range(0.6, 1.4));
       }
       // the crust crumbles: its snow sifts down
       if (t > CRUMBLE[0] && t < CRUMBLE[1] && R.chance(0.7)) {
@@ -192,7 +192,7 @@ export function create(o) {
         if (v > 70) {
           q.hits++;
           if (v >= 100) {
-            ps.spawn(P.VAPOUR, q.wx, q.wz * FL - 1, R.range(-15, 15), R.range(-6, 6) * FL - R.range(2, 8), R.range(0.4, 0.6), C[6], R.range(1.4, 2.2));
+            ps.spawnAt(q.wx, q.wz, P.VAPOUR, q.wx, q.wz * FL - 1, R.range(-15, 15), R.range(-6, 6) * FL - R.range(2, 8), R.range(0.4, 0.6), C[6], R.range(1.4, 2.2));
             splinter(q.wx, q.wz, [q.vx, q.vz], 2);
           }
           if (q.hits >= q.brittle) {
@@ -241,7 +241,59 @@ export function create(o) {
       flying(p, false);
       ps.draw(p, "back");
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        if (t > TREMBLE && t < IMPACT + 0.05) {
+          const k = t < FREE ? seg(t, TREMBLE, FREE) * 0.35 : 0.35 + 0.65 * seg(t, FREE, IMPACT), rx = 3 + 7 * k;
+          p.ellipse(0.5, 0.5, rx, rx * FL + 0.5, C[0], (d) => 0.7 * k * (1 - d * d));
+        }
+        splash(p);
+        if (t >= IMPACT) {
+          const k = seg(t, IMPACT, IMPACT + 0.35);
+          if (k < 1) {
+            band(p, 0, 0.5, 6 + 34 * ease.outCubic(k), FL, Math.max(1, 4 * (1 - k)), 1.1 - k, [C[3], C[4], C[5], C[6]], (a) => Math.sin(a) < 0);
+            band(p, 0, 0.5, 6 + 34 * ease.outCubic(k), FL, Math.max(1, 4 * (1 - k)), 1.1 - k, [C[3], C[4], C[5], C[6]], (a) => Math.sin(a) >= 0, k < 0.15);
+          }
+        }
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) {
+          const prevDepth = p.depthByte;
+          ps.draw(p, "back", fp);
+          tufts3D(p, fp);
+          flying3D(p, fp, false);
+          setDepth(p, 0);
+          if (t >= IMPACT && t < IMPACT + 0.22) {
+            sparkle(p, 0.5, -3, 10 * ease.outBack(Math.min(1, (t - IMPACT) / 0.05)) * (1 - (t - IMPACT) / 0.22), C[6], C[4], 0.7);
+          }
+          crust(p);
+          if (t < IMPACT) {
+            const tp = -top(), jx = t > TREMBLE && t < SNAP ? (Math.floor(t * 36) % 2 ? 1 : 0) * Math.round(seg(t, TREMBLE, SNAP) * 1.4 + 0.4) : 0;
+            const falling = t >= FREE, sp = falling ? GRAVITY * (t - FREE) : 0, grown = seg(t, GROW[0], GROW[1]);
+            if (falling)
+              for (const [dx, k] of [[-3, 0.7], [0.5, 1], [4, 0.6]]) {
+                const L = Math.min(30, sp * 0.07) * k;
+                if (L > 2) p.line(dx, tp - L, dx, tp + 3, (u) => (u > 0.75 ? C[6] : u > 0.4 ? C[4] : C[3]));
+              }
+            const gl = (t - GROW[1] - 0.04) / 0.3;
+            if (grown > 0) icicle(p, C, jx + 0.5, tp, LEN, W, { grown, white: t >= IMPACT - 0.025 || (t >= SNAP && t < SNAP + 0.03), glint: gl >= 0 && gl <= 1 ? gl : -1 });
+            if (snapped && t < SNAP + 0.12) p.line(-W / 2 - 1, -ROOT + 1, W / 2 + 1, -ROOT + 1, WHITE);
+            if (grown > 0) p.glow(0.5, tp + LEN * 0.5 * grown, 20, C[4], 0.28 * grown);
+            if (t > GROW[1] && t < DRIP) {
+              const s = seg(t, GROW[1], DRIP);
+              p.dot(0.5, -ROOT + LEN + 1, C[6], s);
+              if (s > 0.6) p.px(0.5, -ROOT + LEN + 2, WHITE);
+            }
+          }
+          flying3D(p, fp, true);
+          ps.draw(p, "front", fp);
+          lights.draw(p, fp);
+          p.depthByte = prevDepth;
+          return;
+        }
+      }
       tufts(p, true);
       if (t >= IMPACT) {
         const k = seg(t, IMPACT, IMPACT + 0.35);
@@ -339,6 +391,64 @@ export function create(o) {
     for (const b of shards) {
       if (b.z >= 0 !== near) continue;
       const x = b.x, y = b.z * FL - b.h, melt = Math.min(1, b.life / 0.4);
+      if (b.kind === 1) {
+        p.dot(x, y, b.c, 1);
+        p.dot(x, y - 1, b.c, 0.5);
+        continue;
+      }
+      if (b.kind === 2) {
+        const ramp = [C[1], C[3], C[4], C[6], C[7]], ca = Math.cos(b.a), sa = Math.sin(b.a), sz = b.s * melt, r = Math.ceil(sz) + 1;
+        if (sz < 0.5) continue;
+        for (let py = -r; py <= r; py++)
+          for (let px = -r; px <= r; px++) {
+            const u = (px + 0.5) * ca + (py + 0.5) * sa, v = -(px + 0.5) * sa + (py + 0.5) * ca, d = Math.abs(u) / sz + Math.abs(v) / (sz * 0.62);
+            if (d > 1.3) continue;
+            p.px(Math.round(x) + px, Math.round(y) + py, d > 1 ? ramp[0] : v < 0 ? (u < 0 ? ramp[4] : ramp[3]) : u < 0 ? ramp[2] : ramp[1]);
+          }
+        continue;
+      }
+      const s = b.s * melt, ca = Math.cos(b.a), sa = Math.sin(b.a) * (b.rest ? FL : 1);
+      if (s < 0.4) continue;
+      for (let d = -s / 2; d <= s / 2; d += 0.5) p.px(x + ca * d, y + sa * d, d > s / 2 - 0.6 ? WHITE : b.c);
+    }
+  }
+
+  function tufts3D(p, fp) {
+    if (t < IMPACT) return;
+    const g = ease.outCubic(seg(t, IMPACT, IMPACT + 0.25)) * 1.15, gone = splashMelt();
+    for (const k of TUFTS) {
+      if (k.d > g) continue;
+      const L = Math.round(k.L * (1 - clamp((gone - (k.g - 0.25)) / 0.25)));
+      if (L <= 0) continue;
+      const pt = fp(k.x, k.y / FL);
+      if (!pt) continue;
+      setDepth(p, pt.dvz);
+      for (let j = 1; j <= L; j++) p.px(pt.x + (j > 1 ? k.s : 0), pt.y - j, j > 1 || L === 1 ? WHITE : C[5]);
+    }
+  }
+
+  function flying3D(p, fp, near) {
+    const vis = [];
+    for (const q of panes) {
+      const pt = fp(q.wx, q.wz);
+      if (!pt) continue;
+      if ((pt.dvz <= 0) !== near) continue;
+      q.x = pt.x; q.y = pt.y - q.wh; q.depthByte = encodeDvz(pt.dvz); q._dvz = pt.dvz;
+      vis.push(q);
+    }
+    if (vis.length) {
+      vis.sort((a, b) => b._dvz - a._dvz);
+      const all = drawer.list;
+      drawer.list = vis;
+      drawer.draw(p, C);
+      drawer.list = all;
+    }
+    for (const b of shards) {
+      const pt = fp(b.x, b.z);
+      if (!pt) continue;
+      if ((pt.dvz <= 0) !== near) continue;
+      setDepth(p, pt.dvz);
+      const x = pt.x, y = pt.y - b.h, melt = Math.min(1, b.life / 0.4);
       if (b.kind === 1) {
         p.dot(x, y, b.c, 1);
         p.dot(x, y - 1, b.c, 0.5);

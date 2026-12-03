@@ -4,7 +4,7 @@
 // (2:1), the tendrils are drawn as rising spines so they read as coming up out of the ground, not lying on it.
 // 1 px = 1 character sprite px (32 x 16 px tiles).
 import { fit, clamp, smooth, ease, Rng, TAU, WHITE } from "../../core/index.js";
-import { FLOOR, ringNoise } from "../_iso.js";
+import { FLOOR, ringNoise, setDepth } from "../_iso.js";
 import { floorLight } from "../fire/_lib.js";
 import { VOID } from "./_lib.js";
 
@@ -18,7 +18,7 @@ export const meta = {
   origin: [75, 82],
   duration: D,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: VOID, aim: 0, seed: 3 },
@@ -32,7 +32,7 @@ function bez(p0, p1, p2, p3, u) {
 export function create(o) {
   const C = fit(o.palette, 8), S = o.seed ?? 3, RNG = new Rng(S);
   const aim = o.aim ?? 0;
-  const SX = Math.cos(aim) * AHEAD, SY = Math.sin(aim) * AHEAD * FL; // the aim point: floor and screen
+  const SX = Math.cos(aim) * AHEAD, SZ = Math.sin(aim) * AHEAD, SY = SZ * FL; // the aim point: floor and screen
   let t = 0;
 
   // ---- the tendrils: bases spaced round the rim, each with its own reach, height and writhe
@@ -195,9 +195,102 @@ export function create(o) {
     update(dt) {
       t += dt;
     },
-    draw(p, tt) {
+    draw(p, tt, opts) {
       const t = tt;
       if (t >= END) return;
+      if (opts?.part === "floor-decal") {
+        drawPool(p, t);
+        for (const d of tendrils) {
+          const a = t - d.t0;
+          if (a < 0) continue;
+          const rise = ease.outCubic(clamp(a / 0.26)), sink = clamp((a - 1.0) / 0.34);
+          if (rise * (1 - ease.inCubic(sink)) < 0.03) continue;
+          p.ellipse(SX + d.fx, SY + d.fz * FL, 2.9, 1.5, (dd, ang) => (dd > 0.55 ? (Math.sin(ang) > 0 ? C[4] : C[2]) : 0));
+        }
+        return;
+      }
+      if (opts?.part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject;
+        const items = [];
+        for (const q of smoke) {
+          const a = ((t + q.ph) % q.life) / q.life, rr = q.r + a * 2.5;
+          const pt = fp(SX + Math.cos(q.ang) * rr + q.drift * a, SZ + Math.sin(q.ang) * rr);
+          if (!pt) continue;
+          const s = 0.6 + 0.4 * Math.sin(Math.PI * a), r = (2.4 + a * 1.8) * s;
+          items.push({ dvz: pt.dvz, fn: () => {
+            setDepth(p, pt.dvz);
+            const y = pt.y - a * q.rise;
+            p.disc(pt.x, y, r, C[2], 1);
+            p.disc(pt.x, y, r * 0.62, C[1], 1);
+          } });
+        }
+        for (const d of tendrils) {
+          const a = t - d.t0;
+          if (a < 0) continue;
+          const rise = ease.outCubic(clamp(a / 0.26)), curl = ease.inOutCubic(clamp((a - 0.52) / 0.5));
+          const sink = clamp((a - 1.0) / 0.34), ext = rise * (1 - ease.inCubic(sink));
+          if (ext < 0.03) continue;
+          const g = d.g, ox = Math.cos(g), oz = Math.sin(g), tx = -oz, tz = ox;
+          const sway = Math.sin(t * 5.4 + d.ph) * (1.2 + 2.4 * ext) * ext, L = d.len, H = d.H;
+          const P0 = [0, 0, 0];
+          const P1 = [ox * L * 0.28 * ext + tx * sway * 0.4, oz * L * 0.28 * ext + tz * sway * 0.4, 10 * ext];
+          const P2 = [ox * L * 0.68 * ext + tx * sway * 0.85, oz * L * 0.68 * ext + tz * sway * 0.85, (H + 4) * ext * (1 - 0.3 * curl)];
+          const P3 = [ox * L * (0.9 - 0.45 * curl) * ext + tx * (sway + curl * 3), oz * L * (0.9 - 0.45 * curl) * ext + tz * (sway + curl * 3), (H * 0.75) * ext * (1 - 0.9 * curl) + 2];
+          const N = 16, pts = [];
+          let dvzSum = 0, dvzN = 0;
+          for (let i = 0; i <= N; i++) {
+            const u = i / N, q = bez(P0, P1, P2, P3, u), pt = fp(SX + d.fx + q[0], SZ + d.fz + q[1]);
+            if (pt) { pts.push([pt.x, pt.y - q[2], u, pt.dvz]); dvzSum += pt.dvz; dvzN++; }
+          }
+          if (pts.length < 2) continue;
+          const dvz = dvzSum / dvzN;
+          items.push({ dvz, fn: () => {
+            const cc = d.dim ? { body: C[1], rim: C[2] } : { body: C[2], rim: C[3] };
+            const pu = (t * 0.75 + d.ph * 0.31) % 1, nx_ = [], ny_ = [], ws = [];
+            for (let i = 0; i < pts.length; i++) {
+              const q = pts[i], qa = pts[Math.max(0, i - 1)], qb = pts[Math.min(pts.length - 1, i + 1)];
+              let nx = -(qb[1] - qa[1]), ny = qb[0] - qa[0];
+              const nl = Math.hypot(nx, ny) || 1;
+              nx /= nl; ny /= nl;
+              if (nx * -0.6 + ny * -0.8 < 0) { nx = -nx; ny = -ny; }
+              nx_.push(nx); ny_.push(ny);
+              ws.push((d.w0 * Math.pow(1 - q[2], 0.9) + 0.6) * (0.65 + 0.35 * ext));
+              setDepth(p, q[3]);
+              p.disc(q[0], q[1], ws[i], cc.body, 1);
+            }
+            for (let i = 0; i < pts.length; i++) {
+              const q = pts[i], w = ws[i], nx = nx_[i], ny = ny_[i];
+              setDepth(p, q[3] - 0.01);
+              if (i >= pts.length - 3) p.px(q[0], q[1], i === pts.length - 1 ? WHITE : C[6]);
+              else {
+                p.px(q[0] + nx * (w - 0.6), q[1] + ny * (w - 0.6), cc.rim);
+                if (Math.abs(q[2] - pu) < 0.06) { p.px(q[0] + nx * (w - 1.6), q[1] + ny * (w - 1.6), C[4]); p.light(q[0], q[1], C[4], 0.3); }
+              }
+            }
+            const tip = pts[pts.length - 1];
+            setDepth(p, tip[3] - 0.02);
+            p.glow(tip[0], tip[1] - 1, 6, C[5], 0.24 * (1 - curl) * ext);
+          } });
+          for (const q of d.drops) {
+            const a2 = a - q.d;
+            if (a2 < 0 || a2 > q.life) continue;
+            const h = q.vh * a2 - 260 * a2 * a2;
+            if (h < -1) continue;
+            const pt = fp(SX + d.fx + q.vx * a2, SZ + d.fz + q.vz * a2);
+            if (!pt) continue;
+            items.push({ dvz: pt.dvz, fn: () => {
+              setDepth(p, pt.dvz);
+              p.px(pt.x, pt.y - h, q.bl < 0.4 ? C[5] : C[3]);
+              p.px(pt.x - q.vx * a2 * 0.3, pt.y - h * 0.55 - 1, C[2]);
+            } });
+          }
+        }
+        items.sort((a, b) => b.dvz - a.dvz);
+        const prevD = p.depthByte;
+        for (const it of items) it.fn();
+        p.depthByte = prevD;
+        return;
+      }
       drawPool(p, t);
       drawSmoke(p, t, false);
       for (const d of tendrils) drawTendril(p, d, t);

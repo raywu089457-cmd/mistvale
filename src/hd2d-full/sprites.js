@@ -186,7 +186,7 @@ void main() {
   float d = textureLod(uDepth, uv, 0.0).r;
   float sv = d >= 1.0 ? 1e6 : depthToVz(d);
   bool spr = (int(textureLod(uG2, uv, 0.0).a * 255.0 + 0.5) & 1) != 0;
-  float k = clamp((sv + uDepthInfo.y + (spr ? 0.6 : 0.0) - vz) / 0.55 + 0.5, 0.0, 1.0);
+  float k = clamp((sv + (spr ? 0.22 : uDepthInfo.y) - vz) / 0.55 + 0.5, 0.0, 1.0);
   if (k <= 0.003) discard;
   vec3 lin = pow(max(c.rgb / max(c.a, 1e-4), 0.0), vec3(2.2)) * uDepthInfo.z;
   o = vec4(lin * c.a, c.a) * k;
@@ -194,7 +194,7 @@ void main() {
 export const SPRITE_PROGRAMS = [['spriteLit', VS, LIT_FS], ['spriteFwd', VS, FWD_FS], ['spriteDecal', DECAL_VS, DECAL_FS], ['spriteDepthFx', DEPTH_FX_VS, DEPTH_FX_FS]];
 
 export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy = () => {} } = {}) {
-  let MAXT = 4096, lost = false, W = 800, H = 500, texMap = new WeakMap(), depthTexMap = new WeakMap(), bytes = 0, frame = 0, uploads = 0, draws = 0, inst = 0, stamp = 1;
+  let MAXT = 4096, lost = false, W = 800, H = 500, texMap = new WeakMap(), rgbaTexMap = new WeakMap(), depthTexMap = new WeakMap(), bytes = 0, frame = 0, uploads = 0, draws = 0, inst = 0, stamp = 1;
   const reg = new Set(), BUDGET = budgetMB * 1048576, uns = {}, miss = k => { uns[k] = (uns[k] || 0) + 1; };
   let vao = null, buf = null, white = null, whiteTex = null, blackTex = null, normalsOn = true, normalMs = 0, nrmCells = 0;
   const mkList = n => ({ f: new Float32Array(SPRITE_FL * n), t: [], n: 0 });
@@ -208,7 +208,7 @@ export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy 
 
   function init() {
     MAXT = gl.getParameter(gl.MAX_TEXTURE_SIZE) | 0;
-    texMap = new WeakMap(); depthTexMap = new WeakMap(); reg.clear(); bytes = 0; lost = false;
+    texMap = new WeakMap(); rgbaTexMap = new WeakMap(); depthTexMap = new WeakMap(); reg.clear(); bytes = 0; lost = false;
     vao = gl.createVertexArray(); buf = gl.createBuffer();
     gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     for (let i = 0; i < 6; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, SPRITE_FL * 4, i * 16); gl.vertexAttribDivisor(i, 1); }
@@ -305,7 +305,53 @@ export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy 
     if (e.tiles) for (const t of e.tiles) gl.deleteTexture(t.tex);
     reg.delete(e); bytes -= e.bytes;
   }
-  function ensureDepthTex(src, depthBytes, w, h, gen) {
+  function ensureRgbaTex(src, rgbaU8, w, h, gen, dirtyRect) {
+    let rec = rgbaTexMap.get(src);
+    if (!rec) {
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      rec = { tex, w: 0, h: 0, gen: -1, bytes: 0 };
+      rgbaTexMap.set(src, rec);
+    }
+    if (rec.gen !== gen || rec.w !== w || rec.h !== h) {
+      gl.bindTexture(gl.TEXTURE_2D, rec.tex);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      if (rec.w === w && rec.h === h) {
+        if (dirtyRect && dirtyRect.x1 >= dirtyRect.x0 && dirtyRect.y1 >= dirtyRect.y0) {
+          const x0 = Math.max(0, dirtyRect.x0 | 0), y0 = Math.max(0, dirtyRect.y0 | 0);
+          const x1 = Math.min(w - 1, dirtyRect.x1 | 0), y1 = Math.min(h - 1, dirtyRect.y1 | 0);
+          const rw = x1 - x0 + 1, rh = y1 - y0 + 1;
+          if (rw === w && rh === h) {
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, rgbaU8);
+          } else {
+            gl.pixelStorei(gl.UNPACK_ROW_LENGTH, w);
+            gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x0);
+            gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y0);
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, rw, rh, gl.RGBA, gl.UNSIGNED_BYTE, rgbaU8);
+            gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+            gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+            gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+          }
+        } else {
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, rgbaU8);
+        }
+      } else {
+        bytes += w * h * 4 - rec.bytes;
+        rec.bytes = w * h * 4;
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgbaU8);
+        rec.w = w; rec.h = h;
+      }
+      rec.gen = gen; uploads++;
+    }
+    return rec;
+  }
+  function ensureDepthTex(src, depthBytes, w, h, gen, dirtyRect) {
     let rec = depthTexMap.get(src);
     if (!rec) {
       const tex = gl.createTexture();
@@ -314,7 +360,7 @@ export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy 
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      rec = { tex, w: 0, h: 0, gen: -1 };
+      rec = { tex, w: 0, h: 0, gen: -1, bytes: 0 };
       depthTexMap.set(src, rec);
     }
     if (rec.gen !== gen || rec.w !== w || rec.h !== h) {
@@ -322,8 +368,31 @@ export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy 
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-      if (rec.w === w && rec.h === h) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RED, gl.UNSIGNED_BYTE, depthBytes);
-      else { gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, depthBytes); rec.w = w; rec.h = h; }
+      if (rec.w === w && rec.h === h) {
+        if (dirtyRect && dirtyRect.x1 >= dirtyRect.x0 && dirtyRect.y1 >= dirtyRect.y0) {
+          const x0 = Math.max(0, dirtyRect.x0 | 0), y0 = Math.max(0, dirtyRect.y0 | 0);
+          const x1 = Math.min(w - 1, dirtyRect.x1 | 0), y1 = Math.min(h - 1, dirtyRect.y1 | 0);
+          const rw = x1 - x0 + 1, rh = y1 - y0 + 1;
+          if (rw === w && rh === h) {
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RED, gl.UNSIGNED_BYTE, depthBytes);
+          } else {
+            gl.pixelStorei(gl.UNPACK_ROW_LENGTH, w);
+            gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x0);
+            gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y0);
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, rw, rh, gl.RED, gl.UNSIGNED_BYTE, depthBytes);
+            gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+            gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+            gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+          }
+        } else {
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RED, gl.UNSIGNED_BYTE, depthBytes);
+        }
+      } else {
+        bytes += w * h - rec.bytes;
+        rec.bytes = w * h;
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, depthBytes);
+        rec.w = w; rec.h = h;
+      }
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
       rec.gen = gen; uploads++;
     }
@@ -331,9 +400,12 @@ export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy 
   }
   function invalidate(src) { const e = src && texMap.get(src); if (e) e.stale = true; }
   function release(src) {
-    invalidate(src);
+    const e = src && texMap.get(src);
+    if (e) { free(e); texMap.delete(src); }
+    const rr = src && rgbaTexMap.get(src);
+    if (rr) { if (rr.tex) gl.deleteTexture(rr.tex); bytes -= rr.bytes || 0; rgbaTexMap.delete(src); }
     const dr = src && depthTexMap.get(src);
-    if (dr) { if (dr.tex) gl.deleteTexture(dr.tex); depthTexMap.delete(src); }
+    if (dr) { if (dr.tex) gl.deleteTexture(dr.tex); bytes -= dr.bytes || 0; depthTexMap.delete(src); }
   }
   function evict() {
     if (frame % 60 === 0) for (const e of reg) if (e.stale && frame - e.used > 60) free(e);
@@ -368,14 +440,19 @@ export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy 
       return { x: (pr.x - p0x) * invK, y: (pr.y - p0y) * invK, dvz: pr.vz - p0vz };
     };
   }
-  function camSig() {
-    const t = cam.targetXZ();
-    return `${t.x.toFixed(2)},${t.z.toFixed(2)},${cam.pitch().toFixed(3)},${cam.scale.toFixed(3)}`;
+  function shiftFloorXZ(wx, wz, fx, fz, pxPerWorld) {
+    if (!Number.isFinite(wx) || !Number.isFinite(wz) || !(pxPerWorld > 0)) return { x: wx, z: wz };
+    const inv = 1 / pxPerWorld;
+    return {
+      x: wx + cam.right[0] * (fx * inv) + cam.toCam[0] * (fz * inv),
+      z: wz + cam.right[2] * (fx * inv) + cam.toCam[1] * (fz * inv),
+    };
   }
-  function drawGroundDecal3D(img, wx, wz, ox, oy, bb, pxPerWorld, alpha = 1) {
+  function camSig() {
+    return cam.pitch().toFixed(2);
+  }
+  function drawGroundDecal3D(img, wx, wz, ox, oy, bb, pxPerWorld, alpha = 1, raw = null) {
     if (!img || lost || !bb || !(pxPerWorld > 0) || !(alpha > 0)) return false;
-    const e = entry(img);
-    if (!e || e.tiles) return false;
     const cy = terrainHeight(wx, wz);
     const rMin = (bb.x0 - ox - 1) / pxPerWorld, rMax = (bb.x1 - ox + 2) / pxPerWorld;
     const fMin = ((bb.y0 - oy - 1) * 2) / pxPerWorld, fMax = ((bb.y1 - oy + 2) * 2) / pxPerWorld;
@@ -418,14 +495,17 @@ export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy 
       nx0 = (x0 / cam.cssW) * 2 - 1; nx1 = (x1 / cam.cssW) * 2 - 1;
       ny0 = 1 - (y1 / cam.cssH) * 2; ny1 = 1 - (y0 / cam.cssH) * 2;
     }
+    const e = raw?.bytes ? ensureRgbaTex(img, raw.bytes, raw.w, raw.h, raw.gen, raw.dirty) : entry(img);
+    if (!e || e.tiles) return false;
     decals.push({ e, wx, wy: cy, wz, ox, oy, bx0: bb.x0, by0: bb.y0, bx1: bb.x1 + 1, by1: bb.y1 + 1, pxPerWorld, alpha, nx0, ny0, nx1, ny1 });
     return true;
   }
-  function drawDepthSprite3D(img, depthBytes, w, h, depthGen, sx, sy, sw, sh, dxCss, dyCss, dwCss, dhCss, centerViewZ, depthTol = 1.05, alpha = 1) {
+  function drawDepthSprite3D(img, depthBytes, w, h, depthGen, sx, sy, sw, sh, dxCss, dyCss, dwCss, dhCss, centerViewZ, depthTol = 1.05, alpha = 1, raw = null) {
     if (!img || !depthBytes || lost || !(sw > 0 && sh > 0 && dwCss > 0 && dhCss > 0) || !(alpha > 0)) return false;
-    const e = entry(img);
+    if (dxCss + dwCss < -4 || dxCss > cam.cssW + 4 || dyCss + dhCss < -4 || dyCss > cam.cssH + 4) return false;
+    const e = raw?.bytes ? ensureRgbaTex(img, raw.bytes, raw.w, raw.h, raw.gen, raw.dirty) : entry(img);
     if (!e || e.tiles) return false;
-    const depthTex = ensureDepthTex(img, depthBytes, w, h, depthGen);
+    const depthTex = ensureDepthTex(img, depthBytes, w, h, depthGen, raw?.dirty || null);
     depthFxList.push({
       e, depthTex, dxCss, dyCss, dwCss, dhCss,
       u0: sx / e.w, v0: sy / e.h, u1: (sx + sw) / e.w, v1: (sy + sh) / e.h,
@@ -729,7 +809,7 @@ export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy 
   const batchStarts = [], batchEnds = [];
   return {
     init, begin, ctx, entry, release, invalidate, evict, castShadow3D, setEntity3D, setOverlay2D, getDepthTag, restoreDepthTag, degen, lists, drawList,
-    makeFloorProject, camSig, drawGroundDecal3D, drawDepthSprite3D, drawDecals, drawDepthFx,
+    makeFloorProject, shiftFloorXZ, camSig, drawGroundDecal3D, drawDepthSprite3D, drawDecals, drawDepthFx,
     setLayer(v) { const p = layer; layer = lists[v] || v === 'sprite' ? v : 'sprite'; return p; },
     setNormals(on) { normalsOn = !!on; },
     FWD_UNITS, LIT_UNITS,

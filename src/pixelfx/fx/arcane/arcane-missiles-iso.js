@@ -12,7 +12,7 @@
 // 1 px = 1 character sprite px (32 x 16 px tiles).
 import { Lights, P, Rng, PAL, fit, clamp, smooth, ease, TAU, WHITE } from "../../core/index.js";
 import { floorLight } from "../fire/_lib.js";
-import { Fly3 } from "../_iso.js";
+import { Fly3, setDepth } from "../_iso.js";
 
 export const meta = {
   name: "Arcane missiles (iso)",
@@ -22,7 +22,7 @@ export const meta = {
   origin: [220, 176],
   duration: 2.1,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   over: true,
@@ -53,7 +53,7 @@ export function create(o) {
   const fan = [-1.05, 0.7, -0.5, 1.1, -1.4], tilt = [0.5, -0.1, 0.75, 0.25, 0.05];
   const bolts = fan.map((a, i) => {
     const yaw = aim + a * 0.95 + R.range(-0.12, 0.12), pitch = tilt[i] + R.range(-0.1, 0.1), sp = R.range(130, 165), g = goals[i % goals.length];
-    return { t0: 0.05 + i * 0.1, x: hx, z: hz, h: HH, vx: Math.cos(yaw) * Math.cos(pitch) * sp, vz: Math.sin(yaw) * Math.cos(pitch) * sp, vh: Math.sin(pitch) * sp, trail: [], hit: -1, on: false, g, tx: g.x + R.range(-2, 2), tz: g.z + R.range(-2, 2), th: g.h + R.range(-3, 3), tw: R.range(0, TAU), acc: 0 };
+    return { t0: 0.05 + i * 0.1, x: hx, z: hz, h: HH, vx: Math.cos(yaw) * Math.cos(pitch) * sp, vz: Math.sin(yaw) * Math.cos(pitch) * sp, vh: Math.sin(pitch) * sp, trail: [], trail3: [], hit: -1, on: false, g, tx: g.x + R.range(-2, 2), tz: g.z + R.range(-2, 2), th: g.h + R.range(-3, 3), tw: R.range(0, TAU), acc: 0, tAcc: 1 };
   });
   const pops = [];
   let t = 0;
@@ -67,7 +67,7 @@ export function create(o) {
         if (!b.on) {
           b.on = true;
           const [x, y] = S(hx, hz, HH);
-          lights.add(x, y, 28, C[5], 0.7, 0.14);
+          lights.addAt(hx, hz, x, y, 28, C[5], 0.7, 0.14);
           for (let i = 0; i < 4; i++) fly.spawn(P.MOTE, hx, hz, HH, b.vx * R.range(0.4, 0.9) + R.range(-30, 30), b.vz * R.range(0.4, 0.9) + R.range(-30, 30), b.vh * 0.6 + R.range(-30, 30), R.range(0.12, 0.25), C[6], 0.6);
         }
         const age = t - b.t0, dx = b.tx - b.x, dz = b.tz - b.z, dh = b.th - b.h, d = Math.hypot(dx, dz, dh) || 1;
@@ -76,20 +76,22 @@ export function create(o) {
         b.vz += ((dz / d) * sp - b.vz) * steer;
         b.vh += ((dh / d) * sp - b.vh) * steer;
         const step = Math.hypot(b.vx, b.vz, b.vh) * dt;
-        if (d <= Math.max(3, step) || age > 1.4) (b.x = b.tx), (b.z = b.tz), (b.h = b.th);
+        const landed = d <= Math.max(3, step) || age > 1.4;
+        if (landed) (b.x = b.tx), (b.z = b.tz), (b.h = b.th);
         else (b.x += b.vx * dt), (b.z += b.vz * dt), (b.h += b.vh * dt);
         b.trail.unshift(S(b.x, b.z, b.h));
-        if (b.trail.length > TRAIL) b.trail.pop();
+        b.trail3.unshift([b.x, b.z, b.h]);
+        if (b.trail.length > TRAIL) (b.trail.pop(), b.trail3.pop());
         if ((b.acc += dt) > 0.012) {
           b.acc = 0;
           if (R.chance(0.6)) fly.spawn(P.MOTE, b.x, b.z, b.h, -b.vx * 0.08 + R.range(-25, 25), -b.vz * 0.08 + R.range(-25, 25), -b.vh * 0.08 + R.range(-25, 25), R.range(0.2, 0.4), R.chance(0.5) ? C[6] : C[5], 0.55);
         }
-        if (d <= Math.max(3, step) || age > 1.4) {
+        if (landed) {
           b.hit = t;
           const [x, y] = S(b.x, b.z, b.h);
           pops.push({ t, x, y, fx: b.x, fz: b.z, fh: b.h, g: b.g });
-          lights.add(x, y, 70, C[5], 0.9, 0.3);
-          lights.add(x, y, 24, WHITE, 0.85, 0.09);
+          lights.addAt(b.x, b.z, x, y, 70, C[5], 0.9, 0.3);
+          lights.addAt(b.x, b.z, x, y, 24, WHITE, 0.85, 0.09);
           // the pop: sparks every way round, falling to the floor at their own depth; motes and stars flung up
           for (let i = 0; i < 16; i++) {
             const a = R.range(0, TAU), el = R.range(-0.5, 0.8), c = Math.sqrt(1 - el * el), v = R.range(80, 200);
@@ -115,7 +117,50 @@ export function create(o) {
       fly.draw(p, (q) => q.z < 0);
       for (const b of bolts) if (b.z < 0) bolt(p, b);
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        for (const g of goals) if (g.feet) { lock(p, g, false); lock(p, g, true); }
+        for (const q of pops) {
+          const k = 1 - (t - q.t) / 0.35;
+          if (k > 0) floorLight(p, q.fx, q.fz * FL, 22, 11, C[5], 0.4 * k * clamp(1.3 - q.fh / 50));
+        }
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) {
+          const prevDepth = p.depthByte;
+          const blist = [];
+          for (const b of bolts) {
+            if (!b.on || !b.trail3.length) continue;
+            const pt = fp(b.x, b.z);
+            if (pt) blist.push({ b, pt });
+          }
+          blist.sort((a, b) => b.pt.dvz - a.pt.dvz);
+          for (const { b, pt } of blist) {
+            setDepth(p, pt.dvz - 0.08);
+            const pts = [];
+            for (const q of b.trail3) {
+              const qp = fp(q[0], q[1]);
+              if (qp) pts.push([qp.x, qp.y - q[2]]);
+            }
+            if (pts.length >= 2) ribbonPts(p, pts, b);
+            if (b.hit < 0 && pts.length) head(p, pts[0][0], pts[0][1], b);
+          }
+          for (const q of pops) {
+            const k = (t - q.t) / 0.42;
+            if (k < 0 || k >= 1) continue;
+            const pt = fp(q.fx, q.fz);
+            if (!pt) continue;
+            setDepth(p, pt.dvz - 0.08);
+            pop(p, k, pt.x, pt.y - q.fh);
+          }
+          fly.draw3D(p, fp);
+          lights.draw(p, fp);
+          p.depthByte = prevDepth;
+          return;
+        }
+      }
       for (const g of goals) if (g.feet) lock(p, g, true);
       for (const b of bolts) if (b.z >= 0) bolt(p, b);
       for (const q of pops) {
@@ -135,7 +180,10 @@ export function create(o) {
 
   // the ribbon: a capsule tapering down the tail, white along its middle near the head, two strands twisting round
   function ribbon(p, b) {
-    const pts = b.trail, n = pts.length, fade = b.hit < 0 ? 1 : 1 - clamp((t - b.hit) / 0.16);
+    ribbonPts(p, b.trail, b);
+  }
+  function ribbonPts(p, pts, b) {
+    const n = pts.length, fade = b.hit < 0 ? 1 : 1 - clamp((t - b.hit) / 0.16);
     if (n < 2 || fade <= 0) return;
     for (let i = 0; i < n - 1; i++) {
       const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], L = Math.hypot(x1 - x0, y1 - y0) || 1, nx = -(y1 - y0) / L, ny = (x1 - x0) / L;

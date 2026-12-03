@@ -644,7 +644,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
   return {
     isHD2D: true, isFull: true,
     gl, canvas, ctx: sprites.ctx, begin, present, release: sprites.release, invalidate: sprites.invalidate,
-    makeFloorProject: sprites.makeFloorProject, camSig: sprites.camSig, drawGroundDecal3D: sprites.drawGroundDecal3D, drawDepthSprite3D: sprites.drawDepthSprite3D,
+    makeFloorProject: sprites.makeFloorProject, shiftFloorXZ: sprites.shiftFloorXZ, camSig: sprites.camSig, drawGroundDecal3D: sprites.drawGroundDecal3D, drawDepthSprite3D: sprites.drawDepthSprite3D,
     composite() {},   // 影子改由陰影圖處理,不再有影子 FBO 要壓上去
     setCinderwatch: () => true, setCwStrength, getCwStrength: () => strength,
     isCinderwatchOn: () => !lost,

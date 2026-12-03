@@ -12,7 +12,7 @@
 //   - the shavings and sparks are thrown in 3-D, fall and land at their own depth.
 // 1 px = 1 character sprite px. aim is a floor angle: 0 = screen right, PI/2 = down the screen toward the viewer.
 import { Rng, fit, clamp, smooth, ease, TAU, WHITE, sparkle } from "../../core/index.js";
-import { FLOOR, bandFloor } from "../_iso.js";
+import { FLOOR, bandFloor, setDepth, shiftAt } from "../_iso.js";
 import { star, sliver } from "./_lib.js";
 
 export const meta = {
@@ -23,7 +23,7 @@ export const meta = {
   origin: [100, 150],
   duration: 0.68,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: {
@@ -321,15 +321,152 @@ export function create(o) {
 
   return {
     update(dt) { T += dt; },
-    drawBack(p, tt) {
+    drawBack(p, tt, opts) {
+      if (opts?.part) return;
       const t = Math.min(tt ?? T, D);
       if (t >= D) return;
       behind(p, t);
       backT = t;
     },
-    draw(p, tt) {
+    draw(p, tt, opts) {
       const t = Math.min(tt ?? T, D);
       if (t >= D) return;
+      const part = opts?.part;
+      if (part === "floor-decal") {
+        for (const s of STABS) {
+          const qn = s.nick, age = t - qn.t0;
+          if (age >= 0 && age <= qn.life) {
+            const k = 1 - age / qn.life, f = 1 - smooth(qn.life * 0.5, qn.life, age);
+            for (let i = -1; i <= 3; i++) p.dot(qn.x + qn.gx * i, qn.y + qn.gy * i, qn.c, (0.7 - 0.11 * Math.abs(i)) * k * f);
+            if (age < 0.12) p.glow(qn.x, qn.y, 6, C[3], 0.16 * (1 - age / 0.12));
+            if (age < 0.05) {
+              const h = 1 - age / 0.05;
+              p.dot(qn.x, qn.y, C[5], 0.85 * h);
+              p.dot(qn.x + qn.gx, qn.y + qn.gy, C[4], 0.6 * h);
+            }
+          }
+          const floorY = s.z * FL;
+          for (const q of s.spark) {
+            const sa = t - q.t0;
+            if (sa < 0 || sa >= q.life) continue;
+            const y = s.y + q.vy * sa + 0.5 * 560 * sa * sa;
+            if (y >= floorY && y < 27) p.dot(s.x + q.vx * sa, floorY, C[4], 0.5 * (1 - sa / q.life));
+          }
+          if (s.shaving) {
+            const shv = s.shaving, sa = t - shv.t0;
+            if (sa >= shv.t1 && sa <= shv.life) {
+              const [u, v, h] = tossAt(shv, Math.min(sa, shv.end)), [x, y] = P(u, v, h);
+              if (y < 27) p.dot(x, y, shv.c, 0.5 * (1 - clamp(sa / shv.life)));
+            }
+          }
+        }
+        const rk = (t - FT - 0.01) / 0.22;
+        if (rk > 0 && rk < 1) bandFloor(p, FFX, FFY, 2 + 11 * ease.outCubic(rk), Math.max(0.9, 2.2 * (1 - rk)), 0.55 * (1 - rk) * (1 - rk), [C[6], C[5], C[4], C[3]], () => true);
+        return;
+      }
+      if (part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject;
+        const fpUV = (u, v) => fp(u * ax - v * az, u * az + v * ax);
+        const hPt = fpUV(HU, 0);
+        const hx3 = hPt ? hPt.x : HX, hy3 = hPt ? hPt.y - HIP : HY;
+        const items = [];
+        for (let si = 0; si < STABS.length; si++) {
+          const s = STABS[si], [su, sv, sh] = LAYOUT[si];
+          const sPt = fpUV(su, sv);
+          if (sPt) {
+            const sx = sPt.x, sy = sPt.y - sh;
+            const age = t - s.t0;
+            if (age >= -0.065 && age <= 0.19) {
+              items.push({
+                dvz: sPt.dvz,
+                draw: () => {
+                  setDepth(p, sPt.dvz);
+                  if (age < 0) {
+                    const k = (age + 0.065) / 0.065;
+                    const tx = sx - s.dx * 9 * (1 - k), ty = sy - s.dy * 9 * (1 - k);
+                    p.line(hx3, hy3, tx, ty, (u) => (u > 0.72 ? WHITE : u > 0.42 ? C[6] : C[5]), 0.5 + 0.5 * k);
+                    p.px(tx, ty, WHITE);
+                    p.glow(tx, ty, 5, C[5], 0.22 * k);
+                    return;
+                  }
+                  const hot = 1 - clamp(age / 0.055), k = 1 - clamp(age / 0.18);
+                  if (age < 0.025) p.line(hx3, hy3, sx - s.dx * 1.5, sy - s.dy * 1.5, C[5], 0.45 * (1 - age / 0.025));
+                  for (let d = 0; d <= 5; d++) {
+                    const nx = sx - s.dx * d, ny = sy - s.dy * d;
+                    if (s.y - s.dy * d >= ABOVE) continue;
+                    p.px(nx, ny, d < 2 ? WHITE : d < 3.5 ? C[6] : C[5]);
+                  }
+                  if (hot > 0.05) {
+                    if (s.y + s.dx * 1.4 < ABOVE) p.dot(sx - s.dy * 1.4, sy + s.dx * 1.4, C[6], hot);
+                    if (s.y - s.dx * 1.4 < ABOVE) p.dot(sx + s.dy * 1.4, sy - s.dx * 1.4, C[6], hot * 0.8);
+                  }
+                  if (age > 0.09 && k > 0) {
+                    p.dot(sx - s.dx * 2, sy - s.dy * 2, C[5], 0.5 * k);
+                    p.dot(sx - s.dx * 3.5, sy - s.dy * 3.5, C[4], 0.3 * k);
+                  }
+                  p.glow(sx, sy, 7, C[4], 0.24 * k * k);
+                  if (age < 0.08) sparkle(p, sx, sy, 0.8 + 2.4 * (1 - age / 0.08), C[6], C[4], 0.28 * hot);
+                },
+              });
+            }
+            const floorY = s.z * FL;
+            for (const q of s.spark) {
+              const sa = t - q.t0;
+              if (sa < 0 || sa >= q.life) continue;
+              const y2d = s.y + q.vy * sa + 0.5 * 560 * sa * sa;
+              if (y2d >= floorY || y2d > ABOVE) continue;
+              const u = sa / q.life, k = 1 - u, vx = q.vx, vy = q.vy + 560 * sa, l = Math.hypot(vx, vy) || 1, len = Math.min(4, 1 + l * 0.02);
+              const px = sx + q.vx * sa, py = sy + q.vy * sa + 0.5 * 560 * sa * sa;
+              items.push({
+                dvz: sPt.dvz,
+                draw: () => {
+                  setDepth(p, sPt.dvz);
+                  p.px(px, py, u < 0.35 ? WHITE : q.c);
+                  p.dot(px - (vx / l) * len, py - (vy / l) * len, C[4], 0.55 * k);
+                },
+              });
+            }
+          }
+          if (s.shaving) {
+            const shv = s.shaving, sa = t - shv.t0;
+            if (sa >= 0 && sa < shv.t1 && sa <= shv.life) {
+              const [u, v, h] = tossAt(shv, sa), pt = fpUV(u, v);
+              if (pt) {
+                const [u2, v2, h2] = tossAt(shv, Math.max(0, sa - 0.012)), pt2 = fpUV(u2, v2);
+                const k = 1 - clamp(sa / shv.life);
+                items.push({
+                  dvz: pt.dvz,
+                  draw: () => {
+                    setDepth(p, pt.dvz);
+                    const x = pt.x, y = pt.y - h;
+                    p.px(x, y, k > 0.75 ? WHITE : shv.c);
+                    if (pt2) p.dot(pt2.x, pt2.y - h2, C[4], 0.5 * k);
+                    if (k > 0.6) p.glow(x, y, 3, C[4], 0.18 * k);
+                  },
+                });
+              }
+            }
+          }
+        }
+        for (const d of FDUST) {
+          const age = t - d.t0;
+          if (age < 0 || age > d.life) continue;
+          const [u, v, h] = puffAt(d, age), pt = fpUV(u, v);
+          if (!pt) continue;
+          const k = age / d.life, r = d.r0 + d.r1 * ease.outCubic(clamp(age / 0.12));
+          const a = Math.min(0.3, d.a * Math.pow(1 - k, 1.5) * clamp(age / 0.03) * 1.6);
+          if (a > 0.01) items.push({ dvz: pt.dvz, draw: () => { setDepth(p, pt.dvz); p.disc(pt.x, pt.y - h, r, C[3], a); } });
+        }
+        const fPt = fpUV(FU, 0);
+        if (fPt) items.push({ dvz: fPt.dvz, draw: () => shiftAt(p, fPt.x - FFX, fPt.y - FFY, fPt.dvz, () => finisherAir(p, t)) });
+        if (hPt && t < 0.47) items.push({ dvz: hPt.dvz, draw: () => { setDepth(p, hPt.dvz); p.glow(hx3, hy3, 5, C[4], 0.12 * (1 - t / 0.47)); } });
+        items.sort((a, b) => b.dvz - a.dvz);
+        const prevDepth = p.depthByte;
+        for (const it of items) it.draw();
+        p.depthByte = prevDepth;
+        return;
+      }
+      // 2D fallback
       if (backT !== t) behind(p, t);
       backT = -1e9;
       front(p, t);

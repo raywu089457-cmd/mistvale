@@ -15,7 +15,7 @@
 // glints, a line running along the floor ahead of them) is adapted from Sprite Fusion's open-source ice spikes
 // (https://www.spritefusion.com/pixel-art-vfx/ice), MIT License, Copyright (c) 2026 Hugo Duprez.
 import { fit, clamp, smooth, ease, rand, Rng, TAU, WHITE, Particles, P } from "../../core/index.js";
-import { FLOOR, bandFloor, floorShadow, ringNoise, Fly3 } from "../_iso.js";
+import { FLOOR, bandFloor, floorShadow, ringNoise, Fly3, setDepth, shiftAt } from "../_iso.js";
 
 export const meta = {
   name: "Thorns (iso)",
@@ -25,7 +25,7 @@ export const meta = {
   origin: [120, 126],
   duration: 2.4,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: {
@@ -118,8 +118,92 @@ export function create(o) {
       ps.draw(p, (q) => q.z < 0);
     },
 
-    draw(p) {
+    draw(p, tt, opts) {
       if (t >= meta.duration) return;
+      if (opts?.part === "floor-decal") {
+        const run = ease.outCubic(clamp((t - 0.04) / 0.5)) * reach * clamp((2.26 - t) / 0.34, 0, 1);
+        if (run > 0) {
+          for (let s = -2; s <= run; s += 1) {
+            const hot = clamp(1 - (run - s) / 18) * (1 - smooth(0.6, 1.2, t));
+            const x = gx(s), y = gy(s), h = rand(Math.round(s), 31);
+            p.px(x, y, hot > 0.4 ? G[3] : hot > 0.15 ? G[2] : S[2]);
+            if (h < 0.55) p.px(x + lx, y + lz * FLOOR, S[3]);
+            if (h < 0.18) p.px(x - lx, y - lz * FLOOR, S[4]);
+            if (hot > 0.3 && (((s | 0) & 3) === 0)) p.glow(x, y, 6, G[2], 0.3 * hot);
+          }
+        }
+        for (const s of list) {
+          const g = grown(s), k = sunk(s);
+          if (g <= 0 || k >= 1) continue;
+          const footX = gx(s.s), footY = gy(s.s);
+          const sx2 = s.w * 0.72 + 3.2, sy2 = sx2 * FLOOR;
+          p.ellipse(footX, footY, sx2, sy2, S[3], 1);
+          p.ellipse(footX, footY, sx2 * 0.7, sy2 * 0.7, S[2], 1);
+          if (k < 0.5) {
+            const r = s.w * 0.62 + 1.4;
+            for (let u = -r; u <= r; u += 1) {
+              const d = Math.sqrt(Math.max(0, 1 - (u / r) * (u / r))) * r * FLOOR;
+              p.px(footX + u, footY + d, u > r * 0.3 ? S[4] : S[3]);
+              p.px(footX + u, footY - d, S[3]);
+            }
+          }
+          const lk = clamp((t - s.at - 0.04) / 0.18) * (1 - k);
+          if (lk > 0.05) {
+            for (const [side, spread] of [[-1, 1.35], [1, 0.95], [-1, 0.55], [1, 1.75]]) {
+              const la = aim + side * spread, len = (5 + s.w * 0.55) * lk;
+              for (let u = 1; u <= len; u += 1) {
+                const w = Math.max(0.5, (1 - u / len) * 1.6 + 0.3);
+                for (let s2 = -w; s2 <= w; s2 += 1) {
+                  const px = footX + Math.cos(la) * u - Math.sin(la) * s2 * 0.9;
+                  const py = footY + (Math.sin(la) * u + Math.cos(la) * s2 * 0.9) * FLOOR - (u / len) * 1.6;
+                  p.px(px, py, s2 > w * 0.5 ? G[1] : u > len * 0.72 ? G[2] : G[1]);
+                }
+              }
+            }
+            p.glow(footX, footY, s.w + 6, G[2], 0.18 * lk);
+          }
+        }
+        return;
+      }
+      if (opts?.part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject;
+        const items = [];
+        for (const s of list) {
+          const g = grown(s), k = sunk(s), hh = s.h * g;
+          if (g <= 0 || k >= 1) continue;
+          const footX = gx(s.s), footZ = ez * s.s, footY = gy(s.s);
+          const pt = fp(footX, footZ);
+          if (!pt) continue;
+          items.push({ dvz: pt.dvz, fn: () => shiftAt(p, pt.x - footX, pt.y - footY, pt.dvz, () => {
+            const base = k * s.h, white = t - s.at < 0.035;
+            for (let v = 0; v <= hh; v += 1) {
+              const f = clamp(v / Math.max(1, s.h), 0, 1);
+              const along = s.lean * f + s.hook * f * f * f;
+              const cx = gx(s.s + along), cy = gy(s.s + along) - v + base;
+              const hw = (s.w / 2) * Math.pow(1 - f, 1.25) + 0.4 + Math.sin(v * 1.9 + s.seed) * 0.35 * (1 - f);
+              for (let u = -hw; u <= hw; u += 1) {
+                const px = cx + u, py = cy;
+                if (py > footY + 0.5) continue;
+                if (white) { p.px(px, py, WHITE); continue; }
+                const q = (u + hw) / (2 * hw);
+                let i = q < 0.08 ? 6 : q < 0.2 ? 5 : q < 0.3 ? 6 : q < 0.44 ? 4 : q < 0.72 ? 3 : 2;
+                if (f > 0.88) i = q < 0.5 ? 6 : 4;
+                p.px(px, py, C[i]);
+              }
+            }
+            if (!white && hh > 15) {
+              const f0 = 0.42, aa = s.lean * f0 + s.hook * f0 * f0 * f0, hw0 = (s.w / 2) * Math.pow(1 - f0, 0.8);
+              const bx = gx(s.s + aa) + hw0 * 0.7, by = gy(s.s + aa) - hh * f0 + base;
+              for (let u = 1; u < s.w * 0.4; u += 1) p.px(bx + u * 0.75, by - u * 0.85, u > s.w * 0.26 ? C[3] : C[4]);
+            }
+            if (t - s.at < 0.3) p.glow(footX, footY - hh * 0.5, hh * 0.6 + 6, G[2], 0.35 * (1 - (t - s.at) / 0.3));
+          }) });
+        }
+        items.sort((a, b) => b.dvz - a.dvz);
+        for (const it of items) it.fn();
+        ps.draw3D(p, fp);
+        return;
+      }
       for (const s of list) {
         const g = grown(s), k = sunk(s), hh = s.h * g;
         if (g <= 0 || k >= 1) continue;

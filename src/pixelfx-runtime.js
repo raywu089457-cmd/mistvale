@@ -93,7 +93,8 @@ const AHEAD_PX = Object.freeze({
 });
 
 // Effects whose art always lashes to +x regardless of o.aim; mirror horizontally when aiming left.
-const FLIP_BY_AIM = new Set(['nature/vine-whip-iso']);
+// (nature/vine-whip-iso now natively mirrors via SX in both 2D and 3D terrain modes.)
+const FLIP_BY_AIM = new Set();
 
 // Valid humanoid fallback silhouette (18x34, feet at (0,0)) so actor-based FX never crash or collapse to floor.
 const DEFAULT_ACTOR = (() => {
@@ -135,6 +136,146 @@ const DEFAULT_LIFE = Object.freeze({
   'scifi/force-field-iso': 3.6,
 });
 
+// 3D 地形貼合特效組態（全數 87 個註冊技能與狀態）：底層走延遲地形貼花(floor-decal)，直立/空中層走逐像素深度圖(air-3d)並預留斜坡高度留白，以 60 FPS 繪製
+const TERRAIN_3D_FX = Object.freeze({
+  // Impacts (6)
+  'impacts/hit-spark-iso':         { padL: 16, padR: 16, padT: 24, padB: 68,  depthTol: 0.85 },
+  'impacts/blade-hit-iso':         { padL: 16, padR: 16, padT: 24, padB: 68,  depthTol: 0.85 },
+  'impacts/finisher-crash-iso':    { padL: 24, padR: 24, padT: 24, padB: 88,  depthTol: 0.90 },
+  'impacts/void-hit-iso':          { padL: 16, padR: 16, padT: 24, padB: 68,  depthTol: 0.85 },
+  'impacts/nature-hit-iso':        { padL: 16, padR: 16, padT: 24, padB: 68,  depthTol: 0.85 },
+  'impacts/ground-slam-iso':       { padL: 28, padR: 28, padT: 24, padB: 108, depthTol: 1.00 },
+  // Melee (12) + Mistvale-local melee (4)
+  'melee/sword-slash-iso':         { padL: 20, padR: 20, padT: 24, padB: 80,  depthTol: 0.85 },
+  'melee/whirlwind-iso':           { padL: 20, padR: 20, padT: 24, padB: 80,  depthTol: 0.85 },
+  'melee/heavy-cleave-iso':        { padL: 24, padR: 24, padT: 24, padB: 92,  depthTol: 0.95 },
+  'melee/thrust-iso':              { padL: 20, padR: 20, padT: 24, padB: 80,  depthTol: 0.85 },
+  'melee/claw-swipe-iso':          { padL: 20, padR: 20, padT: 24, padB: 80,  depthTol: 0.85 },
+  'melee/double-slash-iso':        { padL: 20, padR: 20, padT: 24, padB: 80,  depthTol: 0.85 },
+  'melee/uppercut-iso':            { padL: 20, padR: 20, padT: 24, padB: 80,  depthTol: 0.85 },
+  'melee/dagger-flurry-iso':       { padL: 20, padR: 20, padT: 24, padB: 80,  depthTol: 0.85 },
+  'melee/spear-sweep-iso':         { padL: 20, padR: 20, padT: 24, padB: 80,  depthTol: 0.85 },
+  'melee/whip-crack-iso':          { padL: 20, padR: 20, padT: 24, padB: 80,  depthTol: 0.85 },
+  'melee/hammer-smash-iso':        { padL: 24, padR: 24, padT: 24, padB: 92,  depthTol: 0.95 },
+  'melee/scythe-reap-iso':         { padL: 24, padR: 24, padT: 24, padB: 92,  depthTol: 0.95 },
+  'melee/judgment-hammer-iso':     { padL: 28, padR: 28, padT: 24, padB: 104, depthTol: 1.00 },
+  'melee/holy-arc-iso':            { padL: 24, padR: 24, padT: 28, padB: 88,  depthTol: 0.90 },
+  'melee/iron-sweep-iso':          { padL: 24, padR: 24, padT: 28, padB: 88,  depthTol: 0.90 },
+  'melee/steel-arc-iso':           { padL: 24, padR: 24, padT: 28, padB: 88,  depthTol: 0.90 },
+  // Explosions & Fire (5)
+  'explosions/ground-blast':       { padL: 20, padR: 20, padT: 24, padB: 84,  depthTol: 0.90 },
+  'fire/cinder-cyclone-iso':       { padL: 34, padR: 34, padT: 12, padB: 128, depthTol: 1.05, fallbackPartB: 'floor', fallbackPartF: 'air' },
+  'fire/fire-ring-iso':            { padL: 24, padR: 24, padT: 32, padB: 92,  depthTol: 0.90 },
+  'fire/meteor-iso':               { padL: 28, padR: 28, padT: 24, padB: 104, depthTol: 1.05 },
+  'explosions/nuke-iso':           { padL: 28, padR: 28, padT: 16, padB: 108, depthTol: 1.15 },
+  // Ice (5)
+  'ice/blizzard-vortex-iso':       { padL: 34, padR: 34, padT: 16, padB: 120, depthTol: 1.05 },
+  'ice/freeze-iso':                { padL: 20, padR: 20, padT: 28, padB: 84,  depthTol: 0.85 },
+  'ice/frost-nova-iso':            { padL: 24, padR: 24, padT: 32, padB: 92,  depthTol: 0.85 },
+  'ice/ice-spikes-iso':            { padL: 24, padR: 24, padT: 48, padB: 108, depthTol: 0.90 },
+  'ice/icicle-fall-iso':           { padL: 16, padR: 16, padT: 20, padB: 68,  depthTol: 0.85 },
+  // Lightning (3)
+  'lightning/chain-lightning-iso': { padL: 28, padR: 28, padT: 28, padB: 108, depthTol: 0.95 },
+  'lightning/lightning-strike-iso':{ padL: 24, padR: 24, padT: 24, padB: 104, depthTol: 0.95 },
+  'lightning/charge-up-iso':       { padL: 20, padR: 20, padT: 24, padB: 80,  depthTol: 0.85 },
+  // Projectiles, Arcane & Sci-Fi (8)
+  'projectiles/magic-missile-iso': { padL: 24, padR: 24, padT: 28, padB: 96,  depthTol: 0.90 },
+  'arcane/arcane-missiles-iso':    { padL: 24, padR: 24, padT: 28, padB: 96,  depthTol: 0.90 },
+  'scifi/force-field-iso':         { padL: 24, padR: 24, padT: 24, padB: 88,  depthTol: 0.90 },
+  'arcane/magic-circle-cast-iso':  { padL: 24, padR: 24, padT: 28, padB: 96,  depthTol: 0.95 },
+  'arcane/star-fall-iso':          { padL: 28, padR: 28, padT: 24, padB: 108, depthTol: 1.00 },
+  'arcane/time-stop-iso':          { padL: 28, padR: 28, padT: 24, padB: 108, depthTol: 1.00 },
+  'arcane/mana-burst-iso':         { padL: 24, padR: 24, padT: 28, padB: 96,  depthTol: 0.95 },
+  'scifi/warp-iso':                { padL: 24, padR: 24, padT: 24, padB: 88,  depthTol: 0.90 },
+  // Holy & Spawn (7)
+  'holy/heal-aoe-iso':             { padL: 24, padR: 24, padT: 28, padB: 92,  depthTol: 0.90 },
+  'holy/divine-shield-iso':        { padL: 24, padR: 24, padT: 28, padB: 92,  depthTol: 0.90 },
+  'holy/divine-shield-aura-iso':   { padL: 24, padR: 24, padT: 28, padB: 92,  depthTol: 0.90 },
+  'holy/holy-pillar-iso':          { padL: 28, padR: 28, padT: 24, padB: 104, depthTol: 0.95 },
+  'holy/smite-iso':                { padL: 28, padR: 28, padT: 24, padB: 104, depthTol: 0.95 },
+  'holy/resurrection-iso':         { padL: 28, padR: 28, padT: 24, padB: 104, depthTol: 0.95 },
+  'spawn/soul-rise-iso':           { padL: 24, padR: 24, padT: 28, padB: 92,  depthTol: 0.90 },
+  // Shadow (11)
+  'shadow/black-hole-iso':         { padL: 28, padR: 28, padT: 28, padB: 108, depthTol: 1.00 },
+  'shadow/void-orb-iso':           { padL: 24, padR: 24, padT: 28, padB: 96,  depthTol: 0.95 },
+  'shadow/eclipse-iso':            { padL: 28, padR: 28, padT: 28, padB: 108, depthTol: 1.00 },
+  'shadow/dark-explosion-iso':     { padL: 28, padR: 28, padT: 28, padB: 108, depthTol: 1.00 },
+  'shadow/shadow-flames-iso':      { padL: 24, padR: 24, padT: 28, padB: 96,  depthTol: 0.95 },
+  'shadow/soul-drain-iso':         { padL: 28, padR: 28, padT: 28, padB: 108, depthTol: 1.00 },
+  'shadow/life-steal-iso':         { padL: 28, padR: 28, padT: 28, padB: 108, depthTol: 1.00 },
+  'shadow/hex-sigil-iso':          { padL: 24, padR: 24, padT: 28, padB: 96,  depthTol: 0.95 },
+  'shadow/grasping-hands-iso':     { padL: 24, padR: 24, padT: 28, padB: 96,  depthTol: 0.95 },
+  'shadow/shadow-tendrils-iso':    { padL: 24, padR: 24, padT: 28, padB: 96,  depthTol: 0.95 },
+  'shadow/necro-skulls-iso':       { padL: 24, padR: 24, padT: 28, padB: 96,  depthTol: 0.95 },
+  // Nature (13) + Mistvale-local nature (2)
+  'nature/acid-splash-iso':        { padL: 24, padR: 24, padT: 28, padB: 96,  depthTol: 0.95 },
+  'nature/boulder-iso':            { padL: 28, padR: 28, padT: 28, padB: 108, depthTol: 1.00 },
+  'nature/earth-spike-iso':        { padL: 24, padR: 24, padT: 28, padB: 96,  depthTol: 0.95 },
+  'nature/healing-bloom-iso':      { padL: 24, padR: 24, padT: 28, padB: 96,  depthTol: 0.95 },
+  'nature/leaf-storm-iso':         { padL: 28, padR: 28, padT: 28, padB: 108, depthTol: 1.00 },
+  'nature/poison-cloud-iso':       { padL: 28, padR: 28, padT: 28, padB: 108, depthTol: 1.00 },
+  'nature/quake-iso':              { padL: 28, padR: 28, padT: 28, padB: 108, depthTol: 1.00 },
+  'nature/root-snare-iso':         { padL: 24, padR: 24, padT: 28, padB: 96,  depthTol: 0.95 },
+  'nature/spore-burst-iso':        { padL: 24, padR: 24, padT: 28, padB: 96,  depthTol: 0.95 },
+  'nature/thorns-iso':             { padL: 24, padR: 24, padT: 28, padB: 96,  depthTol: 0.95 },
+  'nature/tornado-iso':            { padL: 28, padR: 28, padT: 28, padB: 108, depthTol: 1.00 },
+  'nature/toxic-puddle-iso':       { padL: 24, padR: 24, padT: 28, padB: 96,  depthTol: 0.95 },
+  'nature/vine-whip-iso':          { padL: 24, padR: 24, padT: 28, padB: 96,  depthTol: 0.95 },
+  'nature/thorn-aegis-iso':        { padL: 24, padR: 24, padT: 28, padB: 96,  depthTol: 0.95 },
+  'nature/thorn-aegis-burst-iso':  { padL: 24, padR: 24, padT: 28, padB: 96,  depthTol: 0.95 },
+  // Status (11)
+  'status/bleeding':               { padL: 16, padR: 16, padT: 24, padB: 56,  depthTol: 0.90 },
+  'status/burning':                { padL: 16, padR: 16, padT: 24, padB: 56,  depthTol: 0.90 },
+  'status/charmed':                { padL: 16, padR: 16, padT: 24, padB: 56,  depthTol: 0.90, airOnly: true },
+  'status/confused':               { padL: 16, padR: 16, padT: 24, padB: 56,  depthTol: 0.90, airOnly: true },
+  'status/cursed':                 { padL: 16, padR: 16, padT: 24, padB: 56,  depthTol: 0.90 },
+  'status/frozen':                 { padL: 16, padR: 16, padT: 24, padB: 56,  depthTol: 0.90 },
+  'status/petrified':              { padL: 16, padR: 16, padT: 24, padB: 56,  depthTol: 0.90, airOnly: true },
+  'status/poisoned':               { padL: 16, padR: 16, padT: 24, padB: 56,  depthTol: 0.90 },
+  'status/sleep':                  { padL: 16, padR: 16, padT: 24, padB: 56,  depthTol: 0.90, airOnly: true },
+  'status/slowed':                 { padL: 16, padR: 16, padT: 24, padB: 56,  depthTol: 0.90 },
+  'status/stunned':                { padL: 16, padR: 16, padT: 24, padB: 56,  depthTol: 0.90, airOnly: true },
+});
+
+function padRect(bb, w, h, pad = 1) {
+  if (!bb) return null;
+  return {
+    x0: Math.max(0, (bb.x0 | 0) - pad),
+    y0: Math.max(0, (bb.y0 | 0) - pad),
+    x1: Math.min(w - 1, (bb.x1 | 0) + pad),
+    y1: Math.min(h - 1, (bb.y1 | 0) + pad),
+  };
+}
+
+function dirtyUnion(a, b, w, h) {
+  if (!a && !b) return null;
+  if (!a) return padRect(b, w, h, 1);
+  if (!b) return padRect(a, w, h, 1);
+  return {
+    x0: Math.max(0, Math.min(a.x0, b.x0) - 1),
+    y0: Math.max(0, Math.min(a.y0, b.y0) - 1),
+    x1: Math.min(w - 1, Math.max(a.x1, b.x1) + 1),
+    y1: Math.min(h - 1, Math.max(a.y1, b.y1) + 1),
+  };
+}
+
+// 預先在 JS 端只對有效區域做 premultiply alpha，讓 WebGL2 直接以 UNPACK_PREMULTIPLY_ALPHA_WEBGL=false 上傳局部 Uint8Array（避開 Safari/Canvas2D 同步停頓）
+function premultiplyRect(out, w, bb) {
+  if (!bb) return;
+  for (let y = bb.y0; y <= bb.y1; y++) {
+    let j = (y * w + bb.x0) * 4;
+    const jEnd = (y * w + bb.x1 + 1) * 4;
+    for (; j < jEnd; j += 4) {
+      const a = out[j + 3];
+      if (a === 255) continue;
+      if (a === 0) { out[j] = out[j + 1] = out[j + 2] = 0; continue; }
+      out[j] = ((out[j] * a + 127) / 255) | 0;
+      out[j + 1] = ((out[j + 1] * a + 127) / 255) | 0;
+      out[j + 2] = ((out[j + 2] * a + 127) / 255) | 0;
+    }
+  }
+}
+
 export function hasLiveFx(id) {
   return !!LIVE_FX_MODS[id];
 }
@@ -150,9 +291,13 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
   const MAIN_CAP = mobile ? 6 : 10;
 
   let frameParity = 0;
-  let quality = mobile ? 1 : 0;   // 0=CQ full, 1=CQ fast, 2=staggered CQ fast, 3=raw composite
+  let quality = mobile ? 1 : 0;   // 0=CQ full 60fps, 1=CQ fast 60fps, 2=CQ fast 60fps air / 30fps floor, 3=raw 30-45fps
+  let slowStreak = 0;
+  let fastStreak = 0;
   let lookOn = true;
   let drawnCount = 0;
+  let rasterFloorCount = 0;
+  let rasterAirCount = 0;
   let lastDraw = null;
   let lastCamSig = '';
   const seenIds = new Set();
@@ -206,11 +351,13 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
     const mod = LIVE_FX_MODS[fxId];
     if (!mod?.meta) return null;
     const [w, h] = mod.meta.size, [ox, oy] = mod.meta.origin;
-    const splitPart = fxId === 'fire/cinder-cyclone-iso';
-    // 火龍捲在 3D 地形下需要額外下方與側邊留白，才能容納斜坡落差與高俯角下貼合地表的直立火舌
+    const terrainCfg = TERRAIN_3D_FX[fxId] || null;
+    // 3D 地形貼合特效需要額外上下左右留白，才能容納斜坡落差與高俯角下貼合地表的直立特效
     const wB = w, hB = h, oxB = ox, oyB = oy;
-    const wF = splitPart ? w + 68 : w, hF = splitPart ? h + 140 : h;
-    const oxF = splitPart ? ox + 34 : ox, oyF = splitPart ? oy + 12 : oy;
+    const wF = terrainCfg ? w + terrainCfg.padL + terrainCfg.padR : w;
+    const hF = terrainCfg ? h + terrainCfg.padT + terrainCfg.padB : h;
+    const oxF = terrainCfg ? ox + terrainCfg.padL : ox;
+    const oyF = terrainCfg ? oy + terrainCfg.padT : oy;
     const cvF = document.createElement('canvas'), cvB = document.createElement('canvas');
     cvB.width = wB; cvB.height = hB;
     cvF.width = wF; cvF.height = hF;
@@ -228,8 +375,15 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
     try { fx = core.createFx(mod, fxOpts); } catch { return null; }
 
     const frameF = core.createFrame(wF, hF);
-    if (splitPart) frameF.depth = new Uint8Array(wF * hF);
     const frameB = core.createFrame(wB, hB);
+    if (terrainCfg) {
+      frameF.depth = new Uint8Array(wF * hF);
+      frameF.tracked = true; frameF.dx0 = wF; frameF.dy0 = hF; frameF.dx1 = -1; frameF.dy1 = -1;
+      frameB.tracked = true; frameB.dx0 = wB; frameB.dy0 = hB; frameB.dx1 = -1; frameB.dy1 = -1;
+    }
+    const dataF = cF.createImageData(wF, hF), dataB = cB.createImageData(wB, hB);
+    const u8F = new Uint8Array(dataF.data.buffer, dataF.data.byteOffset, dataF.data.byteLength);
+    const u8B = new Uint8Array(dataB.data.buffer, dataB.data.byteOffset, dataB.data.byteLength);
 
     const isStatus = fxId.startsWith('status/') || !!opts.isStatus;
     const life = opts.life ?? (isStatus ? Infinity : (DEFAULT_LIFE[fxId] ?? 0));
@@ -239,17 +393,22 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
     const b = {
       id: fxId, x, z, ox, oy, w, h,
       oxB, oyB, wB, hB, oxF, oyF, wF, hF,
-      cvF, cF, frameF, dataF: cF.createImageData(wF, hF), bbF: null,
-      cvB, cB, frameB, dataB: cB.createImageData(wB, hB), bbB: null,
+      cvF, cF, frameF, dataF, u8F, bbF: null, lastUpBbF: null,
+      cvB, cB, frameB, dataB, u8B, bbB: null, lastUpBbB: null,
       fx, delay: Math.max(0, opts.delay || 0), until: life || Infinity,
       spark: !!opts.spark, isStatus, loop: !!mod.meta.loop,
       rank: opts.rank ?? (opts.spark ? 0 : isStatus ? 1 : 2),
       tune: (LIVE_TUNE[fxId] || 1) * (opts.tune || 1),
       dy: opts.dy || 0, over: !!mod.meta.over,
       aim, aheadPx, flipX,
-      splitPart,
+      terrainCfg,
       use3DFloor: false,
-      depthGen: 0,
+      rgbaGenB: 0, rgbaGenF: 0, depthGen: 0,
+      drawAcc: 999,
+      floorAcc: 999,
+      airAcc: 999,
+      needAirPitch: false,
+      firstRaster: true,
       unitKey: opts.unitKey || null,
       seenFrame: frameParity,
     };
@@ -331,6 +490,12 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
     }
   }
 
+  function anchorXZ(b) {
+    if (!b.aheadPx || !terrain?.shiftFloorXZ) return { x: b.x, z: b.z };
+    const ppw = FX_PX_PER_WORLD / b.tune;
+    return terrain.shiftFloorXZ(b.x, b.z, -Math.cos(b.aim) * b.aheadPx, -Math.sin(b.aim) * b.aheadPx, ppw);
+  }
+
   function step(dt) {
     if (!blasts.length) return;
     const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
@@ -338,9 +503,16 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
     const cDt = Math.min(0.05, Math.max(0.001, dt || 1 / 30));
     const terrainOn = !!terrain?.isActive?.();
     const camSig = terrainOn && terrain.camSig ? terrain.camSig() : '';
-    const camMoved = camSig !== lastCamSig;
+    const pitchChanged = lastCamSig !== '' && camSig !== lastCamSig;
     lastCamSig = camSig;
-    let bi = 0;
+
+    // 所有 3D 地形貼合技能目標 60 FPS（用 1/64 門檻避免 60Hz 螢幕 16.4ms 抖動掉回 30fps，120Hz 手機也能穩定對齊 60fps）
+    // quality=2 時先將地板貼花與狀態圖降為 30fps、技能直立體維持 60fps；僅在 quality=3 極端過載才微降直立體幀率
+    const floorMinDt = quality >= 2 ? 1 / 32 : 1 / 64;
+    const airMinDt = quality >= 3 ? (mobile ? 1 / 36 : 1 / 48) : 1 / 64;
+    const statusMinDt = quality >= 2 ? 1 / 24 : (mobile ? 1 / 32 : 1 / 64);
+    const heavyDue = [];
+    const normalDue = [];
     for (let i = blasts.length - 1; i >= 0; i--) {
       const b = blasts[i];
       if (b.delay > 0) { b.delay -= cDt; continue; }
@@ -350,53 +522,195 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
         dropAt(i);
         continue;
       }
-      const stagger = (mobile || quality >= 2) && b.fx.t > 1 / 30 && ((bi + frameParity) & 1) === 1 && !(b.splitPart && terrainOn && camMoved);
-      bi++;
-      if (stagger) continue;
-      core.clearFrame(b.frameB);
-      core.clearFrame(b.frameF);
-      try {
-        if (b.splitPart) {
-          const prevPart = b.fx.options.part, prevX = b.fx.options.x, prevY = b.fx.options.y, prevFp = b.fx.options.floorProject;
-          const fp = terrainOn && terrain.makeFloorProject
-            ? terrain.makeFloorProject(b.x, b.z, FX_PX_PER_WORLD / b.tune, ISO_PX * b.tune)
-            : null;
-          if (fp) {
-            b.fx.options.x = b.oxB; b.fx.options.y = b.oyB;
-            b.fx.options.part = 'floor-decal'; b.fx.options.floorProject = null;
-            b.fx.draw(b.frameB, 'front');
-            b.fx.options.x = b.oxF; b.fx.options.y = b.oyF;
-            b.fx.options.part = 'air-3d'; b.fx.options.floorProject = fp;
-            b.fx.draw(b.frameF, 'front');
-            b.use3DFloor = true;
-            b.depthGen = (b.depthGen | 0) + 1;
-          } else {
-            b.fx.options.x = b.oxB; b.fx.options.y = b.oyB;
-            b.fx.options.part = 'floor'; b.fx.options.floorProject = null;
-            b.fx.draw(b.frameB, 'front');
-            b.fx.options.x = b.oxF; b.fx.options.y = b.oyF;
-            b.fx.options.part = 'air';
-            b.fx.draw(b.frameF, 'front');
-            b.use3DFloor = false;
-          }
-          b.fx.options.part = prevPart; b.fx.options.x = prevX; b.fx.options.y = prevY; b.fx.options.floorProject = prevFp;
-        } else {
-          b.fx.draw(b.frameB, 'back');
-          b.fx.draw(b.frameF, 'front');
+      if (b.terrainCfg) {
+        const cfg = b.terrainCfg;
+        b.floorAcc += cDt;
+        b.airAcc += cDt;
+        if (pitchChanged && terrainOn && !cfg.floorOnly) b.needAirPitch = true;
+        const fMin = b.isStatus ? statusMinDt : floorMinDt;
+        const aMin = b.isStatus ? statusMinDt : airMinDt;
+        const dueFloor = !cfg.airOnly && (b.firstRaster || b.floorAcc >= fMin);
+        const dueAir = !cfg.floorOnly && (b.firstRaster || b.airAcc >= aMin || b.needAirPitch);
+        if (dueFloor || dueAir) heavyDue.push({ b, dueFloor, dueAir, score: Math.max(b.floorAcc, b.airAcc) });
+      } else {
+        b.drawAcc += cDt;
+        const minDt = mobile ? (quality >= 2 ? 1 / 16 : 1 / 24) : (quality >= 2 ? 1 / 22 : 1 / 30);
+        if (b.firstRaster || b.drawAcc >= minDt) normalDue.push(b);
+      }
+    }
+
+    const layerCost = (w, h) => {
+      const area = w * h;
+      return area > 36000 ? 1 : area > 14000 ? 0.5 : 0.25;
+    };
+    let rasterized = 0;
+    if (heavyDue.length) {
+      // 依面積加權排程：單發或多發中小技能全速 60 FPS；多發超大型終結技同時炸開時才交錯補畫避免掉幀
+      heavyDue.sort((a, q) => (q.b.firstRaster - a.b.firstRaster) || ((a.b.isStatus ? 1 : 0) - (q.b.isStatus ? 1 : 0)) || (q.score - a.score));
+      const maxJobs = mobile ? (quality >= 2 ? 3 : 5) : (quality >= 2 ? 5 : 9);
+      let doneJobs = 0;
+      for (const item of heavyDue) {
+        const b = item.b;
+        if (doneJobs >= maxJobs && !b.firstRaster) break;
+        const cfg = b.terrainCfg;
+        const anc = anchorXZ(b);
+        const fp = terrainOn && terrain.makeFloorProject
+          ? terrain.makeFloorProject(anc.x, anc.z, FX_PX_PER_WORLD / b.tune, ISO_PX * b.tune)
+          : null;
+        const want3D = !!fp;
+        const modeSwitched = want3D !== b.use3DFloor;
+        if (modeSwitched) {
+          b.lastUpBbB = { x0: 0, y0: 0, x1: b.wB - 1, y1: b.hB - 1 };
+          b.lastUpBbF = { x0: 0, y0: 0, x1: b.wF - 1, y1: b.hF - 1 };
         }
+        let doFloor = !cfg.airOnly && (item.dueFloor || modeSwitched || b.firstRaster);
+        let doAir = !cfg.floorOnly && (item.dueAir || modeSwitched || b.firstRaster);
+        const cB = layerCost(b.wB, b.hB), cF = layerCost(b.wF, b.hF);
+        // 僅在多發大型特效疊加、剩餘額度只夠畫一層時才拆成相鄰兩幀，單發永遠雙層同步 60 FPS
+        if (want3D && !b.firstRaster && !modeSwitched && doFloor && doAir && doneJobs + cB + cF > maxJobs) {
+          if (b.needAirPitch || b.airAcc >= b.floorAcc) doFloor = false;
+          else doAir = false;
+        }
+        const prevPart = b.fx.options.part, prevX = b.fx.options.x, prevY = b.fx.options.y, prevFp = b.fx.options.floorProject;
+        let ok = true;
+        try {
+          if (want3D) {
+            if (cfg.airOnly) b.bbB = null;
+            else if (doFloor) {
+              core.clearFrameRect(b.frameB);
+              b.fx.options.x = b.oxB; b.fx.options.y = b.oyB;
+              b.fx.options.part = 'floor-decal'; b.fx.options.floorProject = null;
+              b.fx.draw(b.frameB, 'front');
+            }
+            if (cfg.floorOnly) b.bbF = null;
+            else if (doAir) {
+              core.clearFrameRect(b.frameF);
+              b.fx.options.x = b.oxF; b.fx.options.y = b.oyF;
+              b.fx.options.part = 'air-3d'; b.fx.options.floorProject = fp;
+              b.fx.draw(b.frameF, 'front');
+            }
+          } else {
+            core.clearFrameRect(b.frameB);
+            core.clearFrameRect(b.frameF);
+            if (cfg.fallbackPartB) {
+              b.fx.options.x = b.oxB; b.fx.options.y = b.oyB;
+              b.fx.options.part = cfg.fallbackPartB; b.fx.options.floorProject = null;
+              b.fx.draw(b.frameB, 'front');
+              b.fx.options.x = b.oxF; b.fx.options.y = b.oyF;
+              b.fx.options.part = cfg.fallbackPartF;
+              b.fx.draw(b.frameF, 'front');
+            } else {
+              b.fx.options.x = b.oxB; b.fx.options.y = b.oyB;
+              b.fx.options.part = undefined; b.fx.options.floorProject = null;
+              b.fx.draw(b.frameB, 'back');
+              b.fx.options.x = b.oxF; b.fx.options.y = b.oyF;
+              b.fx.options.part = undefined;
+              b.fx.draw(b.frameF, 'front');
+            }
+          }
+        } catch {
+          ok = false;
+        }
+        b.fx.options.part = prevPart; b.fx.options.x = prevX; b.fx.options.y = prevY; b.fx.options.floorProject = prevFp;
+        if (!ok) {
+          const idx = blasts.indexOf(b);
+          if (idx >= 0) dropAt(idx);
+          continue;
+        }
+        b.use3DFloor = want3D;
+        if (want3D) {
+          if (doFloor) {
+            b.bbB = blit(b.frameB, b.dataB.data);
+            if (b.bbB) {
+              premultiplyRect(b.dataB.data, b.wB, b.bbB);
+              b.rgbaGenB = (b.rgbaGenB | 0) + 1;
+            }
+            b.floorAcc = 0;
+            rasterFloorCount++;
+            doneJobs += cB;
+          }
+          if (doAir) {
+            b.bbF = blit(b.frameF, b.dataF.data);
+            if (b.bbF) {
+              premultiplyRect(b.dataF.data, b.wF, b.bbF);
+              b.rgbaGenF = (b.rgbaGenF | 0) + 1;
+              b.depthGen = (b.depthGen | 0) + 1;
+            }
+            b.airAcc = 0;
+            b.needAirPitch = false;
+            rasterAirCount++;
+            doneJobs += cF;
+          }
+        } else {
+          b.bbB = blit(b.frameB, b.dataB.data);
+          if (b.bbB) {
+            const uB = dirtyUnion(b.lastUpBbB, b.bbB, b.wB, b.hB);
+            b.cB.putImageData(b.dataB, 0, 0, uB.x0, uB.y0, uB.x1 - uB.x0 + 1, uB.y1 - uB.y0 + 1);
+            b.lastUpBbB = b.bbB;
+            if (onDirty) onDirty(b.cvB);
+          }
+          b.bbF = blit(b.frameF, b.dataF.data);
+          if (b.bbF) {
+            const uF = dirtyUnion(b.lastUpBbF, b.bbF, b.wF, b.hF);
+            b.cF.putImageData(b.dataF, 0, 0, uF.x0, uF.y0, uF.x1 - uF.x0 + 1, uF.y1 - uF.y0 + 1);
+            b.lastUpBbF = b.bbF;
+            if (onDirty) onDirty(b.cvF);
+          }
+          b.floorAcc = 0;
+          b.airAcc = 0;
+          b.needAirPitch = false;
+          doneJobs += cB + cF;
+        }
+        b.firstRaster = false;
+        rasterized++;
+      }
+    }
+
+    for (const b of normalDue) {
+      core.clearFrameRect(b.frameB, b.frameB._rawBb);
+      core.clearFrameRect(b.frameF, b.frameF._rawBb);
+      try {
+        b.fx.draw(b.frameB, 'back');
+        b.fx.draw(b.frameF, 'front');
       } catch {
-        dropAt(i);
+        const idx = blasts.indexOf(b);
+        if (idx >= 0) dropAt(idx);
         continue;
       }
       b.bbB = blit(b.frameB, b.dataB.data);
-      if (b.bbB) { b.cB.putImageData(b.dataB, 0, 0); if (onDirty) onDirty(b.cvB); }
+      if (b.bbB) {
+        const uB = dirtyUnion(b.lastUpBbB, b.bbB, b.wB, b.hB);
+        b.cB.putImageData(b.dataB, 0, 0, uB.x0, uB.y0, uB.x1 - uB.x0 + 1, uB.y1 - uB.y0 + 1);
+        b.lastUpBbB = b.bbB;
+        if (onDirty) onDirty(b.cvB);
+      }
       b.bbF = blit(b.frameF, b.dataF.data);
-      if (b.bbF) { b.cF.putImageData(b.dataF, 0, 0); if (onDirty) onDirty(b.cvF); }
+      if (b.bbF) {
+        const uF = dirtyUnion(b.lastUpBbF, b.bbF, b.wF, b.hF);
+        b.cF.putImageData(b.dataF, 0, 0, uF.x0, uF.y0, uF.x1 - uF.x0 + 1, uF.y1 - uF.y0 + 1);
+        b.lastUpBbF = b.bbF;
+        if (onDirty) onDirty(b.cvF);
+      }
+      b.drawAcc = 0;
+      b.firstRaster = false;
+      rasterized++;
     }
+
     if (t0) {
       const ms = performance.now() - t0;
-      if (ms > 14 && quality < 3) quality++;
-      else if (ms < 5 && quality > (mobile ? 1 : 0)) quality--;
+      if (rasterized > 0 && ms > 15.5) {
+        slowStreak++;
+        fastStreak = 0;
+        if (slowStreak >= 4 && quality < 3) { quality++; slowStreak = 0; }
+      } else {
+        slowStreak = 0;
+        if (ms < 10 && quality > (mobile ? 1 : 0)) {
+          fastStreak++;
+          if (fastStreak >= 12) { quality--; fastStreak = 0; }
+        } else {
+          fastStreak = 0;
+        }
+      }
     }
   }
 
@@ -432,9 +746,13 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
     for (const b of blasts) {
       if (b.delay > 0 || !b.bbB) continue;
       if (b.use3DFloor && terrainOn && terrain.drawDecal3D) {
-        if (terrain.drawDecal3D(b.cvB, b.x, b.z, b.oxB, b.oyB, b.bbB, FX_PX_PER_WORLD / b.tune, 1)) {
+        const anc = anchorXZ(b);
+        const dirty = dirtyUnion(b.lastUpBbB, b.bbB, b.wB, b.hB);
+        if (terrain.drawDecal3D(b.cvB, anc.x, anc.z, b.oxB, b.oyB, b.bbB, FX_PX_PER_WORLD / b.tune, 1,
+          { bytes: b.u8B, w: b.wB, h: b.hB, gen: b.rgbaGenB, dirty })) {
+          b.lastUpBbB = b.bbB;
           drawnCount++; seenIds.add(b.id);
-          const p = worldToScreen(b.x, b.z);
+          const p = worldToScreen(anc.x, anc.z);
           lastDraw = { id: b.id, layer: 'back-3d', x: Math.round(p.x), y: Math.round(p.y), t: +b.fx.t.toFixed(2) };
         }
         continue;
@@ -459,13 +777,14 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
     const items = [];
     for (const b of blasts) {
       if (b.delay > 0 || !b.bbF) continue;
-      const p = worldToScreen(b.x, b.z);
-      items.push({ b, p, sort: Number.isFinite(p?.vz) ? -p.vz : (b.x + b.z) });
+      const anc = b.use3DFloor && b.aheadPx ? anchorXZ(b) : { x: b.x, z: b.z };
+      const p = worldToScreen(anc.x, anc.z);
+      items.push({ b, p, anc, sort: Number.isFinite(p?.vz) ? -p.vz : (anc.x + anc.z) });
     }
     items.sort((a, q) => (a.b.over - q.b.over) || (a.sort - q.sort));
     for (const it of items) {
       const b = it.b;
-      const p = worldToScreen(b.x, b.z);
+      const p = it.p;
       if (b.use3DFloor && b.frameF.depth && terrainOn && terrain.drawDepthSprite3D && !p.behind) {
         const bb = b.bbF;
         const sc = Number.isFinite(p?.s) ? p.s : scale;
@@ -473,7 +792,11 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
         const ax = Math.round(p.x), ay = Math.round(p.y - b.dy * sc);
         const bw = bb.x1 - bb.x0 + 1, bh = bb.y1 - bb.y0 + 1;
         const dx = ax + (bb.x0 - b.oxF) * k, dy = ay + (bb.y0 - b.oyF) * k;
-        if (terrain.drawDepthSprite3D(b.cvF, b.frameF.depth, b.wF, b.hF, b.depthGen, bb.x0, bb.y0, bw, bh, dx, dy, bw * k, bh * k, p.vz, 1.05, 1)) {
+        const dirty = dirtyUnion(b.lastUpBbF, bb, b.wF, b.hF);
+        const tol = b.terrainCfg?.depthTol ?? 1.05;
+        if (terrain.drawDepthSprite3D(b.cvF, b.frameF.depth, b.wF, b.hF, b.depthGen, bb.x0, bb.y0, bw, bh, dx, dy, bw * k, bh * k, p.vz, tol, 1,
+          { bytes: b.u8F, w: b.wF, h: b.hF, gen: b.rgbaGenF, dirty })) {
+          b.lastUpBbF = bb;
           drawnCount++; seenIds.add(b.id);
           lastDraw = { id: b.id, layer: 'front-3d', x: Math.round(p.x), y: Math.round(p.y), t: +b.fx.t.toFixed(2) };
         }
@@ -501,8 +824,9 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
     buffs: () => [...buffAnchors.entries()].map(([key, e]) => ({ key, id: e.fxId, x: e.b?.x, z: e.b?.z, t: e.b ? +e.b.fx.t.toFixed(2) : null, released: !!e.b?.fx.options.release })),
     hasBack: () => blasts.some(b => b.delay <= 0 && b.bbB),
     hasAny: () => blasts.length > 0,
+    hasHighFpsFx: () => blasts.some(b => b.delay <= 0 && !!b.terrainCfg && !b.isStatus),
     setLook(on) { lookOn = !!on; },
-    stats: () => ({ active: blasts.length, drawn: drawnCount, quality, seen: [...seenIds], last: lastDraw }),
-    clearStats: () => { drawnCount = 0; lastDraw = null; seenIds.clear(); },
+    stats: () => ({ active: blasts.length, drawn: drawnCount, rasterFloor: rasterFloorCount, rasterAir: rasterAirCount, quality, seen: [...seenIds], last: lastDraw }),
+    clearStats: () => { drawnCount = 0; rasterFloorCount = 0; rasterAirCount = 0; lastDraw = null; seenIds.clear(); },
   };
 }

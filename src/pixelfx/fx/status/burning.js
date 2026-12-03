@@ -1,9 +1,9 @@
 // The flame tongues, embers and thin smoke are
 // adapted from Sprite Fusion's open-source fire (https://www.spritefusion.com/pixel-art-vfx/fire),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
-import { cycle, fit, hex, mix, rand, Rng, clamp, WHITE } from "../../core/index.js";
+import { cycle, fit, hex, mix, rand, Rng, clamp, WHITE, luma } from "../../core/index.js";
+import { shiftAt } from "../_iso.js";
 import { shape, colorAt, tnoise, travel, tongue, smoke, ember } from "./_lib.js";
-import { luma } from "../../core/index.js";
 
 export const meta = {
   name: "Burning",
@@ -13,7 +13,7 @@ export const meta = {
   origin: [36, 70],
   duration: 1.2,
   loop: true,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   actor: 2,
   options: {
@@ -71,14 +71,7 @@ function spots(a, seed) {
   return out;
 }
 
-export function drawBack(p, t, o) {
-  const F = fit(o.palette, 9).reverse(), a = o.actor, fl = flare(t), flick = 0.8 + 0.2 * tnoise(t, D, 7.5, 3);
-  // warm flicker on the floor
-  p.shade(-30, -3, 30, 7, (x, y, out) => {
-    const d = Math.hypot(x / 26, (y - 0.5) / 4.5);
-    if (d < 1) (out.l = mix(F[3], F[4], 0.5)), (out.k = (0.16 + 0.22 * fl) * flick * (1 - d) * (1 - d));
-  });
-  // thin smoke drifting up and away from each spot
+function drawSmoke(p, t, o, F, a) {
   const smokeC = mix(hex(o.smoke), F[6], 0.2), { list } = spots(a, o.seed);
   cycle(t, D, 16, o.seed + 4, (r) => r.range(0.8, 1.2), (age, life, r, i) => {
     const sp = list[i % list.length], x = sp.x + travel(WIND * 0.6, WIND * 0.5, 0.8, age) + Math.sin(age * 4 + i) * 1.2, y = sp.y - 3 - travel(18, 6, 1, age);
@@ -86,16 +79,14 @@ export function drawBack(p, t, o) {
   });
 }
 
-export function draw(p, t, o) {
-  const F = fit(o.palette, 9).reverse(), CH = fit(o.char, 3), a = o.actor, S = shape(a), { list, scorch } = spots(a, o.seed);
+function drawFlames(p, t, o, F, a) {
+  const CH = fit(o.char, 3), S = shape(a), { list, scorch } = spots(a, o.seed);
   const ph = since(t), tick = Math.floor(t / TICK) % 2, fl = flare(t);
-  // the tick: the body's own pixels flash white for a frame, then orange, fading
   if (ph < 0.034) for (const [mx, my] of S.body) p.px(a.x + mx, a.y + my, WHITE);
   else if (ph < 0.22) {
     const k = 1 - (ph - 0.034) / 0.186;
     for (const [mx, my] of S.body) p.blend(a.x + mx, a.y + my, F[4], 0.55 * k);
   }
-  // scorch marks spreading over the clothes from this tick, ember-edged, cooling and fading by the next
   for (const sc of scorch[tick]) {
     const grow = clamp(ph / 0.14), fade = 1 - clamp((ph - 0.25) / 0.33), r = sc.r * (0.4 + 0.6 * grow);
     if (fade <= 0) continue;
@@ -108,7 +99,6 @@ export function draw(p, t, o) {
     }
     p.glow(sc.x, sc.y, 6, F[4], 0.3 * fade);
   }
-  // the hot spots: little tongues licking up, flaring on the tick
   for (const sp of list) {
     for (const tg of sp.tongues) {
       const h = tg.h * (0.85 + 0.25 * tnoise(t, D, 5, tg.n)) * (1 + 1.6 * fl);
@@ -116,13 +106,11 @@ export function draw(p, t, o) {
     }
     p.glow(sp.x, sp.y - 2, 9 + 6 * fl, F[4], 0.22 + 0.35 * fl);
   }
-  // sparks streaming up and away
   cycle(t, D, 20, o.seed + 6, (r) => r.range(0.5, 0.9), (age, life, r, i) => {
     const sp = list[i % list.length], x = sp.x + r.range(-1.5, 1.5) + travel(WIND + r.range(-10, 6), WIND * 0.6, 1.2, age) + Math.sin(age * 9 + i) * 1.2 * age;
     const y = sp.y - 2 + travel(-r.range(25, 55), -18, 1.4, age);
     ember(p, x, y, age / life, [F[1], F[3], F[5]], age + i);
   });
-  // the tick throws a burst of sparks off every spot
   if (ph < 0.3)
     for (const [k, sp] of list.entries())
       for (let j = 0; j < 4; j++) {
@@ -130,4 +118,34 @@ export function draw(p, t, o) {
         p.px(x, y, ph < 0.12 ? F[1] : F[3]);
         p.light(x, y, F[3], 0.4 * (1 - ph / 0.3));
       }
+}
+
+export function drawBack(p, t, o) {
+  if (o?.part) return;
+  const F = fit(o.palette, 9).reverse(), a = o.actor, fl = flare(t), flick = 0.8 + 0.2 * tnoise(t, D, 7.5, 3);
+  p.shade(-30, -3, 30, 7, (x, y, out) => {
+    const d = Math.hypot(x / 26, (y - 0.5) / 4.5);
+    if (d < 1) (out.l = mix(F[3], F[4], 0.5)), (out.k = (0.16 + 0.22 * fl) * flick * (1 - d) * (1 - d));
+  });
+  drawSmoke(p, t, o, F, a);
+}
+
+export function draw(p, t, o) {
+  const F = fit(o.palette, 9).reverse(), a = o.actor;
+  if (o?.part === "floor-decal") {
+    const fl = flare(t), flick = 0.8 + 0.2 * tnoise(t, D, 7.5, 3);
+    p.shade(-26, -13, 26, 13, (x, y, out) => {
+      const d = Math.hypot(x / 24, y / 12);
+      if (d < 1) (out.l = mix(F[3], F[4], 0.5)), (out.k = (0.18 + 0.24 * fl) * flick * (1 - d) * (1 - d));
+    });
+    return;
+  }
+  if (o?.part === "air-3d" && o.floorProject) {
+    const o0 = o.floorProject(0, 0);
+    if (!o0) return;
+    shiftAt(p, o0.x, o0.y, o0.dvz + 0.08, () => drawSmoke(p, t, o, F, a));
+    shiftAt(p, o0.x, o0.y, o0.dvz - 0.04, () => drawFlames(p, t, o, F, a));
+    return;
+  }
+  drawFlames(p, t, o, F, a);
 }

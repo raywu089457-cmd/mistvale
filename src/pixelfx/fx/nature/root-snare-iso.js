@@ -15,7 +15,7 @@
 // and light) is adapted from Sprite Fusion's open-source ice freeze (https://www.spritefusion.com/pixel-art-vfx/ice),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 import { Lights, P, Rng, fit, sparkle, clamp, smooth, ease, lerp, TAU, WHITE } from "../../core/index.js";
-import { Fly3, FLOOR, bandFloor } from "../_iso.js";
+import { Fly3, FLOOR, bandFloor, setDepth, shiftAt } from "../_iso.js";
 import { drawRock, stoneShape, drawLeaf } from "./_lib.js";
 
 const FL = FLOOR, NP = 34, CINCH = 0.62, BREAK = 1.75, END = 2.7 - 1 / 40;
@@ -29,7 +29,7 @@ export const meta = {
   origin: [64, 78],
   duration: 2.7,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   actor: 2,
   pixels: 1,
@@ -126,13 +126,13 @@ export function create(o) {
           const x = Math.cos(r.th0) * r.r0, z = Math.sin(r.th0) * r.r0;
           for (let i = 0; i < 3; i++) chunk(x + R.range(-2, 2), z + R.range(-2, 2), R.range(1, 5), Math.cos(r.th0) * R.range(10, 40) + R.range(-30, 30), Math.sin(r.th0) * R.range(10, 40) + R.range(-25, 25), R.range(60, 150), R.range(1.2, 2), R.range(0.6, 0.9));
           for (let i = 0; i < 3; i++) fly.spawn(P.DUST, x + R.range(-3, 3), z + R.range(-2, 2), R.range(1, 4), R.range(-18, 18), R.range(-10, 10), R.range(4, 18), R.range(0.4, 0.8), C[4], R.range(1.6, 2.6));
-          lights.add(x, z * FL - 4, 12, G[2], 0.1, 0.25);
+          lights.addAt(x, z, x, z * FL - 4, 12, G[2], 0.1, 0.25);
         }
       // the cinch: a snap of green light, dust thrown off the legs, quick stars
       if (!cinched && t >= CINCH) {
         cinched = true;
-        lights.add(0, -10, 22, G[2], 0.11, 0.25);
-        lights.add(0, -10, 12, WHITE, 0.1, 0.05);
+        lights.addAt(0, 0, 0, -10, 22, G[2], 0.11, 0.25);
+        lights.addAt(0, 0, 0, -10, 12, WHITE, 0.1, 0.05);
         for (let i = 0; i < 8; i++) fly.spawn(P.DUST, R.range(-12, 12), R.range(-5, 5), R.range(1, 5), R.sign() * R.range(20, 60), R.range(-18, 18), R.range(6, 20), R.range(0.5, 0.9), C[4], R.range(1.6, 2.6));
         for (let i = 0; i < 6; i++) fly.spawn(P.STAR, R.range(-9, 9), R.range(-5, 5), R.range(4, 18), 0, 0, R.range(-8, 4), R.range(0.25, 0.5), G[3], R.range(0.8, 1.8), { delay: R.range(0, 0.1) });
         for (const r of roots) (r.snap = true);
@@ -145,7 +145,7 @@ export function create(o) {
       // it breaks: every root crumbles into bark chunks and splinters along its length, smoke rises
       if (!broken && t >= BREAK) {
         broken = true;
-        lights.add(0, -10, 20, G[2], 0.1, 0.2);
+        lights.addAt(0, 0, 0, -10, 20, G[2], 0.1, 0.2);
         for (const r of roots) {
           const pts = path(r, 1);
           for (let i = 2; i < NP; i += 5) {
@@ -198,8 +198,88 @@ export function create(o) {
       fly.draw(p, (q) => q.z < 0);
     },
 
-    draw(p) {
+    draw(p, tt, opts) {
       if (t >= END) return;
+      if (opts?.part === "floor-decal") {
+        floorMark(p);
+        const hold = smooth(0.3, CINCH, t) * (1 - smooth(BREAK, BREAK + 0.3, t)) * (0.8 + 0.2 * Math.sin(t * 8));
+        if (hold > 0) p.glow(0, -1, 16, G[2], 0.05 * hold);
+        return;
+      }
+      if (opts?.part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject;
+        const o0 = fp(0, 0), dz0 = o0 ? o0.dvz : 0;
+        const items = [];
+        const hold = smooth(0.3, CINCH, t) * (1 - smooth(BREAK, BREAK + 0.3, t)) * (0.8 + 0.2 * Math.sin(t * 8));
+        if (hold > 0 && o0) items.push({ dvz: o0.dvz + 0.05, fn: () => { setDepth(p, o0.dvz + 0.05); p.glow(o0.x, o0.y - 12, 22, G[2], 0.1 * hold); } });
+        if (t < BREAK) {
+          const sq = squeeze();
+          for (const r of roots) {
+            if (t <= r.at) continue;
+            const pts = path(r, sq), nSeg = Math.floor(NP * grow(r));
+            const ppts = pts.map((q) => {
+              const pt = fp(q.x, q.z);
+              return pt ? { x: pt.x, y: pt.y - q.h, z: q.z, h: q.h, s: q.s, dvz: pt.dvz } : null;
+            });
+            for (let i = 0; i < nSeg; i++) {
+              const A = ppts[i], B = ppts[i + 1];
+              if (!A || !B) continue;
+              const dvz = (A.dvz + B.dvz) * 0.5, back = dvz > dz0;
+              items.push({ dvz, fn: () => {
+                setDepth(p, dvz);
+                const dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy) || 1;
+                let nx = -dy / L, ny = dx / L;
+                if (nx * -0.6 + ny * -0.8 < 0) (nx = -nx), (ny = -ny);
+                const w = (1.2 + 3.0 * Math.pow(1 - A.s, 0.8)) / 2 + 0.3, nn = Math.ceil(w);
+                for (let k = -nn; k <= nn; k++) {
+                  const q = k / w;
+                  const col = back ? (q < -0.4 ? 0 : q < 0.3 ? 1 : 2) : (k === -nn ? 0 : q < -0.4 ? 1 : q < 0.2 ? 2 : q < 0.75 ? 3 : 4);
+                  p.line(A.x + nx * k, A.y + ny * k, B.x + nx * k, B.y + ny * k, C[col]);
+                }
+                if (!back && i % 8 === 2) p.px(A.x + nx * w, A.y + ny * w, C[5]);
+                if (i % 7 === 3 && w > 1.2 && !back) p.px(A.x - nx * (w + 1), A.y - ny * (w + 1), C[2]);
+              } });
+            }
+            if (t >= CINCH + 0.1) {
+              for (const b of r.buds) {
+                const q = ppts[Math.floor(b * NP)], lk = clamp((t - CINCH - 0.1 - b * 0.2) / 0.25);
+                if (!q || lk <= 0) continue;
+                const back = q.dvz > dz0;
+                items.push({ dvz: q.dvz - 0.01, fn: () => {
+                  setDepth(p, q.dvz - 0.01);
+                  drawLeaf(p, q.x, q.y - 1, 4 * lk, 1.2, -0.6 + Math.sin(t * 5 + b * 9) * 0.2, 0.3, back ? [G[1], G[1], G[1], G[2]] : [G[1], G[2], G[2], G[3]]);
+                } });
+              }
+            }
+          }
+          const e = t - CINCH;
+          if (e > 0 && e < 0.12 && o0) {
+            items.push({ dvz: o0.dvz - 0.1, fn: () => shiftAt(p, o0.x, o0.y, o0.dvz - 0.1, () => {
+              for (const [x, y] of [[-8, -6], [8, -10], [-7, -15]]) sparkle(p, x, y, 5 * (1 - e / 0.12), C[7], G[3], 0.4);
+            }) });
+          }
+          const w = BREAK - t;
+          if (w > 0 && w < 0.05) {
+            for (const r of roots) for (const q of path(r, 1)) {
+              const pt = fp(q.x, q.z);
+              if (pt && pt.dvz <= dz0) items.push({ dvz: pt.dvz - 0.04, fn: () => { setDepth(p, pt.dvz - 0.04); p.px(pt.x, pt.y - q.h, WHITE); } });
+            }
+          }
+        }
+        for (const c of chunks) {
+          const k = clamp(c.life / 0.14), s = c.s * (0.4 + 0.6 * Math.min(1, k));
+          if (s < 0.6) continue;
+          const pt = fp(c.x, c.z);
+          if (pt) items.push({ dvz: pt.dvz, fn: () => { setDepth(p, pt.dvz); drawRock(p, pt.x, pt.y - c.h, s, c.a, c.pts, BARK, 1); } });
+        }
+        items.sort((a, b) => b.dvz - a.dvz);
+        const prevD = p.depthByte;
+        for (const it of items) it.fn();
+        p.depthByte = prevD;
+        fly.draw3D(p, fp);
+        lights.draw(p, fp);
+        return;
+      }
       if (t < BREAK) {
         for (const r of roots) {
           if (t <= r.at) continue;

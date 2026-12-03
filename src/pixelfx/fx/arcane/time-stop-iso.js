@@ -15,7 +15,7 @@
 import { Lights, P, Rng, PAL, fit, flare, sparkle, clamp, smooth, ease, luma, rgb, cycle, TAU, WHITE, GRAVITY } from "../../core/index.js";
 import { glyph, mote } from "./_lib.js";
 import { floorLight } from "../fire/_lib.js";
-import { Fly3 } from "../_iso.js";
+import { Fly3, setDepth, shiftAt } from "../_iso.js";
 
 const CY = -42, RC = 26, OPEN = 0.3, FREEZE = 1.75, CRACK = 2.2, SHATTER = 2.42, FL = 0.5, NR = 12;
 const TICKS = [0.36, 0.46, 0.57, 0.7, 0.85, 1.03, 1.24, 1.49];
@@ -28,7 +28,7 @@ export const meta = {
   origin: [118, 128],
   duration: 3.7,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: PAL.arcane, reach: 56, seed: 14 },
@@ -107,17 +107,17 @@ export function create(o) {
       while (ticked < TICKS.length && t >= TICKS[ticked]) {
         ticked++;
         const a = hand(t + 0.1), x = Math.cos(a) * (RC + 1), y = CY + Math.sin(a) * (RC + 1);
-        lights.add(x, y, 22, C[6], 0.6, 0.12);
+        lights.addAt(0, 0, x, y, 22, C[6], 0.6, 0.12);
         for (let i = 0; i < 3; i++) fly.spawn(P.STAR, x, 0, -y, Math.cos(a) * 30 + R.range(-15, 15), R.range(-8, 8), -Math.sin(a) * 30 + R.range(-15, 15), R.range(0.2, 0.4), R.pick([WHITE, C[6]]), R.range(0.7, 1.3), { g: 0 });
       }
       if (!frozen && t >= FREEZE) {
         frozen = true;
-        lights.add(0, CY, 70, WHITE, 0.7, 0.2);
+        lights.addAt(0, 0, 0, CY, 70, WHITE, 0.7, 0.2);
       }
       if (!shattered && t >= SHATTER) {
         shattered = true;
-        lights.add(0, CY, 80, WHITE, 0.8, 0.16);
-        lights.add(0, CY, 100, C[5], 0.6, 0.6);
+        lights.addAt(0, 0, 0, CY, 80, WHITE, 0.8, 0.16);
+        lights.addAt(0, 0, 0, CY, 100, C[5], 0.6, 0.6);
         // the face bursts into shards, cold grey, flying every way and falling to the floor at their own depth
         for (let i = 0; i < 60; i++) {
           const a = R.range(0, TAU), d = R.range(0, RC), x = Math.cos(a) * d, y = Math.sin(a) * d, sp = R.range(40, 130);
@@ -140,8 +140,9 @@ export function create(o) {
       }
       // the floor circle breaking up: glints off the pieces as they go
       const b = broken();
-      if (b > 0 && b < 1 && R.chance(0.9))
+      if (b > 0 && b < 1)
         for (let i = 0; i < 3; i++) {
+          if (!R.chance(0.9)) continue;
           const g = R.range(0, TAU), r = R.pick([RA, RI, RR]), v = piece(g, r);
           if (Math.abs(v - b) < 0.12) fly.spawn(P.STAR, Math.cos(g) * r, Math.sin(g) * r, 1, 0, 0, R.range(5, 16), R.range(0.25, 0.45), R.pick([C[6], C[5], WHITE]), R.range(0.6, 1.5));
         }
@@ -181,7 +182,63 @@ export function create(o) {
       flying(p, false);
       if (t < SHATTER) for (const m of motes) drawMote(p, m, true);
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        const k = smooth(0, OPEN, t) * (1 - smooth(SHATTER, SHATTER + 0.5, t));
+        if (k > 0) floorLight(p, 0, 0, RA * 1.2, RA * 1.2 * FL, cold() ? G[5] : C[4], 0.26 * k);
+        circle(p, true, true);
+        circle(p, false, true);
+        tickRipples(p, true);
+        tickRipples(p, false);
+        fracture(p, true);
+        fracture(p, false);
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) {
+          const prevDepth = p.depthByte;
+          const o0 = fp(0, 0) || { x: 0, y: 0, dvz: 0 };
+          circleAir3D(p, fp);
+          floorMotes3D(p, fp);
+          const s = t < OPEN ? ease.outBack(t / OPEN, 2.6) : 1;
+          if (t < SHATTER) {
+            shiftAt(p, o0.x, o0.y, o0.dvz + 0.04, () => { for (const m of motes) drawMote(p, m, true); });
+            shiftAt(p, o0.x, o0.y, o0.dvz - 0.08, () => {
+              face(p, K(), s, clamp((t - CRACK) / 0.18));
+              p.glow(0, CY, RC * 1.9, cold() ? G[5] : C[4], 0.32 * s);
+              p.glowRing(0, CY, RC, 7, cold() ? G[6] : C[5], 0.28 * s);
+              for (const m of motes) drawMote(p, m, false);
+            });
+          }
+          shiftAt(p, o0.x, o0.y, o0.dvz - 0.08, () => {
+            if (t < 0.35) {
+              const q = t / 0.35;
+              p.ring(0, CY, RC * (0.4 + 1.2 * ease.outCubic(q)), Math.max(1, 3 * (1 - q)), q < 0.3 ? WHITE : C[6]);
+              if (q < 0.5) flare(p, 0, CY, 26 * (1 - q * 2) + 2, 1 - q * 2, C);
+            }
+            if (t < SHATTER)
+              for (let ti = 0; ti < TICKS.length; ti++) {
+                if (ti % 2) continue;
+                const tk = TICKS[ti];
+                if (t < tk) continue;
+                const q = (tc - clockTime(tk)) / 0.32;
+                if (q >= 1) continue;
+                p.ring(0, CY, RC + 3 + 24 * ease.outCubic(q), 2, cold() ? G[4] : q < 0.25 ? C[5] : q < 0.6 ? C[4] : C[3]);
+              }
+            if (t >= SHATTER && t < SHATTER + 0.2) {
+              const q = (t - SHATTER) / 0.2;
+              flare(p, 0, CY, 34 * (1 - q) + 2, 1 - q, C);
+              p.ring(0, CY, RC + 30 * ease.outCubic(q), Math.max(1, 3 * (1 - q)), q < 0.3 ? WHITE : C[6]);
+            }
+          });
+          flying3D(p, fp);
+          fly.draw3D(p, fp);
+          lights.draw(p, fp);
+          p.depthByte = prevDepth;
+          return;
+        }
+      }
       circle(p, false);
       floorMotes(p, false);
       tickRipples(p, false);
@@ -252,7 +309,7 @@ export function create(o) {
 
   // the rune circle on the floor: drawn round from the front by a pen of light, turning on the clock's time, its
   // runes riding round lit by two chasing sparks; drained when time stops; it breaks up after the shatter
-  function circle(p, far) {
+  function circle(p, far, floorOnly = false) {
     if (t > SHATTER + 0.75) return;
     const k = K(), spin = (tc * TAU) / 16, chase = tc * TAU * 0.5, b = broken(), keep = (g) => Math.sin(g) < 0 === far;
     const lit = (g, w) => !cold() && (gap(g, chase) < w || gap(g, chase + Math.PI) < w);
@@ -278,6 +335,7 @@ export function create(o) {
         p.dot(x, z * FL, far ? k[4] : k[5], 1);
       }
     }
+    if (floorOnly) return;
     // the runes ride round in the band, bright at the front, dim behind, flaring as the light passes
     const gs = [...Array(NR).keys()].map((q) => [q, spin + ((q + 0.5) * TAU) / NR]).filter(([, g]) => Math.sin(g) < 0 === far);
     gs.sort((a, b2) => Math.sin(a[1]) - Math.sin(b2[1]));
@@ -292,6 +350,63 @@ export function create(o) {
       const g = Math.PI / 2 + s * clamp((t - 0.02) / 0.3) * Math.PI;
       if (Math.sin(g) < 0 !== far) continue;
       sparkle(p, Math.cos(g) * RA, Math.sin(g) * RA * FL, 2, C[6], C[5], 0.5);
+    }
+  }
+
+  function circleAir3D(p, fp) {
+    if (t > SHATTER + 0.75) return;
+    const k = K(), spin = (tc * TAU) / 16, chase = tc * TAU * 0.5, b = broken();
+    const lit = (g, w) => !cold() && (gap(g, chase) < w || gap(g, chase + Math.PI) < w);
+    const shown = (g, r) => t >= penAt(g) && (b <= 0 || piece(g, r) > b);
+    const list = [];
+    for (let q = 0; q < NR; q++) {
+      const g = spin + ((q + 0.5) * TAU) / NR;
+      if (!shown(g, RR)) continue;
+      const pt = fp(Math.cos(g) * RR, Math.sin(g) * RR);
+      if (pt) list.push({ q, g, pt });
+    }
+    list.sort((a, b2) => b2.pt.dvz - a.pt.dvz);
+    for (const { q, g, pt } of list) {
+      setDepth(p, pt.dvz);
+      const far = Math.sin(g) < 0, hot = lit(g, 0.2), bob = Math.sin(tc * TAU + 4 * g) * 0.5, rise = 2 * ease.outBack(clamp((t - penAt(g)) / 0.2), 2);
+      glyph(p, [0, 3, 5][q % 3], pt.x, pt.y - 1 - rise + bob + 2, hot ? WHITE : far ? k[5] : k[6], 1, hot ? k[5] : far ? k[2] : k[3]);
+      p.glow(pt.x, pt.y - 3, hot ? 10 : 6, cold() ? G[5] : C[5], hot ? 0.5 : far ? 0.12 : 0.22);
+    }
+    if (t < 0.34) for (const s of [-1, 1]) {
+      const g = Math.PI / 2 + s * clamp((t - 0.02) / 0.3) * Math.PI, pt = fp(Math.cos(g) * RA, Math.sin(g) * RA);
+      if (!pt) continue;
+      setDepth(p, pt.dvz - 0.02);
+      sparkle(p, pt.x, pt.y, 2, C[6], C[5], 0.5);
+    }
+  }
+
+  function floorMotes3D(p, fp) {
+    if (t > SHATTER) return;
+    const D = 4, c = cold();
+    cycle(tc + 3, D, 60, o.seed * 5 + 1, (g) => g.range(1.1, 1.9), (age, life, r) => {
+      const g0 = r.range(0, TAU), r0 = r.pick([RA, RA, RR, RR, RI]), q = age / life, g = g0 + q * r.range(0.6, 1.4);
+      if (t < penAt(g) + 0.2) return;
+      const rr = r0 * (1 - 0.35 * q), h = 2 + ease.outQuad(q) * r.range(26, 52), pt = fp(Math.cos(g) * rr, Math.sin(g) * rr);
+      if (!pt) return;
+      const a = Math.min(1, q * 5) * (1 - smooth(0.65, 1, q)), big = r.chance(0.2), v = flow(t);
+      const col = c ? G[6] : r.chance(0.3) ? WHITE : r.chance(0.6) ? C[6] : C[5];
+      setDepth(p, pt.dvz);
+      mote(p, pt.x, pt.y - h, -Math.sin(g) * rr * 0.8 * v, (-36 * (1 - q) - 10) * v + 0.01, col, big ? 1.1 : r.range(0.55, 0.9), a, c ? 0.15 : big ? 0.5 : 0.3);
+    });
+  }
+
+  function flying3D(p, fp) {
+    const list = [];
+    for (const s of shards) {
+      const pt = fp(s.x, s.z);
+      if (pt) list.push({ s, pt });
+    }
+    list.sort((a, b) => b.pt.dvz - a.pt.dvz);
+    for (const { s, pt } of list) {
+      setDepth(p, pt.dvz);
+      const x = pt.x, y = pt.y - s.h, L = s.s * Math.min(1, s.life / 0.4), ca = Math.cos(s.a), sa = Math.sin(s.a) * (s.rest ? FL : 1);
+      if (L < 0.4) continue;
+      for (let d = -L / 2; d <= L / 2; d += 0.5) p.px(x + ca * d, y + sa * d, d > L / 2 - 0.6 ? WHITE : s.c);
     }
   }
 

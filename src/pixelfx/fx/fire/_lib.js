@@ -94,6 +94,7 @@ export function flameBlade(p, x, y, ux, uy, len, w, bend, N, n, H, layers = LAYE
 /** A solid disc drawn straight in screen space (fast; a disc looks the same mirrored or turned). */
 export function solid(p, x, y, r, c) {
   if (r < 0.6) return p.px(x, y, c);
+  if (p.fade === 1 && p.sn === 0) return p.circle(x, y, r, c, 1);
   const cx = p.toX(x, y), cy = p.toY(x, y), r2 = r * r;
   for (let sy = Math.floor(cy - r); sy <= Math.ceil(cy + r); sy++) {
     const dy = sy + 0.5 - cy, s2 = r2 - dy * dy;
@@ -107,6 +108,7 @@ export function solid(p, x, y, r, c) {
 export function soft(p, x, y, r, c, a) {
   if (a <= 0.004) return;
   if (r < 0.5) return p.blend(x, y, c, a);
+  if (p.sn === 0) return p.disc(x, y, r, c, a);
   const cx = p.toX(x, y), cy = p.toY(x, y), r2 = r * r;
   for (let sy = Math.floor(cy - r); sy <= Math.ceil(cy + r); sy++) {
     const dy = sy + 0.5 - cy, s2 = r2 - dy * dy;
@@ -223,30 +225,97 @@ export function sparkAt(x, y, vx, vy, t, floor = 0, g = 427, k = 2.2) {
 
 /** A pool of light on the floor: an ellipse of glow, k at its middle falling to 0 at its rim. */
 export function floorLight(p, x, y, rx, ry, c, k) {
-  if (k <= 0.004 || rx < 1 || ry < 0.5) return;
-  p.shade(x - rx, y - ry, x + rx, y + ry, (px, py, out) => {
-    const dx = (px - x) / rx, dy = (py - y) / ry, d = dx * dx + dy * dy;
-    if (d >= 1) return;
-    const f = 1 - Math.sqrt(d);
-    out.l = c;
-    out.k = f * f * k;
-  });
+  const effK = k * p.fade * p.lightK;
+  if (effK <= 0.004 || rx < 1 || ry < 0.5) return;
+  if (p.sn !== 0 || p.cs !== 1) {
+    p.shade(x - rx, y - ry, x + rx, y + ry, (px, py, out) => {
+      const dx = (px - x) / rx, dy = (py - y) / ry, d = dx * dx + dy * dy;
+      if (d >= 1) return;
+      const f = 1 - Math.sqrt(d);
+      out.l = c;
+      out.k = f * f * k;
+    });
+    return;
+  }
+  const lim = 1 - Math.sqrt(0.004 / effK);
+  if (lim <= 0) return;
+  const lim2 = lim * lim, irx = 1 / rx, iry = 1 / ry;
+  const cx = p.tx + x * p.fx, cy = p.ty + y;
+  const ox = p.ox, oy = p.oy, w = p.w, h = p.h;
+  const radY = ry * lim;
+  const sy0 = Math.max(oy, Math.floor(cy - radY)), sy1 = Math.min(oy + h - 1, Math.ceil(cy + radY));
+  if (sy0 > sy1) return;
+  const L = p.L, D = p.D, db = p.depthByte, setD = !!(D && db);
+  const cr = c & 255, cg = (c >>> 8) & 255, cb = (c >>> 16) & 255;
+  let bx0 = w, bx1 = -1, by0 = h, by1 = -1;
+  for (let sy = sy0; sy <= sy1; sy++) {
+    const dy = (sy + 0.5 - cy) * iry, dy2 = dy * dy;
+    if (dy2 >= lim2) continue;
+    const span = rx * Math.sqrt(lim2 - dy2);
+    const sx0 = Math.max(ox, Math.ceil(cx - span - 0.5)), sx1 = Math.min(ox + w - 1, Math.floor(cx + span - 0.5));
+    if (sx0 > sx1) continue;
+    const py = sy - oy, x0 = sx0 - ox, x1 = sx1 - ox;
+    if (x0 < bx0) bx0 = x0;
+    if (x1 > bx1) bx1 = x1;
+    if (py < by0) by0 = py;
+    if (py > by1) by1 = py;
+    let i = py * w + x0;
+    for (let sx = sx0; sx <= sx1; sx++, i++) {
+      const dx = (sx + 0.5 - cx) * irx, d = dx * dx + dy2;
+      if (d >= lim2) continue;
+      const f = 1 - Math.sqrt(d), kk = f * f * effK;
+      if (kk <= 0.004) continue;
+      const cur = L[i];
+      const rr = Math.min(255, (cur & 255) + cr * kk) | 0;
+      const gg = Math.min(255, ((cur >>> 8) & 255) + cg * kk) | 0;
+      const bb = Math.min(255, ((cur >>> 16) & 255) + cb * kk) | 0;
+      L[i] = (255 << 24) | (bb << 16) | (gg << 8) | rr;
+      if (setD && (!D[i] || db < D[i])) D[i] = db;
+    }
+  }
+  if (p.trk && bx1 >= 0) {
+    const f = p.frame;
+    if (bx0 < f.dx0) f.dx0 = bx0;
+    if (bx1 > f.dx1) f.dx1 = bx1;
+    if (by0 < f.dy0) f.dy0 = by0;
+    if (by1 > f.dy1) f.dy1 = by1;
+  }
 }
 
 /**
  * A core Particles system drawn with its flame puffs recoloured down the hot-first ramp H (the core draws them
  * in its own fire colours): smoke and back particles, then the flames, then sparks and the rest on top.
  */
-export function simDraw(p, ps, H, layer) {
+export function simDraw(p, ps, H, layer, fp = null) {
   const all = ps.list, rest = [], fire = [];
   for (const q of all) (q.k === P.FIRE ? fire : rest).push(q);
+  const prevDepth = p.depthByte;
   const puffs = (back) => {
-    for (const q of fire) if (q.delay <= 0 && !!(q.flag & PF.BACK) === back) firePuff(p, q.x, q.y, q.life / q.max, q.size, q.seed % 1, H);
+    for (const q of fire) {
+      if (q.delay > 0 || !!(q.flag & PF.BACK) !== back) continue;
+      let x = q.x, y = q.y;
+      if (q._depthByte && p.D) {
+        p.depthByte = q._depthByte;
+      } else if (fp) {
+        if (q.fx !== undefined) {
+          const pt = fp(q.fx, q.fz);
+          if (!pt) continue;
+          x += pt.x - q.fx;
+          y += pt.y - q.fz * 0.5;
+          if (p.D) p.depthByte = Math.max(1, Math.min(255, Math.round(128 + pt.dvz * 20)));
+        } else if (p.D) {
+          p.depthByte = 128;
+        }
+      }
+      firePuff(p, x, y, q.life / q.max, q.size, q.seed % 1, H);
+    }
+    p.depthByte = prevDepth;
   };
   ps.list = rest;
-  if (layer !== "front") ps.draw(p, "back"), puffs(true);
-  if (layer !== "back") puffs(false), ps.draw(p, "front");
+  if (layer !== "front") ps.draw(p, "back", fp), puffs(true);
+  if (layer !== "back") puffs(false), ps.draw(p, "front", fp);
   ps.list = all;
+  p.depthByte = prevDepth;
 }
 
 const SMOKE1 = hex("#5b5566");

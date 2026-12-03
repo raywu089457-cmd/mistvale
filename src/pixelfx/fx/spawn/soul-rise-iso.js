@@ -17,7 +17,7 @@
 import { Lights, P, Rng, fit, band, clamp, smooth, ease, rand, lerp, WHITE, luma, TAU } from "../../core/index.js";
 import { bodyOf, rimOf } from "./_lib.js";
 import { floorLight } from "../fire/_lib.js";
-import { Fly3 } from "../_iso.js";
+import { Fly3, shiftAt } from "../_iso.js";
 
 export const meta = {
   name: "Soul rise (iso)",
@@ -27,7 +27,7 @@ export const meta = {
   origin: [68, 146],
   duration: 3.7,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   actor: 2,
   pixels: 1,
@@ -98,8 +98,8 @@ export function create(o) {
       t += dt;
       if (!tore && t >= FLARE) {
         tore = true;
-        lights.add(cx, -10, 50, C[4], 0.85, 0.55);
-        lights.add(cx, -10, 24, WHITE, 0.8, 0.12);
+        lights.addAt(cx, 0, cx, -10, 50, C[4], 0.85, 0.55);
+        lights.addAt(cx, 0, cx, -10, 24, WHITE, 0.8, 0.12);
         for (let i = 0; i < 10; i++) {
           const [x, y] = R.pick(lyingRim);
           fly.spawn(P.STAR, x, 0, -y, R.range(-20, 20), R.range(-8, 8), R.range(20, 60), R.range(0.4, 0.8), R.pick([WHITE, C[5]]), R.range(0.8, 1.8));
@@ -126,7 +126,34 @@ export function create(o) {
       if (k > 0) floorLight(p, cx, 0, rx, Math.max(6, rx * 0.4), C[4], 0.35 * k);
       ring(p, false);
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        const k = smooth(LAND, FLARE, t) * (1 - smooth(LEAVE + 0.3, TOP, t)), rx = s ? Hh * 0.6 + 6 : 16;
+        if (k > 0) floorLight(p, cx, 0, rx, Math.max(6, rx * 0.4), C[4], 0.35 * k);
+        ring(p, false);
+        ring(p, true);
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) {
+          const o0 = fp(0, 0) || { x: 0, y: 0, dvz: 0 };
+          shiftAt(p, o0.x, o0.y, o0.dvz - 0.08, () => {
+            if (t > LAND - 0.05 && t < FLARE + 0.3) {
+              const k = t < FLARE ? (t - LAND + 0.05) / (FLARE - LAND + 0.05) : 1 - (t - FLARE) / 0.3;
+              for (const [x, y] of lyingRim) if (rand(Math.floor(x), Math.floor(y), Math.floor(t * 30)) < 0.25 + 0.7 * k) p.px(x, y, k > 0.7 ? WHITE : C[5]);
+              p.glow(cx, s ? -5 : -19, 26, C[4], 0.45 * k);
+            }
+            const lit = smooth(LAND, FLARE, t) * (1 - smooth(LEAVE, TOP - 0.2, t));
+            if (lit > 0) for (const q of soul) if ((q.my & 1) === 0) p.light(q.lx, q.ly, C[4], 0.22 * lit);
+            motes(p);
+            ghost(p);
+          });
+          fly.draw3D(p, fp);
+          lights.draw(p, fp);
+          return;
+        }
+      }
       // the body where it lies: its outline flares as the soul tears loose; it takes the soul's light while it's near
       if (t > LAND - 0.05 && t < FLARE + 0.3) {
         const k = t < FLARE ? (t - LAND + 0.05) / (FLARE - LAND + 0.05) : 1 - (t - FLARE) / 0.3;

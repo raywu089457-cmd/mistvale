@@ -15,7 +15,7 @@
 //     out, the dust drifts and thins, the sparks fall. Nothing is dropped or faded as a picture.
 // 1 px = 1 character sprite px. aim is a floor angle: 0 = screen right, PI/2 = down the screen toward the viewer.
 import { Rng, fit, clamp, smooth, ease, lerp, TAU, WHITE, mix, hex } from "../../core/index.js";
-import { FLOOR, bandFloor } from "../_iso.js";
+import { FLOOR, bandFloor, setDepth, shiftAt } from "../_iso.js";
 import { stone } from "./_lib.js";
 import { soft } from "../fire/_lib.js";
 
@@ -27,7 +27,7 @@ export const meta = {
   origin: [110, 126],
   duration: 0.7,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: {
@@ -131,75 +131,7 @@ export function create(o) {
   const pullAt = (tt) => smooth(OUT + HOLD, PULL_END, tt);
   const headF = (s, tt) => ease.outExpo(clamp((tt - s.t0) / OUT));
 
-  const draw = (p, tt) => {
-    if (tt >= D) return;
-    const t = Math.max(0, tt), pull = pullAt(t), alpha = clamp(1 - pull, 0, 1);
-
-    // speed lines first: they are behind everything
-    for (const l of LINES) {
-      const age = t - l.t0;
-      if (age <= 0 || age >= l.life) continue;
-      const k = 1 - age / l.life;
-      const u = l.u0 + l.sp * age;
-      for (let j = 0; j < 3; j++) {
-        const ua = u - j * 7.2, ub = ua - 3.6;
-        const [x1, y1] = P(ua, l.v0, l.h0), [x2, y2] = P(ub, l.v0, l.h0);
-        p.line(x1, y1, x2, y2, j === 0 ? F[6] : F[4], k * (0.62 - j * 0.16));
-      }
-    }
-
-    // the pierce ring and its light, lying on the 2:1 floor under the point
-    const rk = clamp((t - OUT) / 0.25);
-    if (rk > 0 && rk < 1) {
-      bandFloor(p, FX, FY, 3 + 9 * ease.outCubic(rk), Math.max(0.9, 2.6 * (1 - rk)), (1 - rk), [F[2], F[3], F[4], F[6]], () => true);
-      const rx = 8 + 7 * rk, ry = rx * FL;
-      p.shade(FX - rx, FY - ry, FX + rx, FY + ry, (x, y, out) => {
-        const d = Math.hypot((x - FX) / rx, (y - FY) / ry);
-        if (d >= 1) return;
-        const f = 1 - d;
-        out.l = mix(F[4], F[6], f); out.k = 0.22 * (1 - rk) * f * f;
-      });
-    }
-
-    // dust rolling out behind, soft and thin
-    const live = [];
-    for (const d of DUSTS) {
-      const age = t - d.t0;
-      if (age <= 0 || age >= d.life) continue;
-      const [u, v, h] = puffAt(d, age), [x, y] = P(u, v, h);
-      live.push([y, d, age, x]);
-    }
-    live.sort((a, b) => a[0] - b[0]);
-    for (const [y, d, age, x] of live) {
-      const k = age / d.life, r = d.r0 + d.r1 * ease.outCubic(clamp(age / 0.1));
-      const a = Math.min(0.34, d.a * Math.pow(1 - k, 1.5) * clamp(age / 0.03) * 1.8);
-      if (a > 0.01) soft(p, x, y, r, ST.dust, a);
-    }
-
-    // grit skittering over the floor behind
-    const gAge = t;
-    if (gAge > 0) {
-      const fade = clamp(1 - gAge / 0.5, 0, 1);
-      for (const b of GRIT) {
-        const [u, v, h] = tossAt(b, gAge), [x, y] = P(u, v, h);
-        p.dot(x, y, b.c, fade);
-      }
-    }
-
-    // the bundle: streaks of speed converging into the point
-    for (const s of STREAKS) {
-      let fh = headF(s, t), ft = 0;
-      if (pull > 0) { ft = fh * pull; fh *= 1 + 0.02 * pull; }
-      if (fh - ft < 0.012) continue;
-      const at = (f) => P(lerp(U0, s.uEnd, f), s.vOff * (1 - f), HIP + s.hOff * (1 - f));
-      const [xt, yt] = at(ft), [xh, yh] = at(fh);
-      const col = (u) => (u > 0.8 ? WHITE : u > 0.6 ? F[6] : u > 0.42 ? F[5] : u > 0.25 ? F[4] : F[3]);
-      const aa = (u) => alpha * (0.3 + 0.7 * u);
-      p.line(xt, yt, xh, yh, col, aa);
-      if (s.hot) p.glowLine(xt, yt, xh, yh, 7, F[5], 0.22 * alpha);
-    }
-
-    // the four-point star at the tip, its long axis on the pierce
+  const drawTipCluster = (p, t, pull) => {
     const arr = clamp((t - (OUT - 0.015)) / 0.05);
     const starK = clamp(1 - pull, 0, 1) * arr;
     if (starK > 0.02) {
@@ -222,15 +154,12 @@ export function create(o) {
       p.circle(TX, TY, 2.3, WHITE);
       p.px(TX, TY, WHITE);
     }
-
-    // the point lights up when it arrives
     const fl = clamp(1 - (t - OUT) / 0.06, 0, 1);
     if (t >= OUT && fl > 0) p.glow(TX, TY, 16, WHITE, 0.5 * fl);
     if (starK > 0.02) {
       p.glow(TX, TY, 30, F[4], 0.3 * starK);
       p.glow(TX, TY, 13, mix(F[5], WHITE, 0.4), 0.42 * starK);
     }
-    // the twinkle points around it while it holds
     for (const w of TWINKLES) {
       const age = t - w.t0;
       if (age <= 0 || age >= w.life) continue;
@@ -240,8 +169,6 @@ export function create(o) {
       p.dot(x + 1, y, F[6], k * 0.6);
       p.dot(x, y + 1, F[6], k * 0.6);
     }
-
-    // sparks thrown off the point, falling
     for (const s of SPARKS) {
       const age = t - s.t0;
       if (age <= 0 || age >= s.life) continue;
@@ -253,16 +180,12 @@ export function create(o) {
       p.line(x - (vx / sp) * len, y - (vy / sp) * len, x, y, k > 0.6 ? WHITE : F[5]);
       p.glow(x, y, 3, F[5], 0.35 * k);
     }
-
-    // motes drifting off the point
     for (const m of MOTES) {
       const age = t - m.t0;
       if (age <= 0 || age >= m.life) continue;
       const k = 1 - age / m.life;
       p.dot(m.x + m.vx * age, m.y + m.vy * age - 10 * age * age, F[5], k * 0.8);
     }
-
-    // slow embers off the point, cooling as they drift
     for (let i = 0; i < DRIFT.length; i++) {
       const e = DRIFT[i], age = t - e.t0;
       if (age <= 0 || age >= e.life) continue;
@@ -274,22 +197,169 @@ export function create(o) {
       if (k > 0.45) p.dot(x + 0.7, y + 0.5, mix(c, WHITE, 0.3), 0.5 * k);
       if (i % 3 === 0) p.glow(x, y, 3, F[5], 0.14 * k);
     }
-
-    // the point hangs for a moment after the pull, cooling to a pale speck
     if (t > PULL_END) {
       const k = clamp(1 - (t - PULL_END) / 0.24);
       if (k > 0) { p.dot(TX, TY, k > 0.5 ? F[6] : F[5], k); p.glow(TX, TY, 6, F[5], 0.16 * k); }
     }
+  };
 
-    // the hand catches the light as the point starts
-    if (t < 0.05) {
-      const k = 1 - t / 0.05;
-      p.glow(HX, HY, 8, F[5], 0.5 * k);
-      p.dot(HX, HY, WHITE, k);
-      p.dot(HX + 1, HY, F[6], k * 0.6);
-      p.dot(HX - 1, HY, F[6], k * 0.6);
-      p.dot(HX, HY - 1, F[6], k * 0.6);
+  const drawHandGlint = (p, t) => {
+    if (t >= 0.05) return;
+    const k = 1 - t / 0.05;
+    p.glow(HX, HY, 8, F[5], 0.5 * k);
+    p.dot(HX, HY, WHITE, k);
+    p.dot(HX + 1, HY, F[6], k * 0.6);
+    p.dot(HX - 1, HY, F[6], k * 0.6);
+    p.dot(HX, HY - 1, F[6], k * 0.6);
+  };
+
+  const draw = (p, tt, opts) => {
+    const tNow = tt ?? T;
+    if (tNow >= D) return;
+    const t = Math.max(0, tNow), pull = pullAt(t), alpha = clamp(1 - pull, 0, 1);
+    const part = opts?.part;
+    if (part === "floor-decal") {
+      const rk = clamp((t - OUT) / 0.25);
+      if (rk > 0 && rk < 1) {
+        bandFloor(p, FX, FY, 3 + 9 * ease.outCubic(rk), Math.max(0.9, 2.6 * (1 - rk)), (1 - rk), [F[2], F[3], F[4], F[6]], () => true);
+        const rx = 8 + 7 * rk, ry = rx * FL;
+        p.shade(FX - rx, FY - ry, FX + rx, FY + ry, (x, y, out) => {
+          const d = Math.hypot((x - FX) / rx, (y - FY) / ry);
+          if (d >= 1) return;
+          const f = 1 - d;
+          out.l = mix(F[4], F[6], f); out.k = 0.22 * (1 - rk) * f * f;
+        });
+      }
+      if (t > 0) {
+        const fade = clamp(1 - t / 0.5, 0, 1);
+        if (fade > 0) for (const b of GRIT) {
+          const [u, v, h] = tossAt(b, t);
+          if (h > 0.4) continue;
+          const [x, y] = P(u, v, 0);
+          p.dot(x, y, b.c, fade);
+        }
+      }
+      return;
     }
+    if (part === "air-3d" && opts.floorProject) {
+      const fp = opts.floorProject;
+      const fpUV = (u, v) => fp(u * ax - v * az, u * az + v * ax);
+      const prevDepth = p.depthByte;
+      for (const l of LINES) {
+        const age = t - l.t0;
+        if (age <= 0 || age >= l.life) continue;
+        const k = 1 - age / l.life, u = l.u0 + l.sp * age;
+        for (let j = 0; j < 3; j++) {
+          const ua = u - j * 7.2, ub = ua - 3.6;
+          const p1 = fpUV(ua, l.v0), p2 = fpUV(ub, l.v0);
+          if (!p1 || !p2) continue;
+          setDepth(p, (p1.dvz + p2.dvz) * 0.5);
+          p.line(p1.x, p1.y - l.h0, p2.x, p2.y - l.h0, j === 0 ? F[6] : F[4], k * (0.62 - j * 0.16));
+        }
+      }
+      const live = [];
+      for (const d of DUSTS) {
+        const age = t - d.t0;
+        if (age <= 0 || age >= d.life) continue;
+        const [u, v, h] = puffAt(d, age), pt = fpUV(u, v);
+        if (!pt) continue;
+        live.push({ pt, d, age, y: pt.y - h });
+      }
+      live.sort((a, b) => b.pt.dvz - a.pt.dvz);
+      for (const { pt, d, age, y } of live) {
+        const k = age / d.life, r = d.r0 + d.r1 * ease.outCubic(clamp(age / 0.1));
+        const a = Math.min(0.34, d.a * Math.pow(1 - k, 1.5) * clamp(age / 0.03) * 1.8);
+        if (a > 0.01) { setDepth(p, pt.dvz); soft(p, pt.x, y, r, ST.dust, a); }
+      }
+      if (t > 0) {
+        const fade = clamp(1 - t / 0.5, 0, 1);
+        if (fade > 0) for (const b of GRIT) {
+          const [u, v, h] = tossAt(b, t);
+          if (h <= 0.4) continue;
+          const pt = fpUV(u, v);
+          if (!pt) continue;
+          setDepth(p, pt.dvz);
+          p.dot(pt.x, pt.y - h, b.c, fade);
+        }
+      }
+      for (const s of STREAKS) {
+        let fh = headF(s, t), ft = 0;
+        if (pull > 0) { ft = fh * pull; fh *= 1 + 0.02 * pull; }
+        if (fh - ft < 0.012) continue;
+        const pT = fpUV(lerp(U0, s.uEnd, ft), s.vOff * (1 - ft));
+        const pH = fpUV(lerp(U0, s.uEnd, fh), s.vOff * (1 - fh));
+        if (!pT || !pH) continue;
+        const yt = pT.y - (HIP + s.hOff * (1 - ft)), yh = pH.y - (HIP + s.hOff * (1 - fh));
+        setDepth(p, (pT.dvz + pH.dvz) * 0.5);
+        const col = (u) => (u > 0.8 ? WHITE : u > 0.6 ? F[6] : u > 0.42 ? F[5] : u > 0.25 ? F[4] : F[3]);
+        const aa = (u) => alpha * (0.3 + 0.7 * u);
+        p.line(pT.x, yt, pH.x, yh, col, aa);
+        if (s.hot) p.glowLine(pT.x, yt, pH.x, yh, 7, F[5], 0.22 * alpha);
+      }
+      const tPt = fpUV(TIP, 0);
+      if (tPt) shiftAt(p, tPt.x - FX, tPt.y - FY, tPt.dvz, () => drawTipCluster(p, t, pull));
+      const hPt = fpUV(U0, 0);
+      if (hPt) shiftAt(p, hPt.x - U0 * ax, hPt.y - U0 * az * FL, hPt.dvz, () => drawHandGlint(p, t));
+      p.depthByte = prevDepth;
+      return;
+    }
+
+    // 2D fallback
+    for (const l of LINES) {
+      const age = t - l.t0;
+      if (age <= 0 || age >= l.life) continue;
+      const k = 1 - age / l.life;
+      const u = l.u0 + l.sp * age;
+      for (let j = 0; j < 3; j++) {
+        const ua = u - j * 7.2, ub = ua - 3.6;
+        const [x1, y1] = P(ua, l.v0, l.h0), [x2, y2] = P(ub, l.v0, l.h0);
+        p.line(x1, y1, x2, y2, j === 0 ? F[6] : F[4], k * (0.62 - j * 0.16));
+      }
+    }
+    const rk = clamp((t - OUT) / 0.25);
+    if (rk > 0 && rk < 1) {
+      bandFloor(p, FX, FY, 3 + 9 * ease.outCubic(rk), Math.max(0.9, 2.6 * (1 - rk)), (1 - rk), [F[2], F[3], F[4], F[6]], () => true);
+      const rx = 8 + 7 * rk, ry = rx * FL;
+      p.shade(FX - rx, FY - ry, FX + rx, FY + ry, (x, y, out) => {
+        const d = Math.hypot((x - FX) / rx, (y - FY) / ry);
+        if (d >= 1) return;
+        const f = 1 - d;
+        out.l = mix(F[4], F[6], f); out.k = 0.22 * (1 - rk) * f * f;
+      });
+    }
+    const live = [];
+    for (const d of DUSTS) {
+      const age = t - d.t0;
+      if (age <= 0 || age >= d.life) continue;
+      const [u, v, h] = puffAt(d, age), [x, y] = P(u, v, h);
+      live.push([y, d, age, x]);
+    }
+    live.sort((a, b) => a[0] - b[0]);
+    for (const [y, d, age, x] of live) {
+      const k = age / d.life, r = d.r0 + d.r1 * ease.outCubic(clamp(age / 0.1));
+      const a = Math.min(0.34, d.a * Math.pow(1 - k, 1.5) * clamp(age / 0.03) * 1.8);
+      if (a > 0.01) soft(p, x, y, r, ST.dust, a);
+    }
+    if (t > 0) {
+      const fade = clamp(1 - t / 0.5, 0, 1);
+      for (const b of GRIT) {
+        const [u, v, h] = tossAt(b, t), [x, y] = P(u, v, h);
+        p.dot(x, y, b.c, fade);
+      }
+    }
+    for (const s of STREAKS) {
+      let fh = headF(s, t), ft = 0;
+      if (pull > 0) { ft = fh * pull; fh *= 1 + 0.02 * pull; }
+      if (fh - ft < 0.012) continue;
+      const at = (f) => P(lerp(U0, s.uEnd, f), s.vOff * (1 - f), HIP + s.hOff * (1 - f));
+      const [xt, yt] = at(ft), [xh, yh] = at(fh);
+      const col = (u) => (u > 0.8 ? WHITE : u > 0.6 ? F[6] : u > 0.42 ? F[5] : u > 0.25 ? F[4] : F[3]);
+      const aa = (u) => alpha * (0.3 + 0.7 * u);
+      p.line(xt, yt, xh, yh, col, aa);
+      if (s.hot) p.glowLine(xt, yt, xh, yh, 7, F[5], 0.22 * alpha);
+    }
+    drawTipCluster(p, t, pull);
+    drawHandGlint(p, t);
   };
 
   return { update(dt) { T += dt; }, draw };

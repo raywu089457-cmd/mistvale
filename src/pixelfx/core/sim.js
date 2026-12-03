@@ -40,7 +40,15 @@ export class Particles {
   }
   /** delay: seconds before it appears; flag: PF bits. col 0 lets FIRE and SMOKE use their own ramps. */
   spawn(k, x, y, vx, vy, life, col = WHITE, size = 1, delay = 0, flag = 0) {
-    this.list.push({ k, x, y, vx, vy, life, max: life, col: col ? hex(col) : 0, size, seed: this.R.next() * 100, delay, flag });
+    const q = { k, x, y, vx, vy, life, max: life, col: col ? hex(col) : 0, size, seed: this.R.next() * 100, delay, flag };
+    this.list.push(q);
+    return q;
+  }
+  /** Spawn tagged with a 2:1 floor anchor (fx, fz) so 3D terrain projection shifts it onto undulating ground. */
+  spawnAt(fx, fz, k, x, y, vx, vy, life, col = WHITE, size = 1, delay = 0, flag = 0) {
+    const q = this.spawn(k, x, y, vx, vy, life, col, size, delay, flag);
+    q.fx = fx; q.fz = fz;
+    return q;
   }
   get count() {
     return this.list.length;
@@ -57,7 +65,8 @@ export class Particles {
       if ((p.life -= dt) <= 0) {
         if (p.k === P.FIRE && p.flag & PF.SMOKES) {
           const big = p.flag & PF.BIG;
-          this.spawn(P.SMOKE, p.x, p.y, p.vx * 0.6, p.vy * 0.6 - 6, big ? R.range(1.3, 2.3) : R.range(0.8, 1.4), 0, p.size * (big ? 0.85 : 0.7), 0, big ? PF.BIG : 0);
+          const child = this.spawn(P.SMOKE, p.x, p.y, p.vx * 0.6, p.vy * 0.6 - 6, big ? R.range(1.3, 2.3) : R.range(0.8, 1.4), 0, p.size * (big ? 0.85 : 0.7), 0, big ? PF.BIG : 0);
+          if (p.fx !== undefined) { child.fx = p.fx; child.fz = p.fz; }
         }
         this.list.splice(i, 1);
         continue;
@@ -85,11 +94,14 @@ export class Particles {
           // a burning chunk: arcs, trails flame, and starts a little fire where it lands
           p.vy += GRAVITY * 0.8 * dt;
           p.vx -= p.vx * 0.9 * dt;
-          if (R.chance(0.9 * Math.min(1, dt * 60))) this.spawn(P.FIRE, p.x, p.y, p.vx * 0.1 + R.range(-7, 7), p.vy * 0.1 - 10, R.range(0.16, 0.32), 0, R.range(0.9, 1.7) * (0.5 + (p.life / p.max) * 0.6), 0, R.chance(0.4) ? PF.SMOKES : 0);
+          if (R.chance(0.9 * Math.min(1, dt * 60))) {
+            const tr = this.spawn(P.FIRE, p.x, p.y, p.vx * 0.1 + R.range(-7, 7), p.vy * 0.1 - 10, R.range(0.16, 0.32), 0, R.range(0.9, 1.7) * (0.5 + (p.life / p.max) * 0.6), 0, R.chance(0.4) ? PF.SMOKES : 0);
+            if (p.fx !== undefined) { tr.fx = p.fx; tr.fz = p.fz; }
+          }
           const g = this.ground(p.x), ny = p.y + p.vy * dt;
           p.x += p.vx * dt;
           if (p.vy > 0 && p.y <= g && ny >= g) {
-            this.onLand?.(p.x, g);
+            this.onLand?.(p.x, g, p);
             this.list.splice(i, 1);
           } else p.y = ny;
           continue;
@@ -135,11 +147,26 @@ export class Particles {
       p.y += p.vy * dt;
     }
   }
-  draw(p, layer) {
+  draw(p, layer, fp = null) {
+    const prevDepth = p.depthByte;
     for (const q of this.list) {
       if (q.delay > 0) continue;
       if (layer && (SOFT.has(q.k) || q.flag & PF.BACK ? "back" : "front") !== layer) continue;
-      const k = q.life / q.max, x = q.x, y = q.y, sp = Math.hypot(q.vx, q.vy) || 1, ux = q.vx / sp, uy = q.vy / sp;
+      let x = q.x, y = q.y;
+      if (q._depthByte && p.D) {
+        p.depthByte = q._depthByte;
+      } else if (fp) {
+        if (q.fx !== undefined) {
+          const pt = fp(q.fx, q.fz);
+          if (!pt) continue;
+          x += pt.x - q.fx;
+          y += pt.y - q.fz * 0.5;
+          if (p.D) p.depthByte = Math.max(1, Math.min(255, Math.round(128 + pt.dvz * 20)));
+        } else if (p.D) {
+          p.depthByte = 128;
+        }
+      }
+      const k = q.life / q.max, sp = Math.hypot(q.vx, q.vy) || 1, ux = q.vx / sp, uy = q.vy / sp;
       switch (q.k) {
         case P.SPARK: {
           const S = this.sparks, head = k > 0.6 ? S[0] : k > 0.3 ? S[1] : S[2], len = Math.min(9, 1 + sp * 0.022);
@@ -232,6 +259,7 @@ export class Particles {
         }
       }
     }
+    p.depthByte = prevDepth;
   }
 }
 
@@ -346,16 +374,37 @@ export class Lights {
     this.list = [];
   }
   add(x, y, r, color, k, life) {
-    this.list.push({ x, y, r, color: hex(color), k, life, max: life });
+    const l = { x, y, r, color: hex(color), k, life, max: life };
+    this.list.push(l);
+    return l;
+  }
+  addAt(fx, fz, x, y, r, color, k, life) {
+    const l = this.add(x, y, r, color, k, life);
+    l.fx = fx; l.fz = fz;
+    return l;
   }
   update(dt) {
     for (let i = this.list.length - 1; i >= 0; i--) if ((this.list[i].life -= dt) <= 0) this.list.splice(i, 1);
   }
-  draw(p) {
+  draw(p, fp = null) {
+    const prevDepth = p.depthByte;
     for (const l of this.list) {
+      let x = l.x, y = l.y;
+      if (fp) {
+        if (l.fx !== undefined) {
+          const pt = fp(l.fx, l.fz);
+          if (!pt) continue;
+          x += pt.x - l.fx;
+          y += pt.y - l.fz * 0.5;
+          if (p.D) p.depthByte = Math.max(1, Math.min(255, Math.round(128 + pt.dvz * 20)));
+        } else if (p.D) {
+          p.depthByte = 128;
+        }
+      }
       const k = l.life / l.max;
-      p.glow(l.x, l.y, l.r * (0.55 + 0.45 * k), l.color, l.k * k * k);
+      p.glow(x, y, l.r * (0.55 + 0.45 * k), l.color, l.k * k * k);
     }
+    p.depthByte = prevDepth;
   }
 }
 

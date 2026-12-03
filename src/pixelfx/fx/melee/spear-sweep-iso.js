@@ -12,7 +12,7 @@
 //     depth like the rest of the library's iso rewrites.
 // 1 px = 1 character sprite px. aim is a floor angle: 0 = screen right, PI/2 = down the screen toward the viewer.
 import { Rng, fit, clamp, smooth, ease, TAU, WHITE, sparkle, hex } from "../../core/index.js";
-import { FLOOR, bandFloor, ringNoise } from "../_iso.js";
+import { FLOOR, bandFloor, ringNoise, setDepth, shiftAt } from "../_iso.js";
 import { swing, onSwing, trace, glowAlong, stone } from "./_lib.js";
 
 export const meta = {
@@ -23,7 +23,7 @@ export const meta = {
   origin: [100, 150],
   duration: 0.62,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: {
@@ -338,15 +338,138 @@ export function create(o) {
 
   return {
     update(dt) { T += dt; },
-    drawBack(p, tt) {
+    drawBack(p, tt, opts) {
+      if (opts?.part) return;
       const t = Math.min(tt ?? T, D);
       if (t >= D) return;
       behind(p, t);
       backT = t;
     },
-    draw(p, tt) {
+    draw(p, tt, opts) {
       const t = Math.min(tt ?? T, D);
       if (t >= D) return;
+      const part = opts?.part;
+      if (part === "floor-decal") {
+        dustArc(p, t, -1);
+        dustArc(p, t, 1);
+        tipRing(p, t, true);
+        tipRing(p, t, false);
+        const u = t - T0;
+        if (u > 0 && u < SWEEP + 0.12) {
+          const U = head(t), k = 1 - clamp(u / (SWEEP + 0.12));
+          const [fx, fy] = onSwing(AF, AF.R, U);
+          p.glow(fx, fy, 14, C[3], 0.16 * k);
+        }
+        for (const list of [GRIT, SHV]) {
+          for (const q of list) {
+            const age = t - q.t0;
+            if (age < q.t1 || age > q.life) continue;
+            const [uu, vv, h] = tossAt(q, Math.min(age, q.end)), [x, y] = P(uu, vv, h);
+            if (y < 27) p.dot(x, y, q.c, 0.45 * (1 - clamp(age / q.life)));
+          }
+        }
+        for (const list of [SPARK, TIP]) {
+          for (const q of list) {
+            const age = t - q.t0;
+            if (age < 0 || age >= q.life) continue;
+            const y = q.y + q.vy * age + 0.5 * 560 * age * age, floorY = q.z * FL;
+            if (y >= floorY && y < 27) p.dot(q.x + q.vx * age, floorY, C[4], 0.5 * (1 - age / q.life));
+          }
+        }
+        return;
+      }
+      if (part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject, o0 = fp(0, 0);
+        const fpUV = (u, v) => fp(u * ax - v * az, u * az + v * ax);
+        const items = [];
+        if (o0) {
+          items.push({
+            dvz: o0.dvz + 0.12,
+            draw: () => shiftAt(p, o0.x, o0.y, o0.dvz + 0.12, () => {
+              trail(p, t, -1);
+              ghost(p, t, -1, 0.018);
+              ghost(p, t, -1, 0.036);
+              shaft(p, t, -1);
+              glint(p, t, -1);
+              tipHit(p, t, -1);
+            }),
+          });
+          items.push({
+            dvz: o0.dvz - 0.12,
+            draw: () => shiftAt(p, o0.x, o0.y, o0.dvz - 0.12, () => {
+              trail(p, t, 1);
+              ghost(p, t, 1, 0.018);
+              ghost(p, t, 1, 0.036);
+              shaft(p, t, 1);
+              glint(p, t, 1);
+              tipHit(p, t, 1);
+            }),
+          });
+        }
+        const uSweep = t - T0;
+        if (uSweep > 0 && uSweep < SWEEP + 0.12) {
+          const U = head(t), k = 1 - clamp(uSweep / (SWEEP + 0.12)), a = aim - HALF + U;
+          const gPt = fp(Math.cos(a) * (RT - 5), Math.sin(a) * (RT - 5));
+          if (gPt) items.push({ dvz: gPt.dvz, draw: () => { setDepth(p, gPt.dvz); p.glow(gPt.x, gPt.y - HIP, 30, C[3], 0.4 * k); } });
+        }
+        for (const list of [DUST, WAKE]) {
+          for (const d of list) {
+            const age = t - d.t0;
+            if (age < 0 || age > d.life) continue;
+            const [uu, vv, h] = puffAt(d, age), pt = fpUV(uu, vv);
+            if (!pt) continue;
+            const k = age / d.life, r = d.r0 + d.r1 * ease.outCubic(clamp(age / 0.12));
+            const a = Math.min(0.3, d.a * Math.pow(1 - k, 1.5) * clamp(age / 0.03) * 1.6);
+            if (a > 0.01) items.push({ dvz: pt.dvz, draw: () => { setDepth(p, pt.dvz); p.disc(pt.x, pt.y - h, r, d.c, a); } });
+          }
+        }
+        for (const list of [GRIT, SHV]) {
+          for (const q of list) {
+            const age = t - q.t0;
+            if (age < 0 || age >= q.t1 || age > q.life) continue;
+            const [uu, vv, h] = tossAt(q, age), pt = fpUV(uu, vv);
+            if (!pt) continue;
+            const [u2, v2, h2] = tossAt(q, Math.max(0, age - 0.012)), pt2 = fpUV(u2, v2);
+            const k = 1 - clamp(age / q.life);
+            items.push({
+              dvz: pt.dvz,
+              draw: () => {
+                setDepth(p, pt.dvz);
+                const x = pt.x, y = pt.y - h;
+                p.px(x, y, k > 0.75 ? WHITE : q.c);
+                if (pt2) p.dot(pt2.x, pt2.y - h2, C[4], 0.5 * k);
+                if (k > 0.6) p.glow(x, y, 3, C[4], 0.16 * k);
+              },
+            });
+          }
+        }
+        for (const list of [SPARK, TIP]) {
+          for (const q of list) {
+            const age = t - q.t0;
+            if (age < 0 || age >= q.life) continue;
+            const y2d = q.y + q.vy * age + 0.5 * 560 * age * age, floorY = q.z * FL;
+            if (y2d >= floorY || y2d > 27) continue;
+            const pt = fp(q.x, q.z);
+            if (!pt) continue;
+            const u = age / q.life, k = 1 - u, vx = q.vx, vy = q.vy + 560 * age, l = Math.hypot(vx, vy) || 1, len = Math.min(4, 1 + l * 0.02);
+            const px = pt.x + q.vx * age, py = pt.y - HIP + q.vy * age + 0.5 * 560 * age * age;
+            items.push({
+              dvz: pt.dvz,
+              draw: () => {
+                setDepth(p, pt.dvz);
+                p.px(px, py, u < 0.35 ? WHITE : q.c);
+                p.dot(px - (vx / l) * len, py - (vy / l) * len, C[4], 0.55 * k);
+              },
+            });
+          }
+        }
+        items.sort((a, b) => b.dvz - a.dvz);
+        const prevDepth = p.depthByte;
+        for (const it of items) it.draw();
+        p.depthByte = prevDepth;
+        return;
+      }
+      // 2D fallback
       if (backT !== t) behind(p, t);
       backT = -1e9;
       front(p, t);

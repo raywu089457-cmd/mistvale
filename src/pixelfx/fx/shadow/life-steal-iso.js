@@ -9,7 +9,7 @@
 //     one leaves the crimson flash at the target and dies into the warm glow at the caster.
 // 1 px = 1 character sprite px (32 x 16 px floor tiles). The hero is 38 px tall.
 import { Rng, fit, clamp, smooth, TAU } from "../../core/index.js";
-import { ringNoise } from "../_iso.js";
+import { ringNoise, setDepth } from "../_iso.js";
 
 
 export const meta = {
@@ -20,7 +20,7 @@ export const meta = {
   origin: [100, 100],
   duration: 1.2,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: {
@@ -53,7 +53,7 @@ function softEllipse(p, cx, cy, rx, ry, c, a) {
 export function create(o) {
   const C = fit(o.palette, 8), R = new Rng(o.seed ?? 12);
   const aim = o.aim ?? 0, ax = Math.cos(aim), az = Math.sin(aim);
-  const FX = ax * REACH, FY = az * REACH * FL;       // the target's feet, in screen space
+  const FX = ax * REACH, FZ = az * REACH, FY = FZ * FL;       // the target's feet, in screen space
   const TX = FX, TY = FY - CHEST;                    // the target's chest (where the soul leaves)
   const CX = 0, CY = -CHEST;                         // the caster's chest (where it lands)
   // the tether: a quadratic that sags a little on the way, so it is a line through the air, not a rod
@@ -234,8 +234,176 @@ export function create(o) {
     update(dt) {
       t += dt;
     },
-    draw(p) {
+    draw(p, tt, opts) {
       if (t >= D - 1e-6) return;
+      if (opts?.part === "floor-decal") {
+        const grow = smooth(0.03, 0.24, t), fade = 1 - smooth(0.92, 1.14, t);
+        if (fade > 0) {
+          const rx = (5 + 13 * grow) * (0.35 + 0.65 * fade);
+          p.shade(FX - rx - 2, FY - rx * FL - 2, FX + rx + 2, FY + rx * FL + 2, (x, y) => {
+            const dx = x + 0.5 - FX, dy = (y + 0.5 - FY) / FL, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+            const e = rx * (0.84 + 0.18 * ringNoise(a, 3.4, 17));
+            if (d > e) return;
+            return d > e * 0.7 ? C[1] : C[0];
+          });
+          for (const q of CRACKS) {
+            const age = t - q.t0;
+            if (age < 0) continue;
+            const k = clamp(age / 0.42);
+            if (k >= 1) continue;
+            const ca = Math.cos(q.a), sa = Math.sin(q.a) * FL, l = q.l * (0.55 + 0.45 * k) * (0.4 + 0.6 * fade);
+            p.line(FX + ca * 3, FY + sa * 3, FX + ca * l, FY + sa * l, (u) => (u < 0.55 ? C[4] : C[2]), 1);
+          }
+          const beat = 0.7 + 0.3 * Math.sin(t * 13), hot = beat > 0.82;
+          annulus(p, FX, FY, rx * 0.96, 1.8, (d) => (d > 0.99 - 2 / (rx * 0.96) ? (hot ? C[4] : C[3]) : C[2]));
+          p.glow(FX, FY, rx * 0.8, C[3], 0.14 * grow * fade);
+        }
+        const fAge = t - 0.13;
+        if (fAge >= 0) {
+          const k = clamp(fAge / 0.26);
+          if (k < 1) {
+            const rr = 4 + 20 * (1 - Math.pow(1 - k, 2)), th = Math.max(2, 1.6 * (1 - k) + 0.8);
+            annulus(p, FX, FY, rr, th, (d) => (d > 0.99 - Math.min(1.6, th) / rr ? (k < 0.4 ? C[5] : C[4]) : C[2]));
+          }
+        }
+        const wOn = (1 - smooth(0.96, 1.14, t)) * smooth(0.14, 0.4, t);
+        if (wOn > 0) {
+          const beat = 0.75 + 0.25 * Math.sin(t * 14), g = 0.35 + 0.65 * smooth(0.32, 0.72, t);
+          softEllipse(p, CX, 0, 5 + 6 * g, (5 + 6 * g) * FL, C[2], 0.5 * g * wOn * beat);
+          p.glow(CX, 0, 6 + 6 * g, C[3], 0.16 * g * wOn);
+        }
+        return;
+      }
+      if (opts?.part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject;
+        const pC = fp(0, 0), pT = fp(FX, FZ);
+        if (!pC || !pT) return;
+        const prevD = p.depthByte;
+        const tx3 = pT.x, ty3 = pT.y - CHEST, cx3 = pC.x, cy3 = pC.y - CHEST;
+        const bx3 = (tx3 + cx3) / 2, by3 = (ty3 + cy3) / 2 + 7;
+        const bez3 = (s) => {
+          const u = 1 - s;
+          return [
+            u * u * tx3 + 2 * u * s * bx3 + s * s * cx3,
+            u * u * ty3 + 2 * u * s * by3 + s * s * cy3,
+            pT.dvz * (1 - s) + pC.dvz * s,
+          ];
+        };
+        const grow = smooth(0.03, 0.24, t), fade = 1 - smooth(0.92, 1.14, t);
+        if (fade > 0) {
+          setDepth(p, pT.dvz);
+          p.glow(pT.x, pT.y - 10, 7 + 8 * grow, C[4], 0.2 * grow * fade * (1 - smooth(0.5, 0.9, t)));
+        }
+        // tether
+        const on = smooth(0.05, 0.14, t) * (1 - smooth(0.98, 1.12, t));
+        if (on > 0.02) {
+          const N = 44;
+          let px = 0, py = 0;
+          for (let i = 0; i <= N; i++) {
+            const s = i / N, [x, y, dvz] = bez3(s);
+            const wob = Math.sin(s * 11 - t * 13) * 0.9 * Math.sin(Math.PI * s);
+            const xx = x + wob * 0.6, yy = y + wob;
+            if (i > 0) {
+              setDepth(p, dvz);
+              p.line(px, py + 1, xx, yy + 1, C[2], 1);
+              p.line(px, py, xx, yy, C[3], 1);
+            }
+            px = xx; py = yy;
+          }
+          for (let i = 0; i <= N; i += 2) {
+            const s = i / N, [x, y, dvz] = bez3(s);
+            const wob = Math.sin(s * 11 - t * 13) * 0.9 * Math.sin(Math.PI * s);
+            setDepth(p, dvz);
+            p.px(x + wob * 0.6, y + wob - 1, i % 4 ? C[4] : C[5]);
+          }
+          for (let i = 0; i < 3; i++) {
+            const s0 = 1 - ((t * 0.72 + i / 3) % 1);
+            for (let j = 0; j < 5; j++) {
+              const s = clamp(s0 - j * 0.022, 0, 1), [x, y, dvz] = bez3(s);
+              setDepth(p, dvz - 0.02);
+              p.px(x, y - 1, j === 0 ? C[6] : j < 3 ? C[4] : C[3]);
+            }
+          }
+        }
+        // flash at target chest
+        const fAge = t - 0.13;
+        if (fAge >= 0) {
+          const k = clamp(fAge / 0.26), f = Math.pow(1 - k, 1.5);
+          if (f > 0) {
+            const L = 4 + 16 * (1 - k);
+            setDepth(p, pT.dvz - 0.04);
+            p.glow(tx3, ty3, 8 + 18 * (1 - k), C[4], 0.5 * f);
+            p.disc(tx3, ty3, 1 + 5 * (1 - k), C[5], f);
+            p.disc(tx3, ty3, 1 + 2.4 * (1 - k), C[7], Math.min(1, f * 1.4));
+            for (let i = 0; i < 6; i++) {
+              const a = (i / 6) * TAU + 0.4, len = i % 2 ? L * 0.55 : L;
+              p.line(tx3, ty3, tx3 + Math.cos(a) * len, ty3 + Math.sin(a) * len * 0.8,
+                (u) => (u < 0.4 ? C[7] : u < 0.75 ? C[5] : C[4]), 1);
+            }
+          }
+        }
+        // wisps along tether
+        for (const q of WISPS) {
+          const age = t - q.t0;
+          if (age <= 0 || age >= q.dur) continue;
+          const u = age / q.dur, s = 1 - u;
+          if (u < 0.06 || u > 0.94) continue;
+          const dot = q.big ? 1 : 0;
+          for (let j = 3; j >= 0; j--) {
+            const ss = clamp(s + j * 0.032, 0, 1), [x, y, dvz] = bez3(ss);
+            const y2 = y + Math.sin(ss * 14 + q.ph) * q.off * 0.6;
+            setDepth(p, dvz - 0.03);
+            if (j === 0) {
+              p.light(x, y2, C[5], 0.4 * (0.6 + 0.4 * (1 - u)));
+              p.px(x, y2, C[7]); p.px(x, y2 - 1, C[7]);
+              if (dot) { p.px(x + 1, y2 - 1, C[6]); p.px(x - 1, y2, C[6]); }
+            } else if (j === 1) { p.px(x, y2, C[6]); p.px(x, y2 - 1, C[5]); }
+            else p.px(x, y2, j === 2 ? C[5] : C[4]);
+          }
+        }
+        // welcome at caster chest
+        const wOn = (1 - smooth(0.96, 1.14, t)) * smooth(0.14, 0.4, t);
+        if (wOn > 0) {
+          const beat = 0.75 + 0.25 * Math.sin(t * 14), g = 0.35 + 0.65 * smooth(0.32, 0.72, t);
+          setDepth(p, pC.dvz - 0.04);
+          p.glow(cx3, cy3 - 2, 17 + 9 * g, C[2], 0.3 * g * wOn * beat);
+          p.glow(cx3, cy3 - 2, 9 + 6 * g, C[3], 0.45 * g * wOn * beat);
+          p.glow(cx3, cy3 - 2, 4 + 3.5 * g, C[4], 0.4 * g * wOn);
+          p.glow(cx3, cy3 - 2, 1.6 + 2.2 * g, C[5], 0.35 * g * wOn * beat);
+          p.disc(cx3, cy3 - 2, 1.2 + 1.8 * g, C[6], 0.8 * g * wOn * beat);
+          for (let i = 0; i < 7; i++) {
+            const a = i * (TAU / 7) + t * 1.4, len = (5 + 7 * g) * (i % 2 ? 0.6 : 1);
+            p.px(cx3 + Math.cos(a) * len, cy3 - 2 + Math.sin(a) * len * 0.8, i % 2 ? C[3] : C[4]);
+          }
+          for (let i = 0; i < 5; i++) {
+            const a = t - 0.42 - i * 0.1;
+            if (a < 0 || a > 0.22) continue;
+            const k = a / 0.22, ang = i * 1.9 + a * 6;
+            p.px(cx3 + Math.cos(ang) * (3 + 4 * k), cy3 - 2 - 3 * k - Math.sin(ang) * 2, k < 0.4 ? C[5] : C[4]);
+          }
+          for (const q of HEAL) {
+            const a = t - q.t0;
+            if (a < 0 || a > q.life) continue;
+            const k = a / q.life, pt = fp(q.x, q.z);
+            if (!pt) continue;
+            const y = pt.y - q.vh * a - 2;
+            if (y < cy3 + 2) continue;
+            setDepth(p, pt.dvz);
+            const x = pt.x + Math.sin(a * 9 + q.ph) * 3;
+            p.px(x, y, k < 0.5 ? C[5] : C[4]);
+            if (k < 0.3) p.light(x, y, C[4], 0.12 * wOn);
+          }
+        }
+        const air = 0.5 * smooth(0.16, 0.5, t) * (1 - smooth(0.9, 1.12, t));
+        if (air > 0) {
+          setDepth(p, (pT.dvz + pC.dvz) * 0.5);
+          p.glow((tx3 + cx3) / 2, (ty3 + cy3) / 2 - 2, 26, C[2], 0.1 * air);
+          setDepth(p, pT.dvz);
+          p.glow(tx3, ty3, 12, C[3], 0.1 * air);
+        }
+        p.depthByte = prevD;
+        return;
+      }
       ground(p);
       tether(p);
       flash(p);

@@ -16,7 +16,7 @@
 // (https://www.spritefusion.com/pixel-art-vfx/explosion), MIT License, Copyright (c) 2026 Hugo Duprez.
 import { Rng, fit, clamp, smooth, ease, TAU, WHITE, hex, mix } from "../../core/index.js";
 import { stone, rock, rockShape, SOOT, dustRing } from "./_lib.js";
-import { scorchFloor, bandFloor, floorShadow } from "../_iso.js";
+import { scorchFloor, bandFloor, floorShadow, setDepth, shiftAt } from "../_iso.js";
 import { pnoise, soft } from "../fire/_lib.js";
 
 export const meta = {
@@ -27,7 +27,7 @@ export const meta = {
   origin: [150, 178],
   duration: 3.2,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: ["#2a1712", "#5e2c1c", "#a4502a", "#e8893a", "#ffc764", "#fff0b4", "#ffffff"], stone: "#4a3f69", reach: 104, seed: 5 },
@@ -374,15 +374,181 @@ export function create(o) {
         }
       }
     },
-    drawBack(p) {
+    drawBack(p, _tt, opts) {
+      if (opts?.part) return;
       floorLayer(p);
       softDraw(p);
       debris(p, false);
     },
-    draw(p) {
-      debris(p, true);
-      // the impact itself: a white-hot star lying flat in the floor, seen through the dust while it is fresh
+    draw(p, _tt, opts) {
+      const part = opts?.part;
       const H = heat(t);
+      if (part === "floor-decal") {
+        floorLayer(p);
+        for (const q of SPARKS) {
+          if (!q.low) continue;
+          const age = t - q.tb;
+          if (age < 0 || age > q.life) continue;
+          const k = 1 - age / q.life;
+          const x = Math.cos(q.a) * q.sp * age, z = Math.sin(q.a) * q.sp * age;
+          const [sx, sy] = screen(x, z, 0);
+          const [px, py] = screen(x - Math.cos(q.a) * 6, z - Math.sin(q.a) * 6, 0);
+          p.line(px, py, sx, sy, (u) => (u > 0.6 ? WHITE : C[3]), k);
+        }
+        for (const q of GRIT) {
+          if (t > q.life || t < q.land) continue;
+          const [wx, wz] = fly(0, 0, 1, Math.cos(q.a) * q.sp, Math.sin(q.a) * q.sp, q.vh, q.land, 1.2, -427);
+          const [sx, sy] = screen(wx, wz, 0);
+          if (1 - t / q.life < 0.2) continue;
+          p.px(sx, sy, q.c);
+          if (q.s > 1) p.px(sx + (wz >= 0 ? 1 : -1), sy, mix(q.c, 0, 0.35));
+        }
+        if (t < D - 0.04) for (const q of ROCKS) {
+          floorShadow(p, q.x, q.z * FL, 1.4 + q.s * 0.8, SOOT, 0.28 * Math.min(1, q.h / 30) + 0.1);
+        }
+        if (H > 0.12) {
+          const n = 16;
+          for (let i = 0; i < n; i++) {
+            const a = (i / n) * TAU + 0.2, L = (3 + 15 * H) * (i % 2 ? 0.6 : 1);
+            for (let d = 1; d <= L; d++) {
+              const c = Math.cos(a) * d, s2 = Math.sin(a) * d * FL;
+              p.px(c, s2, d < L * 0.4 ? WHITE : d < L * 0.7 ? C[5] : C[4]);
+            }
+          }
+          p.px(Math.cos(t * 31) * 2, Math.sin(t * 27) * FL, WHITE);
+          p.px(-1, -1, C[5]);
+        }
+        return;
+      }
+      if (part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject, o0 = fp(0, 0);
+        const core = [], puffs3D = [];
+        for (const q of PUFFS) {
+          const age = t - q.tb;
+          if (age < 0 || age > q.life) continue;
+          const k = 1 - age / q.life;
+          const [x, z, h] = fly(q.x0, q.z0, 2, 0, 0, q.vh, age, 1.3, 70);
+          const sway = Math.sin(age * 1.7 + q.ph) * (0.5 + 2.6 * age) * (q.core ? 1 : 0.4);
+          const drift = q.dr * age * (q.core ? 1 : 0.6);
+          const fx = x + sway + drift, hh = Math.min(q.hMax, Math.max(0, h)), sz = q.size * (1 + 0.8 * (1 - k));
+          const col = q.lit ? DUST_LIT : DUST_C;
+          if (q.core) {
+            const [sx, sy] = screen(fx, z, hh);
+            core.push({ sx, sy, z, size: sz, k, col, big: true, ph: q.ph });
+          } else {
+            const pt = fp(fx, z);
+            if (pt) puffs3D.push({ pt, sy: pt.y - hh, size: sz, k, col });
+          }
+        }
+        for (const q of BANK) {
+          const age = t - q.tb;
+          if (age < 0 || age > q.life) continue;
+          const k = 1 - age / q.life;
+          const [x, z, h] = fly(Math.cos(q.a) * 8, Math.sin(q.a) * 8, 2, Math.cos(q.a) * q.sp, Math.sin(q.a) * q.sp, 5, age, 2.4, 18);
+          const sway = Math.sin(age * 1.2 + q.ph) * 2.2;
+          const pt = fp(x + Math.cos(q.a) * sway, z);
+          if (pt) puffs3D.push({ pt, sy: pt.y - Math.max(0, h), size: q.size * (1 + 1.0 * (1 - k)), k: k * 0.72, col: st.dust });
+        }
+        for (const d of WALL) {
+          const age = t - d.tb;
+          if (age < 0 || age > 0.55) continue;
+          const k = 1 - age / 0.55;
+          const a = d.a + age * d.spin, rr = Math.min(104, d.r * (1 + age * 0.6));
+          const pt = fp(Math.cos(a) * rr, Math.sin(a) * rr);
+          if (pt) puffs3D.push({ pt, sy: pt.y - (1 + age * 9), size: (2.4 + 3.2 * d.big) * (1 + age * 1.2), k: k * 0.8, col: d.lit ? DUST_LIT : st.dust });
+        }
+        puffs3D.sort((a, b) => b.pt.dvz - a.pt.dvz);
+        const prevDepth = p.depthByte;
+        let coreDrawn = false;
+        const drawCoreCol = () => {
+          if (coreDrawn || !core.length || !o0) return;
+          coreDrawn = true;
+          softs.length = 0;
+          for (const c of core) softs.push(c);
+          shiftAt(p, o0.x, o0.y, o0.dvz, () => cloudDraw(p));
+        };
+        for (const q of puffs3D) {
+          if (o0 && q.pt.dvz < o0.dvz) drawCoreCol();
+          const r = q.size;
+          if (r < 1.4) continue;
+          setDepth(p, q.pt.dvz);
+          const a = Math.min(1, q.k * 3) * 0.42, c = mix(q.col, SOOT, 0.35);
+          soft(p, q.pt.x, q.sy, r * 1.05, c, a * 0.7);
+          soft(p, q.pt.x - r * 0.15, q.sy - r * 0.25, r * 0.7, mix(c, WHITE, 0.14), a);
+        }
+        drawCoreCol();
+        for (const q of FLAKES) {
+          if (t > q.life) continue;
+          const k = 1 - t / q.life;
+          const [x, z, h] = fly(q.x0, q.z0, 26, q.vx, q.vz, q.vh * 0.35, t, 1.2, 22);
+          if (h < 0) continue;
+          const pt = fp(x, z);
+          if (!pt) continue;
+          setDepth(p, pt.dvz);
+          p.blend(pt.x, pt.y - h, mix(st.lip, st.dust, 0.4), k * 0.7);
+        }
+        const airItems = [];
+        for (const q of SPARKS) {
+          if (q.low) continue;
+          const age = t - q.tb;
+          if (age < 0 || age > q.life) continue;
+          const k = 1 - age / q.life;
+          const [x, z, h] = fly(0, 0, 1, Math.cos(q.a) * q.sp, Math.sin(q.a) * q.sp, q.vh, age, 1.6, -427);
+          if (h < 0) continue;
+          const pt = fp(x, z);
+          if (!pt) continue;
+          const [px0, pz0, ph0] = fly(0, 0, 1, Math.cos(q.a) * q.sp, Math.sin(q.a) * q.sp, q.vh, Math.max(0, age - 0.03), 1.6, -427);
+          const pt0 = fp(px0, pz0);
+          airItems.push({
+            dvz: pt.dvz,
+            draw: () => {
+              setDepth(p, pt.dvz);
+              const sx = pt.x, sy = pt.y - h;
+              const bx = pt0 ? pt0.x : sx + (px0 - x), by = pt0 ? pt0.y - ph0 : sy + ((pz0 - z) * FL - (ph0 - h));
+              p.line(bx, by, sx, sy, (u) => (u > 0.72 ? WHITE : u > 0.4 ? SPKC[1] : SPKC[2]), k);
+            },
+          });
+        }
+        for (const q of GRIT) {
+          if (t > q.life || t >= q.land) continue;
+          const [wx, wz, wh] = fly(0, 0, 1, Math.cos(q.a) * q.sp, Math.sin(q.a) * q.sp, q.vh, t, 1.2, -427);
+          if (1 - t / q.life < 0.2) continue;
+          const pt = fp(wx, wz);
+          if (!pt) continue;
+          airItems.push({
+            dvz: pt.dvz,
+            draw: () => {
+              setDepth(p, pt.dvz);
+              const sy = pt.y - Math.max(0, wh);
+              p.px(pt.x, sy, q.c);
+              if (q.s > 1) p.px(pt.x + (wz >= 0 ? 1 : -1), sy, mix(q.c, 0, 0.35));
+            },
+          });
+        }
+        if (t < D - 0.04) for (const q of ROCKS) {
+          const pt = fp(q.x, q.z);
+          if (!pt) continue;
+          airItems.push({
+            dvz: pt.dvz,
+            draw: () => {
+              setDepth(p, pt.dvz);
+              rock(p, { x: pt.x, y: pt.y - q.h, s: q.s, a: q.a2, life: (D - t) * 0.5, pts: q.pts }, st);
+            },
+          });
+        }
+        airItems.sort((a, b) => b.dvz - a.dvz);
+        for (const it of airItems) it.draw();
+        if (H > 0 && o0) {
+          shiftAt(p, o0.x, o0.y, o0.dvz, () => {
+            p.glow(0, -1, 26 + 10 * H, C[4], 0.36 * H);
+            p.glow(0, -3, 11, C[5], 0.34 * H);
+          });
+        }
+        p.depthByte = prevDepth;
+        return;
+      }
+      // 2D fallback
+      debris(p, true);
       if (H > 0.12) {
         const n = 16;
         for (let i = 0; i < n; i++) {
@@ -395,7 +561,6 @@ export function create(o) {
         p.px(Math.cos(t * 31) * 2, Math.sin(t * 27) * FL, WHITE);
         p.px(-1, -1, C[5]);
       }
-      // the air above the dent is lit while it is hot
       if (H > 0) {
         p.glow(0, -1, 26 + 10 * H, C[4], 0.36 * H);
         p.glow(0, -3, 11, C[5], 0.34 * H);

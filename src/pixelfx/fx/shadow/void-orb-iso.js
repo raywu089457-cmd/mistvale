@@ -14,7 +14,7 @@
 // 1 px = 1 character sprite px (32 x 16 px tiles).
 import { fit, Rng, hash, smooth, seg, ease, TAU, WHITE, flare } from "../../core/index.js";
 import { VOID, unlight } from "./_lib.js";
-import { FLOOR } from "../_iso.js";
+import { FLOOR, shiftAt } from "../_iso.js";
 
 const D = 1.4;            // seconds
 const ADV = 21;           // the aim point, this far ahead of the caster's feet
@@ -31,7 +31,7 @@ export const meta = {
   origin: [76, 60],
   duration: D,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: VOID, aim: 0, seed: 5 },
@@ -40,7 +40,7 @@ export const meta = {
 export function create(o) {
   const C = fit(o.palette, 8), S = o.seed | 0, aim = o.aim ?? 0;
   // the aim point on the floor and the orb above it
-  const AX = Math.cos(aim) * ADV, AY = Math.sin(aim) * ADV * FLOOR;
+  const AX = Math.cos(aim) * ADV, AZ = Math.sin(aim) * ADV, AY = AZ * FLOOR;
   const BX = AX, BY = AY - H;
   const R = new Rng(hash(S, 29));
   // the wisps it spits: a direction, a reach and a wobble fixed at birth, so a frame is a closed-form function
@@ -105,103 +105,106 @@ export function create(o) {
       }
     },
 
-    draw(p) {
+    draw(p, tt, opts) {
       if (t >= D - 1e-6) return;
-      const k = openK(), Rr = R0 * pulse() * k;
-      // the wisps: violet flame spat off the orb, each with a tail dragged back toward it
-      if (k > 0.25) {
-        for (const w of W) {
-          const q = (t - w.birth) / w.life;
-          if (q < 0 || q >= 1) continue;
-          const e = ease.outCubic(q), fade = Math.min(1, q * 7) * (1 - smooth(0.6, 1, q)) * k;
-          if (fade <= 0.03) continue;
-          const rad = Rr * 0.85 + (w.len - Rr * 0.85) * e;
-          const x = BX + Math.cos(w.a) * rad + Math.sin(q * 4 + w.ph) * 2.5 * e;
-          let y = BY + Math.sin(w.a) * rad - 6 * e * e;
-          if (Math.sin(w.a) > 0.35 && y > AY - 1) y = AY - 1;
-          // the tail points home, so the speck reads as spat out rather than dropped there
-          const dx = BX - x, dy = BY - y, d = Math.hypot(dx, dy) || 1;
-          const big = w.big ? 1 : 0;
-          p.blend(x, y, C[4], 0.5 * fade);
-          p.px(x - (dx / d) * 1.6, y - (dy / d) * 1.6, q < 0.5 ? C[5] : C[4]);
-          p.px(x - (dx / d) * 3.2, y - (dy / d) * 3.2, C[3]);
-          p.px(x, y, q < 0.35 ? C[7] : C[6]);
-          if (big) { p.px(x + 1, y, C[6]); p.px(x, y - 1, C[6]); p.px(x - (dx / d) * 4.6, y - (dy / d) * 4.6, C[4]); }
-          p.glow(x, y, 3, C[5], 0.12 * fade);
+      const drawOrbAir = () => {
+        const k = openK(), Rr = R0 * pulse() * k;
+        if (k > 0.25) {
+          for (const w of W) {
+            const q = (t - w.birth) / w.life;
+            if (q < 0 || q >= 1) continue;
+            const e = ease.outCubic(q), fade = Math.min(1, q * 7) * (1 - smooth(0.6, 1, q)) * k;
+            if (fade <= 0.03) continue;
+            const rad = Rr * 0.85 + (w.len - Rr * 0.85) * e;
+            const x = BX + Math.cos(w.a) * rad + Math.sin(q * 4 + w.ph) * 2.5 * e;
+            let y = BY + Math.sin(w.a) * rad - 6 * e * e;
+            if (Math.sin(w.a) > 0.35 && y > AY - 1) y = AY - 1;
+            const dx = BX - x, dy = BY - y, d = Math.hypot(dx, dy) || 1;
+            const big = w.big ? 1 : 0;
+            p.blend(x, y, C[4], 0.5 * fade);
+            p.px(x - (dx / d) * 1.6, y - (dy / d) * 1.6, q < 0.5 ? C[5] : C[4]);
+            p.px(x - (dx / d) * 3.2, y - (dy / d) * 3.2, C[3]);
+            p.px(x, y, q < 0.35 ? C[7] : C[6]);
+            if (big) { p.px(x + 1, y, C[6]); p.px(x, y - 1, C[6]); p.px(x - (dx / d) * 4.6, y - (dy / d) * 4.6, C[4]); }
+            p.glow(x, y, 3, C[5], 0.12 * fade);
+          }
         }
-      }
-      // the body: violet light around it, then the black orb over that, unlit, with the lensed band and a broken rim
-      if (Rr > 0.5) {
-        p.glow(BX, BY, 22, C[4], 0.26 * k);
-        p.glow(BX, BY, 11, C[5], 0.2 * k);
-        p.disc(BX, BY, Rr, C[0], 1);
-        unlight(
-          p, BX - Rr - 1, BY - Rr - 1, BX + Rr + 1, BY + Rr + 1,
-          (x, y) => (x - BX) ** 2 + (y - BY) ** 2 < Rr * Rr * 1.02,
-          0.02,
-        );
-        // the event-horizon band: a thin lensed arc of light lying across the lower part of the black. Solid core
-        // line, a smooth fall-off into the dark either side, so it reads as a line of light rather than a dither band
-        p.each(BX - Rr * 0.95, BY + Rr * 0.26 - Rr * 0.2, BX + Rr * 0.95, BY + Rr * 0.26 + Rr * 0.2, (x, y) => {
-          const d = Math.hypot((x - BX) / (Rr * 0.9), (y - BY - Rr * 0.26) / (Rr * 0.16));
-          if (d > 1) return;
-          if (d > 0.82) p.px(x, y, C[6]);
-          else p.blend(x, y, d > 0.5 ? C[5] : C[4], d > 0.5 ? 0.5 : 0.26);
-        });
-        // the ring's light caught on the underside of the sphere, so it reads round rather than flat black
-        p.each(BX - Rr * 0.55, BY + Rr * 0.44, BX + Rr * 0.55, BY + Rr * 0.84, (x, y) => {
-          const d = Math.hypot((x - BX) / (Rr * 0.5), (y - BY - Rr * 0.64) / (Rr * 0.18));
-          if (d < 1) p.blend(x, y, C[2], 0.45 * (1 - smooth(0.4, 1, d)));
-        });
-        p.px(BX - Rr * 0.86, BY + Rr * 0.3, WHITE);
-        p.px(BX + Rr * 0.86, BY + Rr * 0.3, C[6]);
-        // a crescent glint on the upper-left, the side the light comes from
-        p.each(BX - Rr - 2, BY - Rr - 2, BX + Rr + 2, BY + Rr + 2, (x, y) => {
-          const dx = x - BX, dy = y - BY, d = Math.hypot(dx, dy);
-          if (d < Rr - 0.4 || d > Rr + 1.1) return;
-          const an = Math.atan2(dy, dx);
-          const g = smooth(-2.95, -2.45, an) * (1 - smooth(-1.95, -1.45, an));
-          if (g <= 0.05) return;
-          p.px(x, y, g > 0.85 ? WHITE : g > 0.5 ? C[7] : C[6]);
-          // thicker where the light lands square on the sphere, so the crescent has body
-          if (g > 0.55) p.px(BX + Math.cos(an) * (Rr - 1.4), BY + Math.sin(an) * (Rr - 1.4), C[6]);
-        });
-        // the rest of the rim: solid short arcs, mostly violet, only the high notes pale
-        p.each(BX - Rr - 2, BY - Rr - 2, BX + Rr + 2, BY + Rr + 2, (x, y) => {
-          const dx = x - BX, dy = y - BY, d = Math.hypot(dx, dy);
-          if (d < Rr - 0.2 || d > Rr + 0.9) return;
-          const an = Math.atan2(dy, dx);
-          if (an > -3.0 && an < -1.4) return; // the glint owns the upper-left
-          const h = 0.5 + 0.5 * Math.cos(3 * an + t * 5 + 0.7), h2 = 0.5 + 0.5 * Math.cos(5 * an - t * 3.5);
-          const q = 0.55 * h + 0.45 * h2;
-          if (q < 0.7) return;
-          p.px(x, y, q > 0.94 ? C[7] : q > 0.86 ? C[6] : C[5]);
-        });
-      }
-      // the burst: it comes apart into a flare at the orb and a ring racing out over the floor below
-      const bt = seg(t, BURST, BURST_END);
-      if (bt > 0 && bt < 1) {
+        if (Rr > 0.5) {
+          p.glow(BX, BY, 22, C[4], 0.26 * k);
+          p.glow(BX, BY, 11, C[5], 0.2 * k);
+          p.disc(BX, BY, Rr, C[0], 1);
+          unlight(p, BX - Rr - 1, BY - Rr - 1, BX + Rr + 1, BY + Rr + 1,
+            (x, y) => (x - BX) ** 2 + (y - BY) ** 2 < Rr * Rr * 1.02, 0.02);
+          p.each(BX - Rr * 0.95, BY + Rr * 0.26 - Rr * 0.2, BX + Rr * 0.95, BY + Rr * 0.26 + Rr * 0.2, (x, y) => {
+            const d = Math.hypot((x - BX) / (Rr * 0.9), (y - BY - Rr * 0.26) / (Rr * 0.16));
+            if (d > 1) return;
+            if (d > 0.82) p.px(x, y, C[6]);
+            else p.blend(x, y, d > 0.5 ? C[5] : C[4], d > 0.5 ? 0.5 : 0.26);
+          });
+          p.each(BX - Rr * 0.55, BY + Rr * 0.44, BX + Rr * 0.55, BY + Rr * 0.84, (x, y) => {
+            const d = Math.hypot((x - BX) / (Rr * 0.5), (y - BY - Rr * 0.64) / (Rr * 0.18));
+            if (d < 1) p.blend(x, y, C[2], 0.45 * (1 - smooth(0.4, 1, d)));
+          });
+          p.px(BX - Rr * 0.86, BY + Rr * 0.3, WHITE);
+          p.px(BX + Rr * 0.86, BY + Rr * 0.3, C[6]);
+          p.each(BX - Rr - 2, BY - Rr - 2, BX + Rr + 2, BY + Rr + 2, (x, y) => {
+            const dx = x - BX, dy = y - BY, d = Math.hypot(dx, dy);
+            if (d < Rr - 0.4 || d > Rr + 1.1) return;
+            const an = Math.atan2(dy, dx);
+            const g = smooth(-2.95, -2.45, an) * (1 - smooth(-1.95, -1.45, an));
+            if (g <= 0.05) return;
+            p.px(x, y, g > 0.85 ? WHITE : g > 0.5 ? C[7] : C[6]);
+            if (g > 0.55) p.px(BX + Math.cos(an) * (Rr - 1.4), BY + Math.sin(an) * (Rr - 1.4), C[6]);
+          });
+          p.each(BX - Rr - 2, BY - Rr - 2, BX + Rr + 2, BY + Rr + 2, (x, y) => {
+            const dx = x - BX, dy = y - BY, d = Math.hypot(dx, dy);
+            if (d < Rr - 0.2 || d > Rr + 0.9) return;
+            const an = Math.atan2(dy, dx);
+            if (an > -3.0 && an < -1.4) return;
+            const h = 0.5 + 0.5 * Math.cos(3 * an + t * 5 + 0.7), h2 = 0.5 + 0.5 * Math.cos(5 * an - t * 3.5);
+            const q = 0.55 * h + 0.45 * h2;
+            if (q < 0.7) return;
+            p.px(x, y, q > 0.94 ? C[7] : q > 0.86 ? C[6] : C[5]);
+          });
+        }
+        const bt = seg(t, BURST, BURST_END);
+        if (bt > 0 && bt < 1) {
+          const fade = Math.pow(1 - bt, 1.4), out = ease.outCubic(bt), core = 1 - smooth(0, 0.34, bt);
+          if (core > 0.02) p.disc(BX, BY, 1 + 9 * (1 - core), (d) => (d < 0.55 ? WHITE : C[7]), 1);
+          flare(p, BX, BY, 8 + 30 * out, 0.95 * fade, C);
+          p.glow(BX, BY, 10 + 28 * out, C[5], 0.6 * fade);
+          p.glow(BX, BY, 5 + 10 * out, C[7], 0.55 * fade);
+        }
+      };
+      const drawBurstFloor = () => {
+        const bt = seg(t, BURST, BURST_END);
+        if (bt <= 0 || bt >= 1) return;
         const fade = Math.pow(1 - bt, 1.4), out = ease.outCubic(bt);
-        const core = 1 - smooth(0, 0.34, bt); // the white heart of the burst
-        if (core > 0.02) p.disc(BX, BY, 1 + 9 * (1 - core), (d) => (d < 0.55 ? WHITE : C[7]), 1);
-        flare(p, BX, BY, 8 + 30 * out, 0.95 * fade, C);
-        p.glow(BX, BY, 10 + 28 * out, C[5], 0.6 * fade);
-        p.glow(BX, BY, 5 + 10 * out, C[7], 0.55 * fade);
-        // the floor ring: three solid steps of colour in a clean band, so it reads as one ring of light
         const rr = 6 + 30 * out, wd = 1.8 + 2 * (1 - bt) + 1.2;
         p.each(AX - rr - wd, AY - (rr + wd) * FLOOR, AX + rr + wd, AY + (rr + wd) * FLOOR, (x, y) => {
           const q = (Math.hypot(x - AX, (y - AY) / FLOOR) - (rr - wd)) / (2 * wd);
           if (q < 0 || q > 1) return;
           p.px(x, y, q < 0.24 ? WHITE : q < 0.52 ? C[7] : q < 0.8 ? C[6] : C[5]);
         });
-        // sparks thrown down onto the floor
         for (let i = 0; i < 20; i++) {
           const a = (i / 20) * TAU + 0.3, d = 4 + 22 * out * (0.5 + 0.5 * Math.sin(i * 1.9));
           const px = AX + Math.cos(a) * d, py = AY + Math.sin(a) * d * FLOOR;
           p.px(px, py, i % 3 ? C[6] : WHITE);
           p.blend(px, py - 1, C[4], 0.5 * fade);
         }
+      };
+      if (opts?.part === "floor-decal") {
+        this.drawBack(p);
+        drawBurstFloor();
+        return;
       }
+      if (opts?.part === "air-3d" && opts.floorProject) {
+        const pA = opts.floorProject(AX, AZ);
+        if (pA) shiftAt(p, pA.x - AX, pA.y - AY, pA.dvz, drawOrbAir);
+        return;
+      }
+      drawOrbAir();
+      drawBurstFloor();
     },
   };
 }

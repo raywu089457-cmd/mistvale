@@ -9,7 +9,7 @@ export { Painter } from "./painter.js";
 export { FONTS, textWidth } from "./font.js";
 export { layoutText, textSize, arkGlyph, canSpell } from "./text.js";
 export { ARK_H, ARK_BASE } from "./glyphs-ark.js";
-export { createFrame, clearFrame, createFx, composite, painterFor, resolveOptions } from "./fx.js";
+export { createFrame, clearFrame, clearFrameRect, createFx, composite, painterFor, resolveOptions } from "./fx.js";
 export { projectEffect, projectLayer } from "./iso.js";
 export { stockActor, drawActor, actorAlphaOf, HERO, HERO2, HERO_PAL, DUMMY_PAL } from "./actor.js";
 export { backdrop, BACKDROPS } from "./scene.js";

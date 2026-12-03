@@ -11,7 +11,7 @@
 import { Lights, P, Rng, PAL, fit, flare, sparkle, clamp, ease, TAU, WHITE } from "../../core/index.js";
 import { sigil } from "./_lib.js";
 import { floorLight } from "../fire/_lib.js";
-import { Fly3 } from "../_iso.js";
+import { Fly3, setDepth, shiftAt } from "../_iso.js";
 
 const H = 28, GATHER = 0.22, N = 9, FL = 0.5;
 
@@ -46,7 +46,7 @@ export const meta = {
   origin: [118, 124],
   duration: 1.9,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: PAL.arcane, seed: 9 },
@@ -67,6 +67,7 @@ export function create(o) {
   return {
     update(dt) {
       t += dt;
+      const dt30 = Math.min(1, dt * 120);
       if (t < GATHER - 0.03)
         for (let i = 0; i < 2; i++) {
           // the gather: streaks rush in from all round
@@ -76,8 +77,8 @@ export function create(o) {
         }
       if (t >= GATHER && !released) {
         released = true;
-        lights.add(0, -H - 12, 96, C[5], 1, 0.5);
-        lights.add(0, -H, 40, WHITE, 0.9, 0.1);
+        lights.addAt(0, 0, 0, -H - 12, 96, C[5], 1, 0.5);
+        lights.addAt(0, 0, 0, -H, 40, WHITE, 0.9, 0.1);
         // a spray of motes and stars every way round, and sparks that fall to the floor at their own depth
         for (let i = 0; i < 96; i++) {
           const a = R.range(0, TAU), el = R.range(-0.6, 0.9), c = Math.sqrt(1 - el * el), sp = R.range(90, 220);
@@ -94,13 +95,13 @@ export function create(o) {
           const f = Math.exp(-4.2 * dt);
           r.vx *= f; r.vz *= f; r.vh = r.vh * f + 8 * dt;
           r.x += r.vx * dt; r.z += r.vz * dt; r.h = Math.max(6, r.h + r.vh * dt);
-          if (R.chance(0.35)) fly.spawn(P.MOTE, r.x + R.range(-1.5, 1.5), r.z, r.h, r.vx * 0.2 + R.range(-10, 10), r.vz * 0.2, R.range(5, 25), R.range(0.2, 0.4), C[5], 0.5);
+          if (R.chance(0.35 * dt30)) fly.spawn(P.MOTE, r.x + R.range(-1.5, 1.5), r.z, r.h, r.vx * 0.2 + R.range(-10, 10), r.vz * 0.2, R.range(5, 25), R.range(0.2, 0.4), C[5], 0.5);
           if (t >= r.pop) {
             r.popped = true;
             pops.push({ t, x: r.x, z: r.z, h: r.h });
             const y = sy(r.z, r.h);
-            lights.add(r.x, y, 34, C[5], 0.9, 0.22);
-            lights.add(r.x, y, 12, WHITE, 0.8, 0.06);
+            lights.addAt(r.x, r.z, r.x, y, 34, C[5], 0.9, 0.22);
+            lights.addAt(r.x, r.z, r.x, y, 12, WHITE, 0.8, 0.06);
             for (let i = 0; i < 9; i++) {
               const a = R.range(0, TAU), sp = R.range(60, 160);
               fly.spawn(P.SPARK, r.x, r.z, r.h, Math.cos(a) * sp * 0.8, Math.sin(a) * sp * 0.8, R.range(-20, 80), R.range(0.2, 0.45));
@@ -128,7 +129,97 @@ export function create(o) {
       for (const r of runes) if (r.z < 0) rune(p, r);
       for (const q of pops) if (q.z < 0) popAt(p, q);
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        const k = t < GATHER ? 0.4 * (t / GATHER) : Math.max(0, 1 - (t - GATHER) / 1.1);
+        if (k > 0) floorLight(p, 0, 0, 56, 28, C[4], 0.32 * k);
+        for (const q of pops) {
+          const k2 = 1 - (t - q.t) / 0.3;
+          if (k2 > 0) floorLight(p, q.x, q.z * FL, 14, 7, C[5], 0.3 * k2 * clamp(1.4 - q.h / 50));
+        }
+        if (t >= GATHER) {
+          const q = (t - GATHER) / 0.6;
+          if (q < 1) {
+            const r1 = 4 + 62 * ease.outCubic(q);
+            if (r1 > H) ringBand(p, 0, 0, Math.sqrt(r1 * r1 - H * H), Math.max(1, 3 * (1 - q)), [C[3], C[5], C[6], WHITE]);
+          }
+        }
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) {
+          const prevDepth = p.depthByte;
+          const o0 = fp(0, 0) || { x: 0, y: 0, dvz: 0 };
+          shiftAt(p, o0.x, o0.y, o0.dvz - 0.04, () => {
+            if (t < GATHER) {
+              const k = t / GATHER, r = 1 + 3.5 * k * k;
+              p.circle(0, -H, r + 1.2, C[4]);
+              p.circle(0, -H, r, C[6]);
+              p.circle(0, -H, r * 0.5, WHITE);
+              p.glow(0, -H, 10 + 20 * k, C[5], 0.4 + 0.4 * k);
+              const q = clamp((t - GATHER * 0.35) / (GATHER * 0.65));
+              if (q > 0 && q < 0.82) p.ring(0, -H, r + 2 + 16 * (1 - ease.outCubic(q)), 1, q > 0.6 ? WHITE : C[6], 1);
+            } else {
+              const q = (t - GATHER) / 0.6;
+              if (q < 1) {
+                if (q < 0.12) {
+                  p.circle(0, -H, 12 * (1 - q / 0.12) + 2, C[5]);
+                  p.circle(0, -H, 12 * (1 - q / 0.12), WHITE);
+                }
+                if (q < 0.32) flare(p, 0, -H, 30 * (1 - q / 0.32) + 4, 1 - q / 0.32, C);
+                p.glow(0, -H, 60 * (0.4 + 0.6 * ease.outCubic(q)), C[5], 0.9 * (1 - q));
+              }
+            }
+          });
+          if (t >= GATHER) {
+            const q = (t - GATHER) / 0.6;
+            if (q < 1) {
+              const r1 = 4 + 62 * ease.outCubic(q), th = Math.max(2, 8 * (1 - q)), hi = q < 0.2 ? WHITE : C[6];
+              const cols = [C[4], C[5], C[6], hi], n = Math.ceil(r1 * TAU * 1.4);
+              for (let j = 0; j < n; j++) {
+                const g = (j / n) * TAU, ca = Math.cos(g), sa = Math.sin(g), pt = fp(ca * r1, sa * r1);
+                if (!pt) continue;
+                setDepth(p, pt.dvz);
+                for (let off = 0; off < th; off += 0.5) {
+                  const u = off / th, c = u < 0.2 ? cols[3] : u < 0.45 ? cols[2] : u < 0.75 ? cols[1] : cols[0];
+                  if (c) { const x = pt.x - ca * off, y = pt.y - H - sa * FL * off; p.px(x, y, c); p.px(x, y + 1, c); }
+                }
+              }
+            }
+          }
+          const items = [];
+          for (const r of runes) {
+            if (!released || r.popped) continue;
+            const pt = fp(r.x, r.z);
+            if (pt) items.push({ kind: 0, item: r, pt });
+          }
+          for (const q of pops) {
+            if ((t - q.t) / 0.32 >= 1) continue;
+            const pt = fp(q.x, q.z);
+            if (pt) items.push({ kind: 1, item: q, pt });
+          }
+          items.sort((a, b) => b.pt.dvz - a.pt.dvz);
+          for (const e of items) {
+            setDepth(p, e.pt.dvz - 0.04);
+            if (e.kind === 0) {
+              const r = e.item, left = r.pop - t, hot = t - GATHER < 0.08 || left < 0.06, bob = Math.sin(t * 9 + r.ph) * 0.6;
+              const x = e.pt.x, y = e.pt.y - r.h + bob;
+              sigil(p, r.g, x, y, hot ? WHITE : C[6], 1, hot ? C[4] : C[3]);
+              p.glow(x, y, 10, C[5], hot ? 0.7 : 0.35);
+              if (left < 0.06) sparkle(p, x, y, 3 + 4 * (1 - left / 0.06), C[6], C[5], 0.5);
+            } else {
+              const q = e.item, k = (t - q.t) / 0.32, x = e.pt.x, y = e.pt.y - q.h;
+              if (k < 0.35) flare(p, x, y, 11 * (1 - k / 0.35) + 2, 1 - k / 0.35, C);
+              p.ring(x, y, 2 + 11 * ease.outCubic(k), Math.max(1, 2 * (1 - k)), k < 0.3 ? WHITE : k < 0.62 ? C[6] : C[5], 1);
+            }
+          }
+          fly.draw3D(p, fp);
+          lights.draw(p, fp);
+          p.depthByte = prevDepth;
+          return;
+        }
+      }
       if (t < GATHER) {
         // the point it gathers into: a swelling ball with a white heart
         const k = t / GATHER, r = 1 + 3.5 * k * k;

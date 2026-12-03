@@ -20,6 +20,7 @@
 // hole (https://www.spritefusion.com/pixel-art-vfx/black-hole), MIT License, Copyright (c) 2026 Hugo Duprez.
 import { fit, clamp, smooth, ease, mix, noise2, rand, rng, Rng, TAU, WHITE } from "../../core/index.js";
 import { floorLight } from "../fire/_lib.js";
+import { setDepth } from "./_lib.js";
 import { pixelSet, setPx, drawSet, ringNoise } from "../_iso.js";
 
 export const meta = {
@@ -30,7 +31,7 @@ export const meta = {
   origin: [136, 258],
   duration: 5.6,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: ["#151a3d", "#212f6b", "#2c58aa", "#3a8bd8", "#62c8f4", "#a6ecff", "#dcfbff", "#ffffff"], height: 96, seed: 17 },
@@ -323,7 +324,47 @@ export function create(o) {
       mouth(p, false);
       wall(p, true);
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        frost(p);
+        impact(p);
+        drift(p);
+        lying(p);
+        const st = strength(t), [ax0, az0] = axis(0, t);
+        if (st > 0) floorLight(p, ax0, az0 * FL, 40, 20, C[4], 0.2 * st);
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) {
+          const prevDepth = p.depthByte;
+          setDepth(p, 0);
+          const st = strength(t), [ax0, az0] = axis(0, t);
+          if (st > 0) p.glow(ax0, az0 * FL - 2, 20, C[4], 0.12 * st);
+          plume(p);
+          shards3D(p, fp, false);
+          inflow3D(p, fp, false);
+          foot3D(p, fp, false);
+          setDepth(p, 0);
+          streaks(p, false);
+          orbiters3D(p, fp, false);
+          setDepth(p, 0);
+          mouth(p, false);
+          wall(p, true);
+          throat(p);
+          wall(p, false);
+          shards3D(p, fp, true);
+          inflow3D(p, fp, true);
+          setDepth(p, 0);
+          streaks(p, true);
+          orbiters3D(p, fp, true);
+          foot3D(p, fp, true);
+          setDepth(p, 0);
+          mouth(p, true);
+          p.depthByte = prevDepth;
+          return;
+        }
+      }
       throat(p);
       wall(p, false);
       shards(p, true);
@@ -562,6 +603,88 @@ export function create(o) {
         const q = 1 - 0.78 * u, rr = r0 * q, th = th0 + (w * (1 / q - 1)) / 0.78, z = az0 + Math.sin(th) * rr;
         if (z >= 0 !== front) continue;
         p.dot(ax0 + Math.cos(th) * rr, z * FL - 0.6 - 2.5 * u * u, j === 0 ? WHITE : j < 3 ? C[6] : C[5], fade0 * (1 - j / (m + 1)) * 0.85);
+      }
+    });
+  }
+
+  function shards3D(p, fp, front) {
+    const gone = smooth(SETTLE[0], SETTLE[1], t);
+    for (const b of SHARDS) {
+      if (t < b.delay) continue;
+      const pt = fp(b.x, b.z);
+      if (!pt) continue;
+      if ((pt.dvz <= 0) !== front) continue;
+      setDepth(p, pt.dvz);
+      if (b.st === 0) {
+        const x = Math.round(pt.x), y = Math.round(pt.y - b.h), s = Math.round(b.s), tilt = Math.round(Math.sin(b.rot) * 2);
+        for (let j = -s; j <= s; j++) p.px(x + tilt + (j === s ? 0 : Math.round(Math.sin(b.rot + j) * 0.5)), y + j, j === -s || j === s ? WHITE : C[6]);
+        p.px(x + tilt, y - s - 1, WHITE);
+      } else if (b.g > gone) {
+        const x = Math.round(pt.x), y = Math.round(pt.y), s = Math.max(1, Math.round(b.s * 0.8));
+        for (let j = 1; j <= s; j++) p.px(x, y - j, j === s ? WHITE : C[6]);
+        p.px(x - 1, y, C[5]); p.px(x + 1, y, C[5]);
+      }
+    }
+  }
+
+  function orbiters3D(p, fp, front) {
+    const g = girth(t);
+    for (const b of orbs) {
+      if (b.st === 0) {
+        const s = Math.sin(b.th);
+        if (s >= 0 !== front) continue;
+        setDepth(p, -s * 0.65);
+        const lh = Math.min(b.h, H), Rr = radius(lh) * g * (b.out + flare(b.h)), [ax, az] = axis(lh, t), fade = Math.min(1, b.age / 0.1);
+        const x = ax + Math.cos(b.th) * Rr, y = (az + s * Rr) * FL - b.h, th2 = b.th - 0.25;
+        const x2 = ax + Math.cos(th2) * Rr, y2 = (az + Math.sin(th2) * Rr) * FL - b.h + 2;
+        if (front) {
+          p.line(x2, y2, x, y, (u) => (u > 0.6 ? C[6] : C[4]), (u) => u * fade);
+          p.dot(x, y, b.big || b.white ? WHITE : C[6], fade);
+          if (b.big) { for (const [dx, dy] of CROSS) p.dot(x + dx, y + dy, C[6], fade); p.glow(x, y, 5, C[5], 0.35 * fade); }
+        } else {
+          p.line(x2, y2, x, y, C[3], (u) => u * fade * 0.8);
+          p.dot(x, y, b.big ? C[5] : C[4], fade);
+        }
+      } else if (b.st === 1) {
+        const pt = fp(b.x, b.z);
+        if (!pt || (pt.dvz <= 0) !== front) continue;
+        setDepth(p, pt.dvz);
+        const x = pt.x, y = pt.y - b.h, vy = b.vz * FL - b.vh, sp = Math.hypot(b.vx, vy);
+        if (sp > 70) p.line(x - (b.vx / sp) * 2.5, y - (vy / sp) * 2.5, x, y, front ? C[5] : C[4], 0.7);
+        if (b.big) {
+          for (const [dx, dy] of Math.floor(t * 9 + b.ph * 3) % 2 ? CROSS : DIAG) p.dot(x + dx, y + dy, front ? C[6] : C[5], 1);
+          p.dot(x, y, WHITE, 1); p.glow(x, y, 4, C[5], 0.25);
+        } else p.dot(x, y, front ? (b.white ? WHITE : C[6]) : C[5], 1);
+      }
+    }
+  }
+
+  function foot3D(p, fp, front) {
+    const T = turned(t), [ax, az] = axis(0, t), g = 0.6 + 0.4 * girth(t);
+    emit(9, S0 + 30, 0.8, 1.25, (b) => smooth(0.15, 0.6, b) * (1 - smooth(SLACK[0] + 0.4, SLACK[1] + 0.2, b)), (age, life, r, born) => {
+      const th = r.range(0, TAU) + r.range(4, 6) * (T - turned(born)), Rr = (9 + age * r.range(8, 16)) * g, k = age / life;
+      const fx = ax + Math.cos(th) * Rr, fz = az + Math.sin(th) * Rr, pt = fp(fx, fz);
+      if (!pt || (pt.dvz <= 0) !== front) return;
+      setDepth(p, pt.dvz);
+      const y = pt.y - 2 - age * r.range(4, 10), rad = 2 + 4 * k, a = 0.5 * (1 - k) ** 1.2 * Math.min(1, age / 0.1);
+      p.disc(pt.x, y, rad, front ? C[6] : C[5], (d) => a * (1 - d * d));
+      p.disc(pt.x - rad * 0.25, y - rad * 0.3, rad * 0.5, WHITE, (d) => a * 0.5 * (1 - d * d) * (1 - k));
+    });
+  }
+
+  function inflow3D(p, fp, front) {
+    const [ax0, az0] = axis(0, t);
+    emit(44, S0 + 50, 0.6, 0.9, (b) => smooth(0, 0.12, b) * (1 - 0.65 * smooth(0.9, 1.6, b)) * (1 - smooth(SLACK[0] - 0.2, SLACK[0] + 0.3, b)), (age, life, r, born) => {
+      const r0 = r.range(30, 58), th0 = r.range(0, TAU), w = r.range(1.0, 1.5) * (0.4 + 0.6 * spinK(born)), k = age / life, m = 7;
+      const fade0 = Math.min(1, age / 0.1) * (k > 0.8 ? (1 - k) / 0.2 : 1);
+      for (let j = 0; j <= m; j++) {
+        const u = k - j * 0.035;
+        if (u < 0) break;
+        const q = 1 - 0.78 * u, rr = r0 * q, th = th0 + (w * (1 / q - 1)) / 0.78;
+        const fx = ax0 + Math.cos(th) * rr, fz = az0 + Math.sin(th) * rr, pt = fp(fx, fz);
+        if (!pt || (pt.dvz <= 0) !== front) continue;
+        setDepth(p, pt.dvz);
+        p.dot(pt.x, pt.y - 0.6 - 2.5 * u * u, j === 0 ? WHITE : j < 3 ? C[6] : C[5], fade0 * (1 - j / (m + 1)) * 0.85);
       }
     });
   }

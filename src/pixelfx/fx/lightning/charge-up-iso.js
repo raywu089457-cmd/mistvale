@@ -15,7 +15,7 @@
 import { Lights, P, Rng, fit, flare, clamp, smooth, ease, rng, rand, TAU, WHITE, hex, mix } from "../../core/index.js";
 import { VOLT, PLASMA, zigzag, stroke } from "./_lib.js";
 import { floorLight } from "../fire/_lib.js";
-import { Fly3 } from "../_iso.js";
+import { Fly3, setDepth } from "../_iso.js";
 
 export const meta = {
   name: "Charge up (iso)",
@@ -25,7 +25,7 @@ export const meta = {
   origin: [132, 140],
   duration: 2.7,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: VOLT, sparks: PLASMA, charge: 1.6, aim: 0.5, seed: 4 },
@@ -141,8 +141,8 @@ export function create(o) {
         if (R.chance(4 * e * dt)) fly.spawn(P.STAR, hx + R.range(-12, 12), hz + R.range(-10, 10), CORE_H + R.range(-10, 12), 0, 0, 4, R.range(0.2, 0.35), C[6], R.range(1, 2));
       } else if (!released) {
         released = true;
-        lights.add(HX, HY, 96, C[4], 0.8, 0.5);
-        lights.add(HX, HY, 28, WHITE, 0.6, 0.08);
+        lights.addAt(hx, hz, HX, HY, 96, C[4], 0.8, 0.5);
+        lights.addAt(hx, hz, HX, HY, 28, WHITE, 0.6, 0.08);
         // the spray: sparks every way round, falling to the floor at their own depth, bouncing and skidding out
         for (let i = 0; i < 80; i++) {
           const a = R.range(0, TAU), el = R.range(-0.8, 0.8), c = Math.sqrt(1 - el * el), sp = R.range(100, 210) * (el > 0.4 ? 0.7 : 1);
@@ -160,7 +160,7 @@ export function create(o) {
         for (const s of scars)
           if (!s.hit && t >= s.t0) {
             s.hit = true;
-            lights.add(s.x, s.z * FL, 26, C[5], 0.55, 0.25);
+            lights.addAt(s.x, s.z, s.x, s.z * FL, 26, C[5], 0.55, 0.25);
             for (let i = 0; i < 7; i++) {
               const g = R.range(0, TAU), sp = R.range(40, 120);
               fly.spawn(P.SPARK, s.x, s.z, 1, Math.cos(g) * sp, Math.sin(g) * sp, R.range(40, 150), R.range(0.3, 0.6), C[6], 1);
@@ -194,16 +194,47 @@ export function create(o) {
       boltsAt(p, false);
       shock(p, true);
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        const k = level();
+        const lit = t < REL ? 0.32 * k * k : 0.5 * Math.pow(1 - clamp((t - REL) / 0.5), 2);
+        floorLight(p, hx, hz * FL, 14 + 36 * k, (14 + 36 * k) * FL, C[4], lit);
+        scorches(p);
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) {
+          const prevDepth = p.depthByte;
+          const hpt = fp(hx, hz) || { x: hx, y: hz * FL, dvz: 0 };
+          const o0 = fp(0, 0) || { x: 0, y: 0, dvz: 0 };
+          const chx = hpt.x, chy = hpt.y - CORE_H;
+          fly.draw3D(p, fp);
+          arcs3D(p, fp, chx, chy, hpt.dvz);
+          setDepth(p, hpt.dvz - 0.04);
+          core(p, chx, chy);
+          bolts3D(p, fp, chx, chy, hpt.dvz);
+          shock3D(p, fp, chx, chy, hpt.dvz);
+          const A = o.actor;
+          if (A?.mask) {
+            setDepth(p, o0.dvz - 0.05);
+            if (t < REL) glint(p, A, level(), o0.x, o0.y, chx, chy);
+            else if (t - REL < 0.07) p.mask(A.mask, A.x + o0.x, A.y + o0.y, t - REL < 0.035 ? WHITE : C[6]);
+          }
+          lights.draw(p, fp);
+          p.depthByte = prevDepth;
+          return;
+        }
+      }
       arcsAt(p, true);
-      if (coreNear) core(p);
+      if (coreNear) core(p, HX, HY);
       boltsAt(p, true);
       shock(p, false);
       fly.draw(p, before);
       // the body catches the core's light, and flashes white with the release
       const A = o.actor;
       if (A?.mask) {
-        if (t < REL) glint(p, A, level());
+        if (t < REL) glint(p, A, level(), 0, 0, HX, HY);
         else if (t - REL < 0.07) p.mask(A.mask, A.x, A.y, t - REL < 0.035 ? WHITE : C[6]);
       }
       lights.draw(p);
@@ -211,10 +242,10 @@ export function create(o) {
   };
 
   // the core in his hand (charging) or the flare it bursts into, with the beats falling in to it
-  function core(p) {
+  function core(p, cx = HX, cy = HY) {
     const k = level(), e = k * k, f = Math.floor(t * 30 + 1e-4);
     if (t < REL) {
-      const jit = k > 0.85 ? (f % 2 ? 1 : -1) * ((k - 0.85) / 0.15) : 0, x = HX + jit, y = HY, pr = 0.5 + 0.5 * Math.sin(phase * TAU);
+      const jit = k > 0.85 ? (f % 2 ? 1 : -1) * ((k - 0.85) / 0.15) : 0, x = cx + jit, y = cy, pr = 0.5 + 0.5 * Math.sin(phase * TAU);
       for (const b of beats) {
         const q = (t - b) / 0.22;
         p.ring(x, y, 4 + 20 * (1 - ease.inQuad(q)) * (0.5 + k), 1, q > 0.75 ? C[6] : q > 0.4 ? C[5] : C[4], 1);
@@ -241,14 +272,61 @@ export function create(o) {
     const a = t - REL;
     if (a < 0.22) {
       const q = a / 0.22;
-      flare(p, HX, HY, 46 * Math.pow(1 - q, 1.4), 1 - q, C);
-      if (q < 0.3) p.circle(HX, HY, 12 * (1 - q * 2.5) + 1.5, WHITE);
+      flare(p, cx, cy, 46 * Math.pow(1 - q, 1.4), 1 - q, C);
+      if (q < 0.3) p.circle(cx, cy, 12 * (1 - q * 2.5) + 1.5, WHITE);
     }
     // the charge bleeds off in a few last crackles at the hand
     if (a > 0.15 && a < 0.5) {
       const qq = rng(o.seed, 8, f), ang = qq.range(0, TAU), l = qq.range(5, 10);
-      crackleSolid(p, zigzag(qq, HX, HY, HX + Math.cos(ang) * l, HY + Math.sin(ang) * l, 0.45, 0.3), 0.8 * (1 - (a - 0.15) / 0.35) + 0.15, C, 0.3);
+      crackleSolid(p, zigzag(qq, cx, cy, cx + Math.cos(ang) * l, cy + Math.sin(ang) * l, 0.45, 0.3), 0.8 * (1 - (a - 0.15) / 0.35) + 0.15, C, 0.3);
     }
+  }
+
+  function arcs3D(p, fp, chx, chy, hdvz) {
+    if (t >= REL) return;
+    const f = Math.floor(t * 30 + 1e-4);
+    for (const a of arcs) {
+      const pt = fp(a.x, a.z);
+      if (!pt) continue;
+      setDepth(p, Math.min(pt.dvz, hdvz));
+      crackleSolid(p, zigzag(rng(a.seed, f), pt.x, pt.y - a.h, chx, chy, 0.35, 0.4), 0.85, C, 0.4);
+    }
+  }
+
+  function bolts3D(p, fp, chx, chy, hdvz) {
+    for (const [i, b] of bolts.entries()) {
+      const ba = Math.floor((t - b.t0) * 30 + 1e-4);
+      if (t < b.t0 || ba >= BK.length) continue;
+      const pt = fp(b.x1, b.z1);
+      if (!pt) continue;
+      const ex = pt.x, ey = pt.y - b.h1;
+      setDepth(p, Math.min(pt.dvz, hdvz) - 0.04);
+      stroke(p, zigzag(rng(o.seed, 3, i, ba >> 1), chx, chy, ex, ey, 0.25, 0.75), BK[ba], C, ba === 0 ? 0.95 : 0.75, { hero: ba === 0 });
+      if (b.h1 < 0.5) p.glow(ex, ey, 14, C[5], 0.5 * BK[ba]);
+    }
+  }
+
+  function shock3D(p, fp, chx, chy, hdvz) {
+    const a = t - REL, q = a / 0.45;
+    if (a < 0 || q >= 1) return;
+    const r = 8 + 80 * ease.outCubic(q), th = Math.max(2, 4 * (1 - q));
+    const cols = [C[4], C[5], C[6], q < 0.18 ? WHITE : C[7]];
+    const n = Math.ceil(r * TAU * 1.4);
+    for (let j = 0; j < n; j++) {
+      const g = (j / n) * TAU, ca = Math.cos(g), sa = Math.sin(g);
+      const pt = fp(hx + ca * r, hz + sa * r);
+      if (!pt) continue;
+      setDepth(p, pt.dvz);
+      for (let off = 0; off < th; off += 0.5) {
+        const u = off / th, c = u < 0.2 ? cols[3] : u < 0.45 ? cols[2] : u < 0.75 ? cols[1] : cols[0];
+        if (!c) continue;
+        const x = pt.x - ca * off, y = pt.y - CORE_H - sa * FL * off;
+        p.px(x, y, c);
+        p.px(x, y + 1, c);
+      }
+    }
+    setDepth(p, hdvz);
+    p.glow(chx, chy, Math.min(r * 0.9, 46), C[3], 0.42 * (1 - q) * (1 - q));
   }
 
   // arcs whipping in to the core from the air round him (and, near the end, up off the floor)
@@ -297,16 +375,16 @@ export function create(o) {
   }
 
   // the body's edge nearest the core catches its light
-  function glint(p, A, k) {
+  function glint(p, A, k, ox = 0, oy = 0, chx = HX, chy = HY) {
     const e = k * k;
     if (e < 0.08) return;
     const m = A.mask;
     for (let y = 0; y < m.h; y++)
       for (let x = 0; x < m.w; x++) {
         if (!m.data[y * m.w + x]) continue;
-        const ex = A.x + x, ey = A.y + y;
+        const ex = A.x + x + ox, ey = A.y + y + oy;
         if (m.data[y * m.w + x - 1] && m.data[y * m.w + x + 1] && y > 0 && m.data[(y - 1) * m.w + x] && y < m.h - 1 && m.data[(y + 1) * m.w + x]) continue;
-        const d = Math.hypot(ex + 0.5 - HX, ey + 0.5 - HY);
+        const d = Math.hypot(ex + 0.5 - chx, ey + 0.5 - chy);
         if (d < 6 + 10 * k && rand(ex, ey, 7) < 0.9) p.px(ex, ey, d < 4 + 6 * k && e > 0.4 ? C[6] : C[4]);
       }
   }

@@ -23,7 +23,7 @@
 // 1 px = 1 character sprite px (32 x 16 px floor tiles). aim is a floor angle: 0 = screen right, PI/2 = down the
 // screen toward the viewer.
 import { Rng, fit, clamp, smooth, ease, TAU, WHITE, mix, hex } from "../../core/index.js";
-import { FLOOR, bandFloor, floorShadow, ringNoise, crash } from "../_iso.js";
+import { FLOOR, bandFloor, floorShadow, ringNoise, crash, crashFloor, crashAir3D, setDepth, shiftAt } from "../_iso.js";
 import { stone, rock, sliver } from "./_lib.js";
 import { dustRing } from "../impacts/_lib.js";
 import { soft } from "../fire/_lib.js";
@@ -36,7 +36,7 @@ export const meta = {
   origin: [120, 164],
   duration: 1.5,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: {
@@ -583,25 +583,246 @@ export function create(o) {
     }
   };
 
+  const crashOpts = {
+    x: REACH * ax, z: REACH * az, reach: 66, r0: 6, rings: 2, ringLife: 0.54, coreLife: 0.22, coreR: 16,
+    white: 0xffffffff, hot: F[6], mid: F[5], rim: [0xffffffff, F[6], F[5], F[4], F[3], F[1]],
+    crack: F[4], dust: DUST, seed: 7, crackN: 10, dustN: 8,
+  };
+
+  const swath3D = (p, fpUV, t) => {
+    if (t < RAISE || t > HIT) return;
+    const sH = headS(t), sT = Math.max(0, sH - 0.3);
+    if (sH - sT < 0.01) return;
+    const N = 40;
+    const spine = new Array(N + 1);
+    for (let i = 0; i <= N; i++) {
+      const bf = i / N, [u, h, du, dh] = bz(sT + (sH - sT) * bf);
+      const pt = fpUV(u, 0);
+      if (!pt) continue;
+      const l = Math.hypot(dh * ax, dh * az * FL + du) || 1;
+      spine[i] = { bf, x: pt.x, y: pt.y - h, dvz: pt.dvz, px: -dh * ax / l, py: -(dh * az * FL + du) / l };
+    }
+    for (let oi = -5; oi <= 5; oi++) {
+      const of = oi / 5, ao = Math.abs(of);
+      for (let i = 0; i <= N; i++) {
+        const sp = spine[i];
+        if (!sp) continue;
+        const bf = sp.bf;
+        const half = (1.1 + 4.8 * Math.pow(bf, 0.75)) * (1 - 0.5 * ao * ao);
+        const c = bf > 0.7 ? (ao < 0.55 ? WHITE : F[6])
+          : bf > 0.42 ? mix(F[6], F[5], ao * 0.8)
+            : bf > 0.18 ? mix(F[5], F[4], 0.35 + 0.55 * ao)
+              : mix(F[4], F[2], 0.45 + 0.55 * ao);
+        setDepth(p, sp.dvz);
+        p.px(sp.x + sp.px * of * half, sp.y + sp.py * of * half, c);
+      }
+    }
+    for (let k = 0; k < 3; k++) {
+      const bf = 0.35 + k * 0.22, [u, h, du, dh] = bz(sT + (sH - sT) * bf), pt = fpUV(u, 0);
+      if (!pt) continue;
+      const l = Math.hypot(dh * ax, dh * az * FL + du) || 1;
+      const px = -(dh * ax / l), py = -((dh * az * FL + du) / l);
+      setDepth(p, pt.dvz);
+      for (const sgn of [-1, 1]) for (let q = 7; q <= 12; q += 0.5) p.dot(pt.x + px * sgn * q, pt.y - h + py * sgn * q, F[3], 0.22 * (1 - (q - 7) / 5));
+    }
+    if (sH < 0.97) {
+      const [hu, hh, hdu, hdh] = bz(sH), pt = fpUV(hu, 0);
+      if (pt) {
+        const hx = pt.x, hy = pt.y - hh;
+        const tl = Math.hypot(hdu * ax, hdu * az * FL - hdh) || 1;
+        const tx = (hdu * ax) / tl, ty = (hdu * az * FL - hdh) / tl;
+        const qx = -ty, qy = tx, hl = 5, hc = 7;
+        setDepth(p, pt.dvz);
+        p.shade(hx - 16, hy - 16, hx + 16, hy + 16, (x, y, out) => {
+          const dx = x - hx, dy = y - hy;
+          const a = dx * tx + dy * ty, b = dx * qx + dy * qy;
+          if (Math.abs(a) > hl || Math.abs(b) > hc) return;
+          const rim = Math.abs(b) > hc - 1.1 || Math.abs(a) > hl - 1.1;
+          const face = a > hl - 2;
+          out.c = rim ? mix(F[2], SOOT, 0.55) : face ? WHITE : mix(F[6], F[5], (b / hc) * (b / hc) * 0.4);
+          out.a = 1;
+          if (!rim) { out.l = WHITE; out.k = 0.1; }
+        });
+        p.glow(hx, hy, 10, WHITE, 0.32);
+      }
+    }
+  };
+
   return {
     update(dt) { T += dt; },
-    draw(p, tt) {
+    draw(p, tt, opts) {
       const t = tt ?? T;
       if (t >= D) return;
+      const age = t - HIT;
+      const part = opts?.part;
+      if (part === "floor-decal") {
+        if (age > 0) {
+          floorMarks(p, age, t);
+          if (age < 0.07) {
+            const rx = 3 + 6 * ease.outCubic(clamp(age / 0.07));
+            p.ellipse(IX, IY, rx, rx * FL, () => WHITE, 0.95);
+          }
+          impactStar(p, age);
+          const l2 = 1 - clamp(age / 0.9);
+          if (l2 > 0) {
+            const rx = 8 + 3 * Math.sin(Math.min(1, age * 1.4) * Math.PI), ry = rx * FL;
+            p.shade(IX - rx, IY - ry, IX + rx, IY + ry, (x, y, out) => {
+              const d = Math.hypot((x - IX) / rx, (y - IY) / ry);
+              if (d >= 1) return;
+              const f = 1 - d;
+              out.l = mix(F[4], F[5], f); out.k = 0.05 * l2 * f * f;
+            });
+          }
+          crashFloor(p, age, crashOpts);
+          rimBoost(p, t);
+          for (const b of GRIT) {
+            const [u, v, h] = tossAt(b, age);
+            if (h > 0.4) continue;
+            const ga = clamp((D - t - b.dl) / 0.22, 0, 1);
+            if (ga <= 0) continue;
+            const [x, y] = P(u, v, 0);
+            p.dot(x, y, b.c, ga);
+            if (b.s > 1) { p.dot(x + 1, y, mix(b.c, st.shade, 0.4), ga); p.dot(x, y + 1, mix(b.c, SOOT, 0.5), ga * 0.8); }
+          }
+          for (const b of ROCKS) {
+            const [u, v, h] = tossAt(b, age);
+            const ga = clamp((D - t - b.dl) / 0.25, 0, 1);
+            if (ga <= 0 || h <= 1.5) continue;
+            const [fx, fy] = P(u, v, 0);
+            floorShadow(p, fx, fy, 1.5 + h * 0.05, BLACK, 0.18 * clamp(1 - h / 13) * ga);
+          }
+        }
+        return;
+      }
+      if (part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject;
+        const fpUV = (u, v) => fp(u * ax - v * az, u * az + v * ax);
+        const prevDepth = p.depthByte;
+        if (t < RAISE + 0.05) {
+          const gPt = fpUV(U0, 0);
+          if (gPt) shiftAt(p, gPt.x - U0 * ax, gPt.y - U0 * az * FL, gPt.dvz, () => glint(p, t));
+        }
+        swath3D(p, fpUV, t);
+        if (age > 0) {
+          const iPt = fpUV(REACH, 0);
+          if (iPt) {
+            shiftAt(p, iPt.x - IX, iPt.y - IY, iPt.dvz, () => {
+              if (age < 0.07) {
+                const k = 1 - age / 0.07;
+                if (k > 0.3) p.glow(IX, IY, 14, WHITE, 0.6 * k);
+                const hh = 13 * k;
+                for (let y = 0; y <= hh; y += 1) {
+                  const q = 1 - y / hh;
+                  p.px(IX, IY - y, WHITE);
+                  if (q > 0.3) { p.px(IX - 1, IY - y, mix(F[6], F[5], 1 - q)); p.px(IX + 1, IY - y, mix(F[6], F[5], 1 - q)); }
+                }
+              }
+              for (const s of SLIVERS) {
+                if (age > s.life) continue;
+                const k = 1 - age / s.life;
+                sliver(p, IX, IY, s.a, s.r0 + s.grow * ease.outCubic(age / s.life), s.arc, s.c, 0.8 * k);
+              }
+              const l1 = 1 - clamp(age / 0.11), l2 = 1 - clamp(age / 0.9);
+              if (l1 > 0) p.glow(IX, IY, 24, WHITE, 0.5 * l1);
+              if (l2 > 0) {
+                p.glow(IX, IY, 46, F[4], 0.2 * l2);
+                p.glow(IX, IY, 24, F[5], 0.17 * l2);
+              }
+            });
+          }
+          crashAir3D(p, fp, age, crashOpts);
+        }
+        const live = [];
+        for (const d of DUSTS) {
+          const da = t - d.t0;
+          if (da <= 0 || da >= d.life) continue;
+          const [u, v, h] = puffAt(d, da), pt = fpUV(u, v);
+          if (!pt) continue;
+          const k = da / d.life, r = d.r0 + d.r1 * ease.outCubic(clamp(da / 0.18));
+          const a = Math.min(0.18, d.a * Math.pow(1 - k, 1.3) * clamp(da / 0.04) * 2.2) * (1 - 0.3 * clamp(h / 40));
+          if (a <= 0.014) continue;
+          live.push({ pt, y: pt.y - h, r, a });
+        }
+        live.sort((a, b) => b.pt.dvz - a.pt.dvz);
+        for (const s of live) {
+          setDepth(p, s.pt.dvz);
+          soft(p, s.pt.x, s.y, s.r, DUST, s.a);
+          soft(p, s.pt.x - s.r * 0.24, s.y - s.r * 0.36, s.r * 0.56, DUSTL, s.a * 0.6);
+        }
+        if (age > 0) {
+          const items = [];
+          for (const b of GRIT) {
+            const [u, v, h] = tossAt(b, age);
+            if (h <= 0.4) continue;
+            const ga = clamp((D - t - b.dl) / 0.22, 0, 1);
+            if (ga <= 0) continue;
+            const pt = fpUV(u, v);
+            if (!pt) continue;
+            const c = h > 1.2 ? mix(b.c, F[4], 0.35) : b.c;
+            items.push({
+              dvz: pt.dvz,
+              draw: () => {
+                setDepth(p, pt.dvz);
+                const x = pt.x, y = pt.y - h;
+                p.dot(x, y, c, ga);
+                if (b.s > 1) { p.dot(x + 1, y, mix(c, st.shade, 0.4), ga); p.dot(x, y + 1, mix(c, SOOT, 0.5), ga * 0.8); }
+              },
+            });
+          }
+          for (const b of ROCKS) {
+            const [u, v, h] = tossAt(b, age);
+            const ga = clamp((D - t - b.dl) / 0.25, 0, 1);
+            if (ga <= 0) continue;
+            const pt = fpUV(u, v);
+            if (!pt) continue;
+            const a = h > 0.4 ? b.a + b.va * age : b.a + b.va * b.t1;
+            items.push({
+              dvz: pt.dvz,
+              draw: () => {
+                setDepth(p, pt.dvz);
+                const x = pt.x, y = pt.y - h;
+                rock(p, { x, y, s: b.s, a, life: 0.5 * ga }, stR);
+                if (ga > 0.5 && h <= 0.4) {
+                  const tw = Math.sin((t - HIT - b.t1) * 17 + b.a * 3);
+                  if (tw > 0.955) p.dot(x - 1, y - 1, F[6], 0.85);
+                }
+              },
+            });
+          }
+          for (const b of SPARKS) {
+            if (age > b.life) continue;
+            const e = Math.exp(-b.drag * age), d = (1 - e) / b.drag;
+            const u = b.u + b.vu * d, v = b.v + b.vv * d, h = b.h + b.vh * age - 0.5 * G * age * age;
+            if (h < 0) continue;
+            const pt = fpUV(u, v);
+            if (!pt) continue;
+            const vx = b.vu * e * ax - b.vv * e * az, vy = (b.vu * e * az + b.vv * e * ax) * FL - (b.vh - G * age);
+            const k = 1 - age / b.life, sp = Math.hypot(vx, vy) || 1, ux = vx / sp, uy = vy / sp, len = Math.min(4, 1 + sp * 0.05);
+            items.push({
+              dvz: pt.dvz,
+              draw: () => {
+                setDepth(p, pt.dvz);
+                const x = pt.x, y = pt.y - h;
+                p.line(x - ux * len, y - uy * len, x - ux * len * 0.45, y - uy * len * 0.45, k > 0.5 ? F[6] : F[3]);
+                p.line(x - ux * len * 0.5, y - uy * len * 0.5, x, y, k > 0.6 ? WHITE : F[5]);
+                p.glow(x, y, 2, F[6], 0.3 * k);
+              },
+            });
+          }
+          items.sort((a, b) => b.dvz - a.dvz);
+          for (const it of items) it.draw();
+        }
+        p.depthByte = prevDepth;
+        return;
+      }
+      // 2D fallback
       if (t < RAISE + 0.05) glint(p, t);
       swath(p, t);
-      const age = t - HIT;
       if (age > 0) {
         floorMarks(p, age, t);
         impactCore(p, age);
         impactLight(p, age);
-        // the finisher beat: a second, much wider shock wave rolls out past the hammer's own ring, the floor
-        // cracks open under it and a crown of dust goes up, so the blow reads as the end of the fight
-        crash(p, age, {
-          x: REACH * ax, z: REACH * az, reach: 66, r0: 6, rings: 2, ringLife: 0.54, coreLife: 0.22, coreR: 16,
-          white: 0xffffffff, hot: F[6], mid: F[5], rim: [0xffffffff, F[6], F[5], F[4], F[3], F[1]],
-          crack: F[4], dust: DUST, seed: 7, crackN: 10, dustN: 8,
-        });
+        crash(p, age, crashOpts);
       }
       dustDraw(p, t);
       if (age > 0) rimBoost(p, t);

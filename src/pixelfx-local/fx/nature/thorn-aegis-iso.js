@@ -12,6 +12,7 @@
 // The game keeps one on the paladin for as long as `buffs.thorns` lasts (pixel-world syncLiveFx), like the shield.
 // 1 px = 1 character sprite px.
 import { P, Rng, fit, clamp, smooth, ease, TAU, WHITE, cycle, sparkle } from "../../../pixelfx/core/index.js";
+import { shiftAt } from "../../../pixelfx/fx/_iso.js";
 import { GOLD } from "../../../pixelfx/fx/holy/_lib.js";
 import { drawLeaf } from "../../../pixelfx/fx/nature/_lib.js";
 import { createShield, project, CY, RELEASE_TIME } from "../holy/_shield.js";
@@ -25,7 +26,7 @@ export const meta = {
   duration: 2.4,
   loop: true,
   release: RELEASE_TIME,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   actor: 2,
   pixels: 1,
@@ -95,7 +96,7 @@ export function create(o) {
           S.fly.spawn(P.GRIT, bx, bz, bh, s.nx * R.range(30, 80) + R.range(-15, 15), s.nz * R.range(30, 80) + R.range(-15, 15), s.ny * 50 + R.range(20, 70), R.range(0.3, 0.55), R.pick([W[4], W[3], W[5]]), R.chance(0.3) ? 2 : 1);
         for (let i = 0; i < 2; i++)
           S.fly.spawn(P.MOTE, bx, bz, bh, s.nx * 25, s.nz * 25, R.range(15, 45), R.range(0.35, 0.6), R.pick([L[4], L[5]]), 1);
-        S.lights.add(bx, -bh + bz * 0.5, 10, L[4], 0.55, 0.18);
+        S.lights.addAt(bx, bz, bx, -bh + bz * 0.5, 10, L[4], 0.55, 0.18);
       }
     },
     drawBack(p) {
@@ -104,7 +105,36 @@ export function create(o) {
       vines(p, false);
       for (const s of THORNS) if (s.nz < 0) thorn(p, s);
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        S.floor(p);
+        return;
+      }
+      if (opts?.part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject, o0 = fp(0, 0);
+        if (o0 && S.t >= T0) {
+          shiftAt(p, o0.x, o0.y, o0.dvz + 0.12, () => {
+            vines(p, false);
+            for (const s of THORNS) if (s.nz < 0) thorn(p, s);
+          });
+        }
+        S.air3D(p, fp);
+        if (o0 && S.t >= T0) {
+          shiftAt(p, o0.x, o0.y, o0.dvz - 0.12, () => {
+            vines(p, true);
+            for (const s of THORNS) if (s.nz >= 0) thorn(p, s);
+            if (S.t > T0 + 0.6 && S.T2 === Infinity)
+              cycle(S.t - T0, 1.8, 4, (o.seed | 0) + 7, (g) => g.range(0.2, 0.35), (age, life, Rr) => {
+                const s = THORNS[Math.floor(Rr.next() * THORNS.length)];
+                if (s.nz < -0.2) return;
+                const f = age / life, ln = thornLen(s) * s.len * (0.3 + 0.6 * f);
+                const [x, y] = project(s.nx * (r + ln), s.h0 + s.ny * ln, s.nz * (r + ln));
+                sparkle(p, x, y, 1.5 + 1.5 * Math.sin(f * Math.PI), WHITE, W[7], 0.5);
+              });
+          });
+        }
+        return;
+      }
       S.front(p);
       if (S.t < T0) return;
       vines(p, true);

@@ -14,7 +14,7 @@
 // `reach` is the skill radius in px (pixel-world turns the skill's 1.9 world units into it).
 // 1 px = 1 character sprite px. aim is a floor angle: 0 = screen right, PI/2 = down the screen toward the viewer.
 import { P, Rng, fit, clamp, smooth, ease, TAU, WHITE, sparkle, hex, mix, rand } from "../../../pixelfx/core/index.js";
-import { FLOOR, bandFloor, ringNoise, Fly3, floorShadow } from "../../../pixelfx/fx/_iso.js";
+import { FLOOR, bandFloor, ringNoise, Fly3, floorShadow, setDepth } from "../../../pixelfx/fx/_iso.js";
 import { dustRing, stone, rock, rockShape, SOOT } from "../../../pixelfx/fx/impacts/_lib.js";
 
 export const meta = {
@@ -25,7 +25,7 @@ export const meta = {
   origin: [92, 98],
   duration: 1.05,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: {
@@ -103,17 +103,74 @@ export function create(o) {
       if (D - t < 0.2) fly.cap(Math.max(0.001, D - t - 0.02));
       fly.update(dt);
     },
-    drawBack(p) {
+    drawBack(p, _tt, opts) {
+      if (opts?.part) return;
       if (t >= D) return;
       floor(p);
       smear(p, false);
       rocks(p, false);
       fly.draw(p, (q) => q.z < 0);
     },
-    draw(p) {
+    draw(p, _tt, opts) {
       if (t >= D) return;
+      const part = opts?.part;
+      if (part === "floor-decal") {
+        floor(p);
+        const age = t - HIT;
+        if (age >= 0 && age <= 0.28) {
+          const k = 1 - age / 0.28;
+          for (let i = 0; i < 10; i++) {
+            const a = (i / 10) * TAU + 0.2, len = (8 + (i % 2) * 8) * (0.5 + k);
+            p.line(HX, HY, HX + Math.cos(a) * len, HY + Math.sin(a) * len * FLOOR, i % 2 ? F[6] : WHITE, k);
+          }
+        }
+        if (hit && t <= D - 0.04) {
+          for (const q of ROCKS) floorShadow(p, q.x, q.z * FLOOR, 1.2 + q.s * 0.7, SOOT, 0.25 * Math.min(1, q.h / 25) + 0.1);
+        }
+        fly.draw(p, (q) => q.rest);
+        return;
+      }
+      if (part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject, prevDepth = p.depthByte;
+        if (t < WIND + 0.02) {
+          const pt = fp(Math.cos(a0) * RR * 0.8, Math.sin(a0) * RR * 0.8);
+          if (pt) {
+            setDepth(p, pt.dvz);
+            const k = clamp(t / WIND), y = pt.y - (KNEE + 4);
+            sparkle(p, pt.x, y, 1 + 3 * k, WHITE, F[5], 0.5 + 0.4 * k);
+            p.glow(pt.x, y, 8, F[5], 0.4 * k);
+          }
+        }
+        smear3D(p, fp);
+        const age = t - HIT;
+        if (age >= 0 && age <= 0.28) {
+          const hPt = fp(HX, HZ);
+          if (hPt) {
+            setDepth(p, hPt.dvz);
+            const k = 1 - age / 0.28;
+            p.glow(hPt.x, hPt.y - 2, 22, S[3], 0.55 * k);
+            p.glow(hPt.x, hPt.y - 2, 12, WHITE, 0.8 * k);
+            if (age < 0.06) sparkle(p, hPt.x, hPt.y - 3, 7, WHITE, F[6], 1);
+          }
+        }
+        if (hit && t <= D - 0.04) {
+          const rItems = [];
+          for (const q of ROCKS) {
+            const pt = fp(q.x, q.z);
+            if (pt) rItems.push({ q, pt });
+          }
+          rItems.sort((a, b) => b.pt.dvz - a.pt.dvz);
+          for (const { q, pt } of rItems) {
+            setDepth(p, pt.dvz);
+            rock(p, { x: pt.x, y: pt.y - q.h, s: q.s, a: q.a2, life: (D - t) * 0.6, pts: q.pts }, st);
+          }
+        }
+        fly.draw3D(p, fp, (q) => !q.rest);
+        p.depthByte = prevDepth;
+        return;
+      }
+      // 2D fallback
       if (t < WIND + 0.02) {
-        // the glint gathering on the iron behind him before it moves
         const [x, y] = P3(RR * 0.8, a0, KNEE + 4), k = clamp(t / WIND);
         sparkle(p, x, y, 1 + 3 * k, WHITE, F[5], 0.5 + 0.4 * k);
         p.glow(x, y, 8, F[5], 0.4 * k);
@@ -124,6 +181,52 @@ export function create(o) {
       fly.draw(p, (q) => q.z >= 0);
     },
   };
+
+  function smear3D(p, fp) {
+    if (t < WIND) return;
+    const hA = headA(t), da = 0.6 / RR, r1 = RR * 0.98;
+    const slices = [];
+    for (let a = a0; a <= hA; a += da) {
+      const age = t - passed(a), k = Math.exp(-age / 0.07);
+      if (k < 0.05) continue;
+      const lead = clamp(1 - (hA - a) / 1.2), r0 = RR * (0.42 + 0.3 * (1 - lead));
+      const ca = Math.cos(a), sa = Math.sin(a), rm = (r0 + r1) * 0.5;
+      const p0 = fp(ca * r0, sa * r0), pm = fp(ca * rm, sa * rm), p1 = fp(ca * r1, sa * r1);
+      if (!p0 || !pm || !p1) continue;
+      slices.push({ k, lead, r0, p0, pm, p1, dvz: pm.dvz });
+    }
+    slices.sort((a, b) => b.dvz - a.dvz);
+    for (const s of slices) {
+      const spanR = Math.max(1, r1 - s.r0);
+      for (let r = s.r0; r <= r1; r += 1) {
+        const q = (r - s.r0) / spanR;
+        let x, y, dvz;
+        if (q < 0.5) {
+          const f = q * 2;
+          x = s.p0.x + (s.pm.x - s.p0.x) * f;
+          y = s.p0.y + (s.pm.y - s.p0.y) * f;
+          dvz = s.p0.dvz + (s.pm.dvz - s.p0.dvz) * f;
+        } else {
+          const f = (q - 0.5) * 2;
+          x = s.pm.x + (s.p1.x - s.pm.x) * f;
+          y = s.pm.y + (s.p1.y - s.pm.y) * f;
+          dvz = s.pm.dvz + (s.p1.dvz - s.pm.dvz) * f;
+        }
+        setDepth(p, dvz);
+        const c = s.lead > 0.85 && q > 0.7 ? F[6] : q > 0.75 ? F[5] : q > 0.4 ? F[4] : s.k > 0.5 ? F[3] : F[2];
+        p.blend(x, y - (KNEE + q * 3), c, (0.5 + 0.5 * q) * s.k);
+      }
+    }
+    if (t < HIT) {
+      const tip = fp(Math.cos(hA) * RR * 0.95, Math.sin(hA) * RR * 0.95);
+      if (tip) {
+        setDepth(p, tip.dvz);
+        const y = tip.y - (KNEE + 3);
+        p.glow(tip.x, y, 8, F[5], 0.5);
+        p.px(tip.x, y, WHITE);
+      }
+    }
+  }
 
   // the steel crescent at knee height: thick at the head, smoking out grey along its tail
   function smear(p, front) {

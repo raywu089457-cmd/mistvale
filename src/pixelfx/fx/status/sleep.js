@@ -2,6 +2,7 @@
 // adapted from Sprite Fusion's open-source heal (https://www.spritefusion.com/pixel-art-vfx/heal),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 import { cycle, fit, sparkle, TAU } from "../../core/index.js";
+import { shiftAt } from "../_iso.js";
 import { icon, bitmap, eyes, colorAt } from "./_lib.js";
 
 export const meta = {
@@ -12,7 +13,7 @@ export const meta = {
   origin: [26, 74],
   duration: 2.4,
   loop: true,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   actor: 2,
   options: { palette: ["#1a1636", "#3c3a7a", "#6f78c8", "#a9b8f0", "#dfe6ff", "#ffffff"], seed: 3 },
@@ -54,17 +55,15 @@ function shut(p, a) {
   }
 }
 
-export function draw(p, t, o) {
+function drawInner(p, t, o) {
   const C = fit(o.palette, 6), a = o.actor, breath = 0.5 + 0.5 * Math.sin((t / D) * TAU * 2);
   shut(p, a);
-  // a slow breathing glow round the head, and soft dream light drifting about it
   p.glow(0, a.y + 10, 24, C[3], 0.1 + 0.1 * breath);
   cycle(t, D, 5, o.seed + 6, D, (age, life, r) => {
     const u = age / life, x = a.x + a.w * r.range(0.3, 1.1) + Math.sin(u * TAU + r.next() * TAU) * 3, y = a.y + r.range(-6, 8) - u * 10;
     const rad = r.range(3, 5) * (0.8 + 0.4 * u), k = Math.sin(Math.PI * u);
     p.glow(x, y, rad * 2.4, C[3], 0.1 * k);
   });
-  // dream motes drifting up
   cycle(t, D, 14, o.seed + 4, (r) => r.range(1.2, 2), (age, life, r) => {
     const u = age / life, x = a.x + a.w * r.range(0.4, 1.1) + Math.sin(age * 2 + r.next() * TAU) * 2, y = a.y + r.range(0, 10) - age * r.range(10, 18);
     const tw = Math.sin(Math.PI * u) * (0.6 + 0.4 * Math.sin(age * 9 + r.next() * TAU));
@@ -72,14 +71,12 @@ export function draw(p, t, o) {
     sparkle(p, x, y, tw > 0.7 && r.next() < 0.4 ? 1 : 0, C[4], C[3], 0.3 * tw);
     p.dot(x, y, tw > 0.6 ? C[5] : C[4], tw * 1.3);
   });
-  // the Zs, oldest (biggest) first so the young ones sit on top
   const zs = [];
   for (let i = 0; i < NZ; i++) zs.push({ i, u: (((t - (i * D) / NZ) % D) + D) % D / D });
   zs.sort((p1, p2) => p2.u - p1.u);
   for (const { i, u } of zs) {
     const z = zAt(a, i, u);
     if (u > 0.9) {
-      // it pops into motes
       const k = (u - 0.9) / 0.1;
       for (let j = 0; j < 7; j++) {
         const an = (j / 7) * TAU + i, d = 3 + 6 * Math.sqrt(k);
@@ -88,16 +85,25 @@ export function draw(p, t, o) {
       p.glow(z.x, z.y, 10, C[3], 0.25 * (1 - k));
       continue;
     }
-    // a dotted trail where it has been
     for (let j = 1; j <= 6; j++) {
       const q = zAt(a, i, Math.max(0, u - j * 0.025));
       if (j % 2 === 0 || u - j * 0.025 < 0.05) continue;
       p.dot(q.x - 1, q.y + 4 + q.size, C[3], (1 - j / 7) * 0.9);
     }
-    // it dims down the ramp as it gets old
     const old = u > 0.78 ? 1 : 0, R = old ? [C[0], C[1], C[2], C[3]] : [C[1], C[2], C[3], C[4]];
     icon(p, z.x, z.y, 7, ZS[z.size], R, z.k);
     if (!old) p.px(z.x - 2 - z.size, z.y - 2 - z.size * 0.8, C[5]);
     p.glow(z.x, z.y, 7 + z.size * 3, C[3], (old ? 0.12 : 0.26) * z.k);
   }
+}
+
+export function draw(p, t, o) {
+  if (o?.part === "floor-decal") return;
+  if (o?.part === "air-3d" && o.floorProject) {
+    const o0 = o.floorProject(0, 0);
+    if (!o0) return;
+    shiftAt(p, o0.x, o0.y, o0.dvz - 0.04, () => drawInner(p, t, o));
+    return;
+  }
+  drawInner(p, t, o);
 }

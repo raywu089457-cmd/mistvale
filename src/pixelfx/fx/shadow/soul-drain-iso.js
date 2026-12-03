@@ -10,7 +10,7 @@
 //   - the ground round the well darkens as it drains and lightens again as the well closes.
 // 1 px = 1 character sprite px (32 x 16 px floor tiles). The hero is 38 px tall.
 import { Rng, fit, clamp, smooth, mix, TAU, WHITE } from "../../core/index.js";
-import { ringNoise } from "../_iso.js";
+import { ringNoise, setDepth } from "../_iso.js";
 import { VOID, unlight } from "./_lib.js";
 
 export const meta = {
@@ -21,7 +21,7 @@ export const meta = {
   origin: [104, 144],
   duration: 1.6,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: VOID, aim: 0, seed: 9 },
@@ -42,7 +42,7 @@ function annulus(p, cx, cy, r, w, col) {
 export function create(o) {
   const C = fit(o.palette, 8), R = new Rng(o.seed ?? 9);
   const aim = o.aim ?? 0, ax = Math.cos(aim), az = Math.sin(aim);
-  const FX = ax * REACH, FY = az * REACH * FL;       // the mouth's centre on the floor, in screen space
+  const FX = ax * REACH, FZ = az * REACH, FY = FZ * FL;       // the mouth's centre on the floor, in screen space
 
   // --- the sips: each one rings out across the floor, harder when the well has just taken a soul --------------
   const SIPS = [
@@ -193,8 +193,58 @@ export function create(o) {
     update(dt) {
       t += dt;
     },
-    draw(p) {
+    draw(p, tt, opts) {
       if (t >= D - 1e-6) return;
+      if (opts?.part === "floor-decal") {
+        floor(p);
+        well(p);
+        return;
+      }
+      if (opts?.part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject;
+        const wispPos3 = (q, u) => {
+          const r = 2.6 + (q.r0 - 2.6) * Math.pow(1 - u, 0.9);
+          const a = q.a0 + q.spin * Math.pow(u, 0.8);
+          const h = q.h0 * Math.pow(1 - u, 1.3) + (q.air ? 0 : 5 * Math.sin(Math.PI * u) * Math.sin(q.bob));
+          const fx = FX + Math.cos(a) * r, fz = FZ + Math.sin(a) * r, pt = fp(fx, fz);
+          return pt ? { x: pt.x, y: pt.y - h, fy: pt.y, dvz: pt.dvz } : null;
+        };
+        const items = [];
+        for (const q of WISPS) {
+          const age = t - q.t0;
+          if (age <= 0 || age >= q.dur) continue;
+          const u = age / q.dur, al = smooth(0, 0.12, u) * (1 - smooth(0.8, 0.98, u));
+          if (al <= 0.02) continue;
+          const head = wispPos3(q, u), mid = wispPos3(q, Math.max(0, u - 0.07)), tail = wispPos3(q, Math.max(0, u - 0.14)), end = wispPos3(q, Math.max(0, u - 0.22));
+          if (!head || !mid || !tail || !end) continue;
+          const lipPt = u > 0.9 ? fp(FX + Math.cos(q.a0) * RW * 0.8, FZ + Math.sin(q.a0) * RW * 0.8) : null;
+          items.push({ dvz: head.dvz, fn: () => {
+            setDepth(p, head.dvz);
+            if (u < 0.1) p.px(q.air ? tail.x : head.x, q.air ? tail.y : tail.fy, C[7]);
+            p.line(end.x, end.y, tail.x, tail.y, C[4], 1);
+            p.line(tail.x, tail.y, mid.x, mid.y, C[5], 1);
+            p.line(mid.x, mid.y, head.x, head.y, C[6], 1);
+            p.light(head.x, head.y, C[5], 0.22 + 0.2 * u);
+            p.px(head.x, head.y, C[7]);
+            p.px(head.x, head.y - 1, C[7]);
+            p.px(head.x + 1, head.y - 1, C[6]);
+            p.px(mid.x, mid.y - 1, C[6]);
+            p.px(tail.x, tail.y, C[5]);
+            if (lipPt) p.px(lipPt.x, lipPt.y, C[6]);
+          } });
+        }
+        items.sort((a, b) => b.dvz - a.dvz);
+        const prevD = p.depthByte;
+        for (const it of items) it.fn();
+        const haze = 0.1 + 0.06 * Math.sin(t * 6.5) - 0.06 * smooth(1.2, 1.5, t);
+        const pF = fp(FX, FZ);
+        if (haze > 0 && pF) {
+          setDepth(p, pF.dvz);
+          p.glow(pF.x, pF.y - 14, 20, C[3], haze * (1 - smooth(1.32, 1.56, t)));
+        }
+        p.depthByte = prevD;
+        return;
+      }
       floor(p);
       well(p);
       wisps(p);

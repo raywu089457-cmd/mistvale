@@ -2,9 +2,8 @@
 // wound is splinters and sap, a boulder is stone chips and dust, an acid splash hisses and a leaf storm leaves
 // leaves spinning in the grass. 2:1 floor (the splash ring and the stain are flat ellipses), everything thrown
 // rises upright and lands at its own depth, and every birth is the blow itself -- no picture fade.
-import { Rng, fit, clamp, smooth, TAU } from "../../core/index.js";
-import { FLOOR, bandFloor, floorShadow, ringNoise, Fly3 } from "../_iso.js";
-import { Particles, P } from "../../core/index.js";
+import { Rng, fit, clamp, smooth, TAU, P } from "../../core/index.js";
+import { FLOOR, bandFloor, floorShadow, ringNoise, Fly3, setDepth, shiftAt } from "../_iso.js";
 
 export const meta = {
   name: "Nature hit (iso)",
@@ -14,7 +13,7 @@ export const meta = {
   origin: [75, 84],
   duration: 0.46,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { kind: "thorn", aim: 0, seed: 4 },
@@ -60,60 +59,97 @@ export function create(o) {
   const puffs = Array.from({ length: K.style === "bubble" || K.style === "mote" ? 5 : 0 }, () => ({
     a: R.range(0, TAU), r: R.range(3, 12), up: R.range(10, 26), tb: R.range(0.02, 0.16), life: R.range(0.3, 0.44), s: R.range(1.4, 2.6),
   }));
+  const cracks = Array.from({ length: K.style === "chip" || K.style === "clod" ? 7 : 4 }, (_, i) => ({
+    a: (i / 7) * TAU + R.next() * 0.6, len: 6 + (i % 3) * 4, i,
+  }));
   let t = 0;
   const fadeOut = () => 1 - smooth(T - 0.12, T, t);
 
+  function drawFloorParts(p, fade) {
+    const st = smooth(0.05, 0.3, t), cool = 1 - smooth(0.12, 0.36, t);
+    if (st > 0 && cool > 0.02) {
+      floorShadow(p, 0, 0, 12 * st, 0x000000, 0.18 * fade);
+      p.ellipse(0, 0, 12 * st, 12 * st * FLOOR, C[3]);
+      p.ellipse(0, 0, 9 * st, 9 * st * FLOOR, C[4]);
+      p.ellipse(0, 0, 5.5 * st, 5.5 * st * FLOOR, C[5]);
+      p.blend(0, 0, C[3], 0.28 * cool * fade);
+    }
+    if (t < 0.26) {
+      const r = 3 + 20 * Math.sqrt(t / 0.26), a = 0.85 * (1 - t / 0.26) ** 1.6;
+      bandFloor(p, 0, 0, r, 1.6, a, [C[7], C[6], C[5], C[4], C[3], C[2]], () => true);
+      if (t > 0.03) bandFloor(p, 0, 0, r * 0.58, 1.0, a * 0.5, [C[6], C[5], C[4], C[3]], () => true);
+    }
+    if (t < 0.3) {
+      const f = 1 - smooth(0.12, 0.3, t);
+      for (const cr of cracks) {
+        for (let s = 2; s < cr.len; s++) {
+          const j = 1 + (ringNoise(cr.a, cr.i * 3, 2) - 0.5) * 0.16;
+          p.blend(Math.cos(cr.a) * s * j, Math.sin(cr.a) * s * j * FLOOR, cr.i % 2 ? C[3] : C[2], 0.5 * f);
+        }
+      }
+    }
+    for (const d of drops) {
+      const age = t - d.d;
+      if (age < 0 || age > d.life) continue;
+      const u = age / d.life;
+      p.px(d.x, d.z * FLOOR, u < 0.2 ? C[6] : u < 0.5 ? C[4] : C[2]);
+      if (u < 0.25) p.blend(d.x, d.z * FLOOR, C[5], 0.4 * (1 - u / 0.25));
+    }
+    p.glow(0, 0, 16, C[3], 0.2 * Math.max(0, 1 - t / 0.2) * fade);
+  }
+
+  function drawWound(p, pop, fade) {
+    for (let dy = -3; dy <= 3; dy++)
+      for (let dx = -4; dx <= 4; dx++) {
+        const m = Math.abs(dx) * 0.62 + Math.abs(dy);
+        if (m > 3.4) continue;
+        p.px(wx + dx, wz + dy, m < 1.2 ? "#fff" : m < 2.1 ? C[7] : m < 2.8 ? C[6] : C[5]);
+      }
+    p.glow(wx, wz, 18, C[4], 0.35 * (0.6 * pop + 0.18) * fade);
+    if (pop > 0.06) p.glow(wx, wz, 6, C[7] || "#fff", 0.45 * pop);
+  }
+
   return {
     update(dt) { t += dt; ps.update(dt); },
-    draw(p) {
+    draw(p, _tt, opts) {
       if (t >= T) return;
       const fade = fadeOut();
       if (fade <= 0) return;
-      const k = clamp(t / 0.08), pop = Math.exp(-t / 0.07);
-      // the stain it leaves: a flat 2:1 patch of dead ground, cooling out of the kind's own palette. Three solid
-      // rings that shrink as they cool, never a dark colour at partial alpha: painter dithers those into scattered
-      // black specks, and a stain is exactly where they show worst (it lies on the lit floor).
-      const st = smooth(0.05, 0.3, t), cool = 1 - smooth(0.12, 0.36, t);
-      if (st > 0 && cool > 0.02) {
-        floorShadow(p, 0, 0, 12 * st, 0x000000, 0.18 * fade);
-        p.ellipse(0, 0, 12 * st, 12 * st * FLOOR, C[3]);
-        p.ellipse(0, 0, 9 * st, 9 * st * FLOOR, C[4]);
-        p.ellipse(0, 0, 5.5 * st, 5.5 * st * FLOOR, C[5]);
-        p.blend(0, 0, C[3], 0.28 * cool * fade);
+      const pop = Math.exp(-t / 0.07);
+      const part = opts?.part;
+      if (part === "floor-decal") {
+        drawFloorParts(p, fade);
+        ps.draw(p, (q) => q.rest);
+        return;
       }
-      // the ring running out flat, all 2:1
-      if (t < 0.26) {
-        const r = 3 + 20 * Math.sqrt(t / 0.26), a = 0.85 * (1 - t / 0.26) ** 1.6;
-        bandFloor(p, 0, 0, r, 1.6, a, [C[7], C[6], C[5], C[4], C[3], C[2]], () => true);
-        if (t > 0.03) bandFloor(p, 0, 0, r * 0.58, 1.0, a * 0.5, [C[6], C[5], C[4], C[3]], () => true);
-      }
-      // ground sprites: cracks for stone/earth, sizzle dots for acid, wet sap for vine
-      if (t < 0.3) {
-        const f = 1 - smooth(0.12, 0.3, t);
-        for (let i = 0; i < (K.style === "chip" || K.style === "clod" ? 7 : 4); i++) {
-          const a = (i / 7) * TAU + R.next() * 0.6, len = 6 + (i % 3) * 4;
-          for (let s = 2; s < len; s++) {
-            const j = 1 + (ringNoise(a, i * 3, 2) - 0.5) * 0.16;
-            p.blend(Math.cos(a) * s * j, Math.sin(a) * s * j * FLOOR, i % 2 ? C[3] : C[2], 0.5 * f);
-          }
+      if (part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject, wPt = fp(ax * 4, az * 4);
+        const prevDepth = p.depthByte;
+        if (wPt) shiftAt(p, wPt.x - wx, wPt.y - wz, wPt.dvz, () => drawWound(p, pop, fade));
+        const puffItems = [];
+        for (const q of puffs) {
+          const age = t - q.tb;
+          if (age < 0 || age > q.life) continue;
+          const u = age / q.life, lift = Math.sin(u * Math.PI) * q.up;
+          const pt = fp(ax * 4 + Math.cos(q.a) * q.r * (0.6 + u * 0.8), az * 4 + Math.sin(q.a) * q.r);
+          if (!pt) continue;
+          puffItems.push({ pt, lift, u, rr: q.s * (0.6 + u * 0.9) });
         }
-      }
-      // the wound: a white-hot core cooling through the kind's own ladder
-      for (let dy = -3; dy <= 3; dy++)
-        for (let dx = -4; dx <= 4; dx++) {
-          const m = Math.abs(dx) * 0.62 + Math.abs(dy);
-          if (m > 3.4) continue;
-          p.px(wx + dx, wz + dy, m < 1.2 ? "#fff" : m < 2.1 ? C[7] : m < 2.8 ? C[6] : C[5]);
+        puffItems.sort((a, b) => b.pt.dvz - a.pt.dvz);
+        for (const it of puffItems) {
+          setDepth(p, it.pt.dvz);
+          const x = it.pt.x, y = it.pt.y - it.lift;
+          p.blend(x, y, C[4], 0.42 * (1 - it.u));
+          p.blend(x, y - it.rr * 0.5, C[5], 0.3 * (1 - it.u));
+          p.px(x, y - it.rr * 0.7, C[6]);
         }
-      // droplets and sizzle left in the grass
-      for (const d of drops) {
-        const age = t - d.d;
-        if (age < 0 || age > d.life) continue;
-        const u = age / d.life;
-        p.px(d.x, d.z * FLOOR, u < 0.2 ? C[6] : u < 0.5 ? C[4] : C[2]);
-        if (u < 0.25) p.blend(d.x, d.z * FLOOR, C[5], 0.4 * (1 - u / 0.25));
+        ps.draw3D(p, fp, (q) => !q.rest);
+        p.depthByte = prevDepth;
+        return;
       }
-      // gas puffs / spores lifting off the wound at their own depth
+      // 2D fallback
+      drawFloorParts(p, fade);
+      drawWound(p, pop, fade);
       for (const q of puffs) {
         const age = t - q.tb;
         if (age < 0 || age > q.life) continue;
@@ -124,11 +160,7 @@ export function create(o) {
         p.blend(x, y - rr * 0.5, C[5], 0.3 * (1 - u));
         p.px(x, y - rr * 0.7, C[6]);
       }
-      // what was thrown, drawn at its own depth, plus the light the kind gives off
       ps.draw(p);
-      p.glow(wx, wz, 18, C[4], 0.35 * (0.6 * pop + 0.18) * fade);
-      p.glow(0, 0, 16, C[3], 0.2 * Math.max(0, 1 - t / 0.2) * fade);
-      if (pop > 0.06) p.glow(wx, wz, 6, C[7] || "#fff", 0.45 * pop);
     },
   };
 }

@@ -2,6 +2,7 @@
 // adapted from Sprite Fusion's open-source ice freeze and shatter (https://www.spritefusion.com/pixel-art-vfx/ice),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 import { Particles, Bits, Lights, P, B, Rng, fit, rand, clamp, luma, smooth, tileFbm, TAU, WHITE, READY } from "../../core/index.js";
+import { shiftAt } from "../_iso.js";
 import { shape, colorAt } from "./_lib.js";
 
 export const meta = {
@@ -12,7 +13,7 @@ export const meta = {
   origin: [60, 64],
   duration: 3.8,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   actor: 2,
   options: { palette: ["#16141c", "#2a2733", "#433f4d", "#5f5a6a", "#7d7889", "#a29dab", "#cdc8d2", "#f0edf3"], seed: 3 },
@@ -63,10 +64,41 @@ export function create(o) {
   for (let i = 0; i < 7; i++) walk(ox, oy, (i / 7) * TAU + R.range(-0.3, 0.3), 14);
   let t = 0, broke = false, settled = false;
 
+  const drawStatueAndBits = (p) => {
+    if (t < SHATTER) {
+      const sh = t >= CRACK ? Math.round(Math.sin(t * 90) * Math.min(1, (t - CRACK) / (SHATTER - CRACK)) * 1.2) : 0;
+      const white = t > SHATTER - 0.035;
+      for (const q of stone) {
+        const f = front(q.x), d = f - q.up;
+        if (d < 0) continue;
+        const x = a.x + q.x + sh, y = a.y + q.y;
+        if (d < 0.035 && t < CREEP) p.px(x, y, rand(q.x, q.y, Math.floor(t * 24)) < 0.5 ? C[7] : C[6]);
+        else if (d < 0.07 && t < CREEP) p.px(x, y, C[5]);
+        else p.px(x, y, white ? WHITE : q.c);
+      }
+      if (t < CREEP) for (let mx = 0; mx < S.w; mx += 2) {
+        const my = Math.floor((1 - front(mx)) * H);
+        if (S.on(mx, my)) p.glow(a.x + mx, a.y + my, 5, C[6], 0.18);
+      }
+      if (t >= CRACK) {
+        const k = clamp((t - CRACK) / 0.3);
+        for (const pts of cracks)
+          for (let i = 0, n = Math.floor(pts.length * k); i < n; i++) {
+            const [x, y] = pts[i], px = Math.floor(a.x + x) + sh, py = Math.floor(a.y + y), fresh = i > n - 3;
+            p.px(px, py, fresh ? WHITE : C[0]);
+            if (!fresh) p.px(px, py - 1, C[6]);
+          }
+        p.glow(a.x + ox, a.y + oy, 12, C[6], 0.25 * k);
+      }
+    }
+    bits.draw(p);
+    ps.draw(p, "front");
+    lights.draw(p);
+  };
+
   return {
     update(dt) {
       t += dt;
-      // the creeping edge spits grit and dust and the odd spark
       if (t < CREEP) {
         const rate = 60 * dt;
         for (let n = 0; n < rate; n++) {
@@ -84,12 +116,10 @@ export function create(o) {
         lights.add(0, a.y + H * 0.5, 34, C[6], 0.35, 0.3);
         for (let i = 0; i < 8; i++) ps.spawn(P.DUST, R.range(-8, 8), -R.range(0, 2), R.sign() * R.range(20, 50), -R.range(2, 10), R.range(0.6, 1), C[3], R.range(2, 3.5));
       }
-      // while it holds a pebble or two drops off
       if (t > CREEP + 0.2 && t < SHATTER && R.chance(1.6 * dt)) {
         const [mx, my] = S.body[R.int(0, S.body.length - 1)];
         if (!S.on(mx, my + 1)) ps.spawn(P.GRIT, a.x + mx + 0.5, a.y + my + 1, R.range(-8, 8), 0, R.range(0.8, 1.2), C[3], 1);
       }
-      // the cracks pop chips off as they run
       if (t >= CRACK && t < SHATTER && R.chance(12 * dt)) {
         const pts = R.pick(cracks), [x, y] = pts[Math.floor(R.next() * pts.length)];
         ps.spawn(P.GRIT, a.x + x, a.y + y, R.range(-40, 40), -R.range(30, 80), R.range(0.5, 0.9), R.pick([C[5], C[6]]), 1);
@@ -98,7 +128,6 @@ export function create(o) {
         broke = true;
         lights.add(0, a.y + H * 0.45, 46, C[6], 0.7, 0.5);
         lights.add(0, a.y + H * 0.45, 30, WHITE, 0.7, 0.12);
-        // the statue bursts: chunks tumble out, grit sprays, dust rolls along the floor
         const cx = a.x + ox, cy = a.y + oy;
         for (let i = 0; i < 18; i++) {
           const q = stone[R.int(0, stone.length - 1)], x = a.x + q.x + 0.5, y = a.y + q.y + 0.5, dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy) || 1, sp = R.range(35, 110);
@@ -109,7 +138,6 @@ export function create(o) {
           const x = a.x + q.x + 0.5, y = a.y + q.y + 0.5, dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy) || 1, sp = R.range(40, 130);
           ps.spawn(P.GRIT, x, y, (dx / d) * sp, (dy / d) * sp * 0.6 - R.range(40, 140), R.range(0.9, 1.4), q.c, R.chance(0.35) ? 2 : 1);
         }
-        // pale flakes of the skin of it, tumbling, and glints in the dust
         for (let i = 0; i < 16; i++) {
           const an = -Math.PI / 2 + R.range(-1.4, 1.4), sp = R.range(50, 120);
           bits.add({ kind: B.SHARD, x: cx + R.range(-5, 5), y: cy + R.range(-8, 8), vx: Math.cos(an) * sp, vy: Math.sin(an) * sp, g: 0.8, drag: 0.6, bounce: 0.3, life: R.range(0.9, 1.4), a: R.range(0, TAU), va: R.range(-18, 18), s: R.range(1.5, 3), c: R.pick([C[5], C[6], C[7]]) });
@@ -122,7 +150,6 @@ export function create(o) {
         for (let i = 0; i < 6; i++) ps.spawn(P.SMOKE, R.range(-6, 6), a.y + H * R.range(0.3, 0.8), R.range(-20, 20), -R.range(10, 30), R.range(1, 1.5), C[3], R.range(3, 4.5), R.range(0, 0.1), 0);
       }
       bits.update(dt);
-      // chunks that hit hard kick up a little dust
       for (const b of bits.list)
         if (b.rest && !b.dusted) {
           b.dusted = true;
@@ -131,42 +158,20 @@ export function create(o) {
       ps.update(dt);
       lights.update(dt);
     },
-    drawBack(p) {
+    drawBack(p, _tt, opts) {
+      if (opts?.part) return;
       ps.draw(p, "back");
     },
-    draw(p) {
-      if (t < SHATTER) {
-        // the shudder before it breaks
-        const sh = t >= CRACK ? Math.round(Math.sin(t * 90) * Math.min(1, (t - CRACK) / (SHATTER - CRACK)) * 1.2) : 0;
-        const white = t > SHATTER - 0.035;
-        for (const q of stone) {
-          const f = front(q.x), d = f - q.up;
-          if (d < 0) continue;
-          const x = a.x + q.x + sh, y = a.y + q.y;
-          // the crackling edge: bright, flickering
-          if (d < 0.035 && t < CREEP) p.px(x, y, rand(q.x, q.y, Math.floor(t * 24)) < 0.5 ? C[7] : C[6]);
-          else if (d < 0.07 && t < CREEP) p.px(x, y, C[5]);
-          else p.px(x, y, white ? WHITE : q.c);
-        }
-        if (t < CREEP) for (let mx = 0; mx < S.w; mx += 2) {
-          const my = Math.floor((1 - front(mx)) * H);
-          if (S.on(mx, my)) p.glow(a.x + mx, a.y + my, 5, C[6], 0.18);
-        }
-        // the cracks running through it, fresh tips white
-        if (t >= CRACK) {
-          const k = clamp((t - CRACK) / 0.3);
-          for (const pts of cracks)
-            for (let i = 0, n = Math.floor(pts.length * k); i < n; i++) {
-              const [x, y] = pts[i], px = Math.floor(a.x + x) + sh, py = Math.floor(a.y + y), fresh = i > n - 3;
-              p.px(px, py, fresh ? WHITE : C[0]);
-              if (!fresh) p.px(px, py - 1, C[6]);
-            }
-          p.glow(a.x + ox, a.y + oy, 12, C[6], 0.25 * k);
-        }
+    draw(p, _tt, opts) {
+      if (opts?.part === "floor-decal") return;
+      if (opts?.part === "air-3d" && opts.floorProject) {
+        const o0 = opts.floorProject(0, 0);
+        if (!o0) return;
+        shiftAt(p, o0.x, o0.y, o0.dvz + 0.06, () => ps.draw(p, "back"));
+        shiftAt(p, o0.x, o0.y, o0.dvz - 0.04, () => drawStatueAndBits(p));
+        return;
       }
-      bits.draw(p);
-      ps.draw(p, "front");
-      lights.draw(p);
+      drawStatueAndBits(p);
     },
   };
 }

@@ -9,7 +9,7 @@
 // their spatter flies in 3-D. Everything is closed-form in t (no create()) so the 4 s loop has no seam.
 
 import { fit, rng, smooth, clamp, TAU, tileNoise, noise2, ease } from "../../core/index.js";
-import { FLOOR, bandFloor } from "../_iso.js";
+import { FLOOR, bandFloor, setDepth } from "../_iso.js";
 
 const D = 4;                       // one full cycle
 const FL = FLOOR;                  // 2:1 foreshortening
@@ -26,7 +26,7 @@ export const meta = {
   origin: [100, 84],
   duration: D,
   loop: true,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: PALETTE, sheen: SHEEN, width: 42, seed: 2 },
@@ -47,6 +47,113 @@ export function drawBack(p, t, o) {
 export function draw(p, t, o) {
   const C = fit(o.palette ?? PALETTE, 8), Sh = fit(o.sheen ?? SHEEN, 4);
   const W = o.width ?? 42, seed = o.seed ?? 2;
+  if (o?.part === "floor-decal") {
+    const pulse = 0.5 + 0.5 * Math.sin((TAU * t) / D);
+    p.glow(0, -3, W * 1.3, C[5], 0.2 * pulse);
+    p.glow(0, -12, W * 1.1, C[6], 0.09 * pulse);
+    for (const s of [-1, 1]) p.glow(s * W, -1, 12, C[6], 0.3 * pulse);
+    skin(p, C, Sh, W, t, seed, -1);
+    skin(p, C, Sh, W, t, seed, 1);
+    // flat pop ripples on the tar surface
+    for (let k = 0; k < 4; k++) {
+      const born = rng(seed, k, 331).next() * D, L = 2.4 + 0.8 * rng(seed, k, 5).next();
+      let age = (((t - born) % D) + D) % D;
+      for (; age < L; age += D) {
+        const R = rng(seed, k + 11);
+        const bx = R.range(-0.46, 0.46) * W, bz = R.range(-0.44, 0.44) * W;
+        const nrm = Math.sqrt(1 - (bx / W) ** 2 - (bz / W) ** 2);
+        if (nrm < 0.15) continue;
+        const swell = R.range(1, 1.6);
+        if (age < swell) continue;
+        const e = age - swell, k2 = clamp(e / 0.3, 0, 1), rr = 2 + 13 * ease.outCubic(k2), by = bz * FL;
+        p.ellipse(bx, by, rr + 2.2, (rr + 2.2) * FL, C[4], 1);
+        const Nx = Math.ceil(rr), Ny = Math.ceil(rr * FL) + 1;
+        for (let dy = -Ny; dy <= Ny; dy++) {
+          for (let dx = -Nx; dx <= Nx; dx++) {
+            const d = Math.sqrt((dx / rr) ** 2 + (dy / Math.max(1, rr * FL)) ** 2);
+            if (d > 1) continue;
+            if (Math.sin(Math.atan2(dy, dx)) <= -0.2 && bz >= 0) continue;
+            p.px(bx + dx, by + dy, d > 0.72 ? C[4] : d > 0.45 ? C[5] : C[6]);
+          }
+        }
+        p.glowRing(bx, by, rr, 3, C[6], 0.3 * (1 - k2));
+        if (e < 0.1) p.glow(bx, by - 2, 16, C[6], 0.7 * (1 - e / 0.1));
+      }
+    }
+    return;
+  }
+  if (o?.part === "air-3d" && o.floorProject) {
+    const fp = o.floorProject;
+    const items = [];
+    for (let k = 0; k < 4; k++) {
+      const born = rng(seed, k, 331).next() * D, L = 2.4 + 0.8 * rng(seed, k, 5).next();
+      let age = (((t - born) % D) + D) % D;
+      for (; age < L; age += D) {
+        const R = rng(seed, k + 11);
+        const bx = R.range(-0.46, 0.46) * W, bz = R.range(-0.44, 0.44) * W;
+        const nrm = Math.sqrt(1 - (bx / W) ** 2 - (bz / W) ** 2);
+        if (nrm < 0.15) continue;
+        const swell = R.range(1, 1.6), rmax = R.range(3.4, 6.4);
+        const pt = fp(bx, bz);
+        if (age < swell) {
+          if (!pt) continue;
+          const g = smooth(0.6, 1, age / swell), gr = ease.outCubic(Math.min(1, (age / swell) * 1.3));
+          const r = rmax * gr * (1 + 0.4 * g), hh = r * (0.5 + 0.5 * g);
+          items.push({ dvz: pt.dvz, fn: () => {
+            setDepth(p, pt.dvz);
+            p.ellipse(pt.x, pt.y - hh * 0.4, r + 2.4, hh * 1.1 + 2.4, C[4], 1);
+            const Rr = Math.max(1, Math.ceil(r)), Hh = Math.max(1, Math.ceil(hh));
+            for (let dy = -Hh; dy <= 0; dy++)
+              for (let dx = -Rr; dx <= Rr; dx++) {
+                const nx = dx / Math.max(1, r), ny = dy / Math.max(1, hh), dd = Math.sqrt(nx * nx + ny * ny);
+                if (dd > 1) continue;
+                const lit = clamp(-nx * 0.7 - ny * 0.4, 0, 1);
+                const c = dd > 0.78 ? C[4] : dy > -hh * 0.5 ? (lit > 0.55 ? C[6] : lit > 0.25 ? C[5] : C[4]) : (lit > 0.45 ? Sh[3] : lit > 0.2 ? C[5] : C[4]);
+                p.px(pt.x + dx, pt.y + dy, c);
+              }
+            p.px(pt.x - Math.round(r * 0.4), pt.y - Math.round(hh * 0.62), C[7]);
+            p.px(pt.x - Math.round(r * 0.4) + 1, pt.y - Math.round(hh * 0.62), C[6]);
+            p.glow(pt.x, pt.y - hh * 0.5, 6 + r * 1.2, C[6], (0.2 + 0.3 * g) * gr);
+          } });
+        } else {
+          const e = age - swell;
+          for (let j = 0; j < 7; j++) {
+            const Q = rng(seed, k * 17 + j, 77), a = Q.range(0, TAU), sp = Q.range(26, 70);
+            const vx = Math.cos(a) * sp, vz = Math.sin(a) * sp * 0.7, vh = Q.range(35, 95);
+            const tt = Math.min(e, 1), dx = bx + vx * tt, dz = bz + vz * tt, h = vh * tt - 390 * tt * tt;
+            if (h < 0) continue;
+            const dpt = fp(dx, dz);
+            if (dpt) items.push({ dvz: dpt.dvz, fn: () => {
+              setDepth(p, dpt.dvz);
+              p.px(dpt.x, dpt.y - h, C[4]);
+              p.px(dpt.x, dpt.y - h - 1, j & 1 ? Sh[3] : C[6]);
+            } });
+          }
+          if (e > 0.1 && e < 0.55 && pt) {
+            const rRng = rng(seed, k + 3);
+            items.push({ dvz: pt.dvz, fn: () => { setDepth(p, pt.dvz); ribbon(p, C, pt.x, pt.y - 2, (e - 0.1) / 0.45, 0.7, rRng); } });
+          }
+        }
+      }
+    }
+    for (let k = 0; k < 6; k++) {
+      const born = rng(seed * 13 + 4, k, 911).next() * D, L = 2.4 + 1 * rng(seed * 13 + 4, k, 5).next();
+      let age = (((t - born) % D) + D) % D;
+      for (; age < L; age += D) {
+        const R = rng(seed * 13 + 4, k + 19);
+        const x0 = R.range(-0.85, 0.85) * W, z0 = R.range(-0.8, 0.8) * W;
+        const pt = fp(x0, z0);
+        if (!pt) continue;
+        const ag = age;
+        items.push({ dvz: pt.dvz, fn: () => { setDepth(p, pt.dvz); ribbon(p, C, pt.x, pt.y - 1, ag, L, R, 0.75); } });
+      }
+    }
+    items.sort((a, b) => b.dvz - a.dvz);
+    const prevD = p.depthByte;
+    for (const it of items) it.fn();
+    p.depthByte = prevD;
+    return;
+  }
   skin(p, C, Sh, W, t, seed, 1);
   bubbles(p, C, Sh, W, t, seed, 1);
   ribbons(p, C, W, t, seed, 1);

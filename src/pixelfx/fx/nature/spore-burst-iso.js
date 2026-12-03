@@ -9,7 +9,7 @@
 // 0.8 s, long drift, sink at 2.15 s) so any frame renders alone and the run is deterministic.
 
 import { fit, Rng, clamp, smooth, ease, TAU, noise2, sparkle, WHITE } from "../../core/index.js";
-import { FLOOR, bandFloor } from "../_iso.js";
+import { FLOOR, bandFloor, setDepth, shiftAt } from "../_iso.js";
 
 const FL = FLOOR;
 const GROW = 0.32, PUFF = 0.8, SINK = 2.15;
@@ -27,7 +27,7 @@ export const meta = {
   origin: [110, 122],
   duration: 3.2,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: PALETTE, cap: CAP, stem: STEM, seed: 9 },
@@ -83,7 +83,126 @@ export function create(o) {
     t: 0,
     update(dt) { this.t += dt; },
     drawBack(p) { back(p, this.t, K, Cs, Sm, seed, lumps, charges); },
-    draw(p) { front(p, this.t, K, Cs, Sm, seed, lumps, spores, grit, charges); },
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        const t = this.t, g = grow(t);
+        const kc = smooth(0.0, GROW * 0.7, t) * (1 - smooth(GROW, PUFF, t));
+        if (kc > 0.02) {
+          for (let x = -22; x <= 22; x++) p.dot(x, Math.round(0.5 * Math.abs(x) * 0.2), K[4], kc * 0.5 * (1 - Math.abs(x) / 24));
+          bandFloor(p, 0, 0, 9 + 3 * kc, 2.5, 0.3 * kc, [K[2], K[3], K[4], K[5]], () => true);
+        }
+        if (g > 0.05) for (let dy = -3; dy <= 3; dy++) for (let dx = -Math.round(7 * g); dx <= Math.round(7 * g); dx++) {
+          const d2 = (dx / (7 * g)) ** 2 + (dy / 3) ** 2;
+          if (d2 <= 0.35) p.px(dx, dy, K[2]);
+          else if (d2 <= 0.8) p.px(dx, dy, K[3]);
+          else if (d2 <= 1) p.px(dx, dy, K[4]);
+        }
+        return;
+      }
+      if (opts?.part === "air-3d" && opts.floorProject) {
+        const fp = opts.floorProject, t = this.t;
+        const g = grow(t), [sx, sy] = squash(t);
+        const glow = t < PUFF ? smooth(GROW, PUFF, t) * (0.75 + 0.25 * Math.sin(t * (20 + 30 * smooth(GROW, PUFF, t)))) : Math.max(0, 1 - (t - PUFF) * 1.5);
+        const o0 = fp(0, 0), dz0 = o0 ? o0.dvz : 0;
+        const items = [];
+        if (o0) {
+          items.push({ dvz: o0.dvz, fn: () => shiftAt(p, o0.x, o0.y, o0.dvz, () => {
+            toadstool(p, K, Cs, Sm, g, sx, sy, glow, 0);
+            const burstK = t >= PUFF ? Math.max(0, 1 - (t - PUFF) / 0.16) : 0;
+            if (burstK > 0) {
+              sparkle(p, 0, -20, 7 * burstK, WHITE, K[7], 0.8 * burstK);
+              p.glow(0, -22, 26, K[6], 0.5 * burstK);
+            }
+          }) });
+        }
+        for (const c of charges) {
+          const u = (t - c.tb) / c.life;
+          if (u < 0 || u > 1) continue;
+          const r = c.d * (1 - ease.inCubic(u)), ang = Math.atan2(c.z, c.x);
+          const pt = fp(Math.cos(ang) * r, Math.sin(ang) * r);
+          if (!pt) continue;
+          const h = c.z < 0 ? 18 + (1 - u) * 2 : 18;
+          items.push({ dvz: pt.dvz, fn: () => { setDepth(p, pt.dvz); p.dot(pt.x, pt.y - h, K[5], 0.55 * Math.sin(Math.PI * u)); } });
+        }
+        for (const q of lumps) {
+          const air = t - q.tb;
+          if (air < 0 || air > q.life + 0.4) continue;
+          const ease2 = 1 - Math.exp(-air * 1.6), e3 = 1 - Math.exp(-air * 1.1);
+          const x = q.x0 + q.vx * ease2, z = q.z0 + q.vz * ease2;
+          const pt = fp(x, z);
+          if (!pt) continue;
+          let h = q.h0 + (q.vh * 0.55 + 6) * (1 - Math.exp(-air * 1.5)) - 7 * air * air;
+          if (h < 2) h = 2;
+          const r = q.r0 + (q.rmax - q.r0) * e3;
+          const backSide = pt.dvz > dz0;
+          const fade = smooth(0, 0.08, air) * (1 - smooth(q.life, q.life + 0.4, air)) * (backSide ? 0.62 : 1);
+          if (fade < 0.03) continue;
+          items.push({ dvz: pt.dvz, fn: () => {
+            setDepth(p, pt.dvz);
+            const y = pt.y - h, rr = Math.max(1, r * r);
+            for (let dy = -Math.round(r); dy <= Math.round(r); dy++) {
+              const half = Math.sqrt(Math.max(0, rr - dy * dy));
+              for (let dx = -Math.round(half); dx <= Math.round(half); dx++) {
+                const f = 1 - (dx * dx + dy * dy) / rr;
+                if (f <= 0) continue;
+                const lit = clamp(-dx / r * 0.55 - dy / r * 0.55 + 0.25, 0, 1);
+                const c = lit > 0.68 ? K[6] : lit > 0.4 ? K[5] : K[4];
+                p.blend(pt.x + dx, y + dy, c, (0.58 + 0.38 * f) * fade);
+              }
+            }
+            p.glow(pt.x - r * 0.3, y - r * 0.35, r * 0.9 + 4, K[5], 0.22 * fade * (backSide ? 0.5 : 1));
+          } });
+        }
+        for (const q of spores) {
+          const air = t - q.tb;
+          if (air < 0 || air > q.life) continue;
+          const k = air / q.life, e2 = 1 - Math.exp(-air * 2.2);
+          const x = q.x0 + q.vx * e2, z = q.z0 + q.vz * e2;
+          let h = q.h0 + q.vh * air * 0.5 - 0.5 * 220 * air * air;
+          if (h < 0) h = 0;
+          const a = smooth(0, 0.1, air) * (1 - smooth(0.75, 1, k));
+          if (a < 0.1) continue;
+          const pt = fp(x, z);
+          if (!pt) continue;
+          items.push({ dvz: pt.dvz, fn: () => {
+            setDepth(p, pt.dvz);
+            p.dot(pt.x, pt.y - h, a > 0.6 ? K[6] : K[5], a);
+            if (a > 0.4) p.glow(pt.x, pt.y - h, 3, K[6], 0.25 * a);
+          } });
+        }
+        for (const q of grit) {
+          const air = t - q.tb;
+          if (air < 0 || air > 0.95) continue;
+          const x = q.x0 + q.vx * (1 - Math.exp(-air * 3)), z = q.z0 + q.vz * (1 - Math.exp(-air * 3));
+          let h = q.vh * air - 0.5 * 900 * air * air;
+          if (h < 0) h = 0;
+          const pt = fp(x, z);
+          if (!pt) continue;
+          items.push({ dvz: pt.dvz, fn: () => { setDepth(p, pt.dvz); p.px(pt.x, pt.y - h, K[4]); p.px(pt.x, pt.y - h + 1, K[3]); } });
+        }
+        items.sort((a, b) => b.dvz - a.dvz);
+        const prevD = p.depthByte;
+        for (const it of items) it.fn();
+        if (t > PUFF + 0.1) {
+          let cx = 0, cz = 0, ch = 0, n = 0;
+          for (const q of lumps) {
+            const air = t - q.tb;
+            if (air < 0 || air > q.life + 0.3) continue;
+            const e2 = 1 - Math.exp(-air * 1.6);
+            cx += q.x0 + q.vx * e2; cz += q.z0 + q.vz * e2;
+            ch += Math.max(2, q.h0 + (q.vh * 0.55 + 6) * (1 - Math.exp(-air * 1.5)) - 7 * air * air);
+            n++;
+          }
+          if (n > 3) {
+            const pt = fp(cx / n, cz / n);
+            if (pt) { setDepth(p, pt.dvz); p.glow(pt.x, pt.y - ch / n, 46, K[5], Math.min(0.3, 0.03 * n)); }
+          }
+        }
+        p.depthByte = prevD;
+        return;
+      }
+      front(p, this.t, K, Cs, Sm, seed, lumps, spores, grit, charges);
+    },
   };
 }
 

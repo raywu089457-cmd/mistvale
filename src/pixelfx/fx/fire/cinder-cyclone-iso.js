@@ -35,7 +35,7 @@ export const meta = {
   origin: [136, 258],
   duration: 5.2,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: {

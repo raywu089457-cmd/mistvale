@@ -11,7 +11,7 @@
 // 1 px = 1 character sprite px (32 x 16 px tiles).
 import { Lights, P, Rng, PAL, fit, band, flare, sparkle, clamp, ease, TAU, WHITE } from "../../core/index.js";
 import { floorLight } from "../fire/_lib.js";
-import { Fly3 } from "../_iso.js";
+import { Fly3, shiftAt } from "../_iso.js";
 
 const N = 13, H = 124, SLANT = 0.38, TRAIL = 0.17, FL = 0.5;
 
@@ -23,7 +23,7 @@ export const meta = {
   origin: [140, 176],
   duration: 2.6,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { palette: PAL.arcane, spread: 52, seed: 13 },
@@ -60,17 +60,18 @@ export function create(o) {
   return {
     update(dt) {
       t += dt;
+      const dt30 = Math.min(1, dt * 120);
       for (const s of stars) {
         if (t < s.t0 || s.landed) continue;
         const q = at(s, t);
         // it sheds twinkles as it falls; they hang in the air and drift
-        if (R.chance(0.55)) fly.spawn(P.STAR, q[0] + R.range(-1.5, 1.5), q[1] + R.range(-1.5, 1.5), q[2] + R.range(-1.5, 1.5), R.range(-12, 12), R.range(-6, 6), R.range(-4, 8), R.range(0.35, 0.7), R.pick([WHITE, C[6], C[5]]), R.chance(0.7) ? R.range(0.4, 0.9) : R.range(1.2, 1.8));
+        if (R.chance(0.55 * dt30)) fly.spawn(P.STAR, q[0] + R.range(-1.5, 1.5), q[1] + R.range(-1.5, 1.5), q[2] + R.range(-1.5, 1.5), R.range(-12, 12), R.range(-6, 6), R.range(-4, 8), R.range(0.35, 0.7), R.pick([WHITE, C[6], C[5]]), R.chance(0.7) ? R.range(0.4, 0.9) : R.range(1.2, 1.8));
         if (q[3] >= 1) {
           s.landed = true;
           hits.push({ x: s.x, z: s.z, t, big: s.big });
           const y = s.z * FL;
-          lights.add(s.x, y - 12, s.big ? 46 : 38, C[5], 0.9, 0.32);
-          lights.add(s.x, y - 3, 16, WHITE, 0.8, 0.08);
+          lights.addAt(s.x, s.z, s.x, y - 12, s.big ? 46 : 38, C[5], 0.9, 0.32);
+          lights.addAt(s.x, s.z, s.x, y - 3, 16, WHITE, 0.8, 0.08);
           // a kick of sparks every way round, up off the floor and back down to it at their own depth
           for (let i = 0; i < (s.big ? 14 : 9); i++) {
             const a = R.range(0, TAU), sp = R.range(40, 110);
@@ -97,7 +98,48 @@ export function create(o) {
       for (const s of stars) if (t >= s.t0 && !s.landed && s.z < 0) star(p, s);
       for (const h of hits) if (h.z < 0) splash(p, h);
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        const k = clamp(t / 0.3) * (1 - clamp((t - 1.7) / 0.7));
+        if (k > 0) floorLight(p, 0, 0, SP * 1.25, SP * 1.25 * FL, C[4], 0.22 * k);
+        for (const h of hits) {
+          const k2 = 1 - (t - h.t) / 0.35;
+          if (k2 > 0) floorLight(p, h.x, h.z * FL, 20, 10, C[5], 0.35 * k2);
+        }
+        for (const h of hits) { ring(p, h, true); ring(p, h, false); }
+        marks(p, false);
+        marks(p, true);
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) {
+          const items = [];
+          for (const s of stars) {
+            if (t < s.t0 || s.landed) continue;
+            const pt = fp(s.x, s.z);
+            if (pt) items.push({ kind: 0, item: s, pt });
+          }
+          for (const h of hits) {
+            if ((t - h.t) / 0.22 >= 1) continue;
+            const pt = fp(h.x, h.z);
+            if (pt) items.push({ kind: 1, item: h, pt });
+          }
+          items.sort((a, b) => b.pt.dvz - a.pt.dvz);
+          for (const e of items) {
+            if (e.kind === 0) {
+              const s = e.item;
+              shiftAt(p, e.pt.x - s.x, e.pt.y - s.z * FL, e.pt.dvz - 0.04, () => star(p, s));
+            } else {
+              const h = e.item;
+              shiftAt(p, e.pt.x - h.x, e.pt.y - h.z * FL, e.pt.dvz - 0.04, () => splash(p, h));
+            }
+          }
+          fly.draw3D(p, fp);
+          lights.draw(p, fp);
+          return;
+        }
+      }
       for (const h of hits) ring(p, h, false);
       marks(p, true);
       for (const s of stars) if (t >= s.t0 && !s.landed && s.z >= 0) star(p, s);

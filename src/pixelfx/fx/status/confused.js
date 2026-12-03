@@ -2,6 +2,7 @@
 // adapted from Sprite Fusion's open-source heal (https://www.spritefusion.com/pixel-art-vfx/heal),
 // MIT License, Copyright (c) 2026 Hugo Duprez.
 import { cycle, fit, sparkle, ease, clamp, TAU } from "../../core/index.js";
+import { shiftAt } from "../_iso.js";
 import { icon, bitmap, eyes } from "./_lib.js";
 
 export const meta = {
@@ -12,7 +13,7 @@ export const meta = {
   origin: [30, 70],
   duration: 2.4,
   loop: true,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   actor: 2,
   options: {
@@ -69,21 +70,13 @@ function spiral(p, C, cx, cy, t) {
   p.glow(cx, cy, 13, C[3], 0.28);
 }
 
-export function drawBack(p, t, o) {
-  const C = fit(o.palette, 6), a = o.actor;
-  p.glow(0, a.y - 7, 16, C[3], 0.22);
-}
-
-export function draw(p, t, o) {
-  const C = fit(o.palette, 6), M = fit(o.marks, 4), a = o.actor;
-  // the eyes dart from side to side
+function drawFrontInner(p, t, o, C, M, a) {
   const look = Math.floor((t / D) * 6) % 2 ? 1 : -1;
   for (const e of eyes(a)) {
     for (const [x, y] of e.px) p.px(a.x + x, a.y + y, 0xff17121f);
     p.px(a.x + (look < 0 ? e.x0 : e.x1), a.y + e.y0, 0xffffffff);
   }
   spiral(p, C, 0, a.y - 7, t);
-  // the question marks pop up, bob, and shrink away
   for (const m of MARKS) {
     const age = (((t - m.t0) % D) + D) % D, life = 1.9;
     if (age > life) continue;
@@ -92,7 +85,6 @@ export function draw(p, t, o) {
     const bob = Math.sin(age * 5 + m.t0 * 3) * 1.6, tilt = Math.sin(age * 3.3 + m.t0) * 0.8;
     if (pop < 0.3 || (out > 0 && size === 0 && out > 0.6)) continue;
     const x = m.x + tilt, y = a.y + m.y + bob - age * 2;
-    // it pops in with a burst of short rays and a flash
     if (age < 0.2) {
       const k = age / 0.2;
       for (let j = 0; j < 8; j++) {
@@ -104,11 +96,29 @@ export function draw(p, t, o) {
     icon(p, x, y, 7, QS[Math.min(2, size)], [M[0], M[1], M[2], M[3]]);
     p.glow(x, y, 10 + size * 2, M[2], 0.28 * (1 - out));
   }
-  // glitter flicking off the spiral
   cycle(t, D, 10, o.seed + 2, (r) => r.range(0.35, 0.6), (age, life, r) => {
     const th = r.range(0, TAU), u = age / life, d = 6 + age * r.range(12, 22);
     const x = Math.cos(th) * d, y = a.y - 7 + Math.sin(th) * d * 0.8;
     if (Math.sin(Math.PI * u) > 0.6 && r.next() < 0.5) sparkle(p, x, y, 1, C[4], C[3], 0.3);
     else p.dot(x, y, u < 0.5 ? C[5] : C[4], 1.2 - u);
   });
+}
+
+export function drawBack(p, t, o) {
+  if (o?.part) return;
+  const C = fit(o.palette, 6), a = o.actor;
+  p.glow(0, a.y - 7, 16, C[3], 0.22);
+}
+
+export function draw(p, t, o) {
+  if (o?.part === "floor-decal") return;
+  const C = fit(o.palette, 6), M = fit(o.marks, 4), a = o.actor;
+  if (o?.part === "air-3d" && o.floorProject) {
+    const o0 = o.floorProject(0, 0);
+    if (!o0) return;
+    shiftAt(p, o0.x, o0.y, o0.dvz + 0.08, () => p.glow(0, a.y - 7, 16, C[3], 0.22));
+    shiftAt(p, o0.x, o0.y, o0.dvz - 0.04, () => drawFrontInner(p, t, o, C, M, a));
+    return;
+  }
+  drawFrontInner(p, t, o, C, M, a);
 }

@@ -1,4 +1,5 @@
 import { fit, hex, mix, luma, rand, Rng, clamp, smooth, band, TAU, WHITE } from "../../core/index.js";
+import { bandFloor, shiftAt } from "../_iso.js";
 import { shape, colorAt, eyes } from "./_lib.js";
 
 export const meta = {
@@ -9,7 +10,7 @@ export const meta = {
   origin: [36, 54],
   duration: 1.6,
   loop: true,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   actor: 2,
   options: { palette: ["#0e1d14", "#173320", "#23552e", "#318232", "#55b92f", "#8eea3f", "#cfff63", "#f6ffc2"], veins: "#2c1a3a", seed: 5 },
@@ -74,27 +75,14 @@ function offsets(t, H) {
   return (my) => Math.round(lean * (1 - my / H) + w * Math.sin(my * 0.42 + ph * 40));
 }
 
-export function drawBack(p, t, o) {
-  const P = fit(o.palette, 8), ph = since(t);
-  // a green ring pulses out across the floor on the tick (far half), the floor glows sick
-  const k = ph / 0.55;
-  if (k < 1) band(p, 0, 0, 5 + 22 * Math.sqrt(k), 0.18, Math.max(1, 2.5 * (1 - k)), 1 - k, [P[3], P[4], P[5], P[6]], (g) => Math.sin(g) < 0);
-  p.shade(-28, -3, 28, 6, (x, y, out) => {
-    const d = Math.hypot(x / 24, (y - 0.5) / 4);
-    if (d < 1) (out.l = P[4]), (out.k = (0.14 + 0.2 * Math.exp(-ph / 0.2)) * (1 - d) * (1 - d));
-  });
-}
-
-export function draw(p, t, o) {
-  const P = fit(o.palette, 8), a = o.actor, S = shape(a), H = S.h, B = body(a, o.seed), off = offsets(t, H), ph = since(t), tick = Math.floor(t / TICK) % 2;
+function drawFrontInner(p, t, o, P, a, withFloorRing) {
+  const S = shape(a), H = S.h, B = body(a, o.seed), off = offsets(t, H), ph = since(t), tick = Math.floor(t / TICK) % 2;
   const vein = hex(o.veins);
-  // the body, swaying, its own colours sickened by green that rolls up it in waves
   for (const [mx, my] of S.body) {
     const c = colorAt(a, mx, my), l = luma(c), wave = 0.5 + 0.5 * Math.sin(TAU * ((my / H) * 1.6 + (t / D) * 2));
     const sick = P[clamp(1 + Math.round(l * 6.2), 1, 7)], k = 0.22 + 0.4 * wave * wave;
     p.px(a.x + mx + off(my), a.y + my, mix(c, wave > 0.85 && l > 0.4 ? mix(sick, P[6], 0.3) : sick, k));
   }
-  // veins creeping out from the wound and drawing back
   const grow = smooth(0, D * 0.55, t) * (1 - smooth(D * 0.62, D, t)) * 1.15;
   for (const pts of B.veins)
     for (const [x, y, u] of pts) if (u < grow) p.px(a.x + x + off(y), a.y + y, u > grow - 0.12 ? P[2] : vein);
@@ -102,7 +90,6 @@ export function draw(p, t, o) {
   p.px(a.x + wx + off(wy), a.y + wy, P[6]);
   p.px(a.x + wx + off(wy) - 1, a.y + wy, P[3]);
   p.glow(a.x + wx, a.y + wy, 6, P[5], 0.3);
-  // blisters: on the tick they swell up out of the skin, shine, and pop
   for (const bl of B.blisters[tick]) {
     const x = a.x + bl.x + off(bl.y), y = a.y + bl.y, grow2 = clamp(ph / 0.16), pop = ph > 0.38;
     if (!pop) {
@@ -120,7 +107,6 @@ export function draw(p, t, o) {
       p.glow(x, y, 6, P[6], 0.4 * (1 - k));
     }
   }
-  // toxic sweat: beads gather, run, fall and hiss on the floor
   B.sweat.forEach(([sx, sy], i) => {
     const per = D / 2, age = (((t - i * 0.37) % per) + per) % per, gather = 0.35;
     const x = a.x + sx + 0.5 + off(sy), y0 = a.y + sy;
@@ -139,16 +125,57 @@ export function draw(p, t, o) {
     }
     const h = f - tf;
     if (h > 0.4) return;
-    // the hiss: a green fleck spreads, a wisp of vapour curls up, sizzle sparks
     const k = h / 0.4;
-    p.line(x - 1 - k * 2, -1, x + 1 + k * 2, -1, P[k < 0.4 ? 6 : 4], 1.2 - k);
+    if (withFloorRing) p.line(x - 1 - k * 2, -1, x + 1 + k * 2, -1, P[k < 0.4 ? 6 : 4], 1.2 - k);
     for (let j = 0; j < 3; j++) p.dot(x + (j - 1) * (2 + 3 * k), -2 - j % 2 - 5 * k * (1 - k), P[6], 1 - k);
     p.disc(x + Math.sin(k * 6) * 1.5, -3 - k * 6, 1 + 1.5 * k, P[5], 0.35 * (1 - k));
     p.glow(x, -1.5, 5, P[5], 0.35 * (1 - k));
   });
-  // the near half of the floor ring
-  const k = ph / 0.55;
-  if (k < 1) band(p, 0, 0, 5 + 22 * Math.sqrt(k), 0.18, Math.max(1, 2.5 * (1 - k)), 1 - k, [P[3], P[4], P[5], P[6]], (g) => Math.sin(g) >= 0);
-  // a sick light on the body, surging with the tick
+  if (withFloorRing) {
+    const k = ph / 0.55;
+    if (k < 1) band(p, 0, 0, 5 + 22 * Math.sqrt(k), 0.18, Math.max(1, 2.5 * (1 - k)), 1 - k, [P[3], P[4], P[5], P[6]], (g) => Math.sin(g) >= 0);
+  }
   p.glow(0, a.y + H * 0.45, 26, P[4], 0.14 + 0.2 * Math.exp(-ph / 0.18));
+}
+
+export function drawBack(p, t, o) {
+  if (o?.part) return;
+  const P = fit(o.palette, 8), ph = since(t);
+  const k = ph / 0.55;
+  if (k < 1) band(p, 0, 0, 5 + 22 * Math.sqrt(k), 0.18, Math.max(1, 2.5 * (1 - k)), 1 - k, [P[3], P[4], P[5], P[6]], (g) => Math.sin(g) < 0);
+  p.shade(-28, -3, 28, 6, (x, y, out) => {
+    const d = Math.hypot(x / 24, (y - 0.5) / 4);
+    if (d < 1) (out.l = P[4]), (out.k = (0.14 + 0.2 * Math.exp(-ph / 0.2)) * (1 - d) * (1 - d));
+  });
+}
+
+export function draw(p, t, o) {
+  const P = fit(o.palette, 8), a = o.actor;
+  if (o?.part === "floor-decal") {
+    const ph = since(t), k = ph / 0.55;
+    if (k < 1) bandFloor(p, 0, 0, 5 + 22 * Math.sqrt(k), Math.max(1, 2.5 * (1 - k)), 1 - k, [P[3], P[4], P[5], P[6]], () => true);
+    p.shade(-24, -12, 24, 12, (x, y, out) => {
+      const d = Math.hypot(x / 24, y / 12);
+      if (d < 1) (out.l = P[4]), (out.k = (0.14 + 0.2 * Math.exp(-ph / 0.2)) * (1 - d) * (1 - d));
+    });
+    const S = shape(a), B = body(a, o.seed), off = offsets(t, S.h);
+    B.sweat.forEach(([sx, sy], i) => {
+      const per = D / 2, age = (((t - i * 0.37) % per) + per) % per, gather = 0.35;
+      if (age < gather) return;
+      const x = a.x + sx + 0.5 + off(sy), y0 = a.y + sy;
+      const f = age - gather, fallH = -1 - (y0 + 2), tf = Math.sqrt((2 * Math.max(1, fallH)) / G);
+      const h = f - tf;
+      if (h < 0 || h > 0.4) return;
+      const kh = h / 0.4;
+      p.ellipse(x, 0, 1 + kh * 2.4, Math.max(0.5, (1 + kh * 2.4) * 0.5), P[kh < 0.4 ? 6 : 4], 1 - kh);
+    });
+    return;
+  }
+  if (o?.part === "air-3d" && o.floorProject) {
+    const o0 = o.floorProject(0, 0);
+    if (!o0) return;
+    shiftAt(p, o0.x, o0.y, o0.dvz - 0.04, () => drawFrontInner(p, t, o, P, a, false));
+    return;
+  }
+  drawFrontInner(p, t, o, P, a, true);
 }

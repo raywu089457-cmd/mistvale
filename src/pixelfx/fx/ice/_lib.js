@@ -5,6 +5,10 @@
 
 import { GRAVITY, clamp, luma, TAU, WHITE } from "../../core/index.js";
 
+/** Encode relative viewZ offset (world units) into 1..255 R8 depth byte (128 = effect origin). */
+export const encodeDvz = (dvz) => Math.max(1, Math.min(255, Math.round(128 + dvz * 20)));
+export const setDepth = (p, dvz) => { if (p.D) p.depthByte = encodeDvz(dvz); };
+
 /** Is (x, y) inside the polygon pts [[x, y], ...]? (even-odd rule) */
 export function inPoly(pts, x, y) {
   let inside = false;
@@ -151,8 +155,9 @@ export class Panes {
     }
   }
   draw(p, C) {
-    const n = C.length;
+    const n = C.length, prevDepth = p.depthByte;
     for (const q of this.list) {
+      if (p.D && q.depthByte) p.depthByte = q.depthByte;
       const a = Math.min(1, q.life / 0.35), pts = this.corners(q), k = Math.cos(q.f), face = Math.abs(k);
       // the face: glassy, brighter the more it faces us and the more light it catches; it flashes as it squares up
       const lv = q.lit * (0.35 + 0.65 * face), flash = face > 0.97 && !q.rest;
@@ -189,6 +194,7 @@ export class Panes {
       if (face > 0.7) p.dot(pts[top][0], pts[top][1], WHITE, a);
       p.glow(cx, cy, 5, C[n - 3], (flash ? 0.5 : 0.14) * a);
     }
+    p.depthByte = prevDepth;
   }
 }
 

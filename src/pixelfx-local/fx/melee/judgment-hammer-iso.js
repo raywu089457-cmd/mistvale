@@ -27,7 +27,7 @@ export const meta = {
   origin: [132, 168],
   duration: 1.6,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   options: { ...hammer.meta.options, reach: 73 },
@@ -49,36 +49,51 @@ export function create(o) {
     SPLITS.push({ pts, seed: R.int(1, 999) });
   }
   let t = 0;
+
+  function drawShockFloor(p) {
+    const age = t - HIT;
+    if (age < 0 || t >= meta.duration) return;
+    const u = clamp(age / 0.42), rr = 10 + (reach - 10) * ease.outCubic(u);
+    if (u < 1) {
+      bandFloor(p, IX, IY, rr, 3 + 5 * (1 - u), 0.85 * Math.pow(1 - u, 0.5), RIM, (g) => ringNoise(g, 7, 13) > 0.18 - 0.2 * (1 - u));
+      dustRing(p, IX, IY, rr * 0.86, 3 + 4 * (1 - u), 0.24 * (1 - u * 0.5), DUST, { sy: FLOOR, ph: 3 * u, brk: 0.4 * u, lit: 0.45 });
+    }
+    const ek = smooth(0.3, 0.42, age) * (1 - smooth(0.75, 1.15, age));
+    if (ek > 0.02) {
+      dustRing(p, IX, IY, reach, 3.6, 0.3 * ek, DUST, { sy: FLOOR, ph: 1.7, brk: 0.15 + 0.6 * smooth(0.7, 1.15, age), lit: 0.5 });
+      bandFloor(p, IX, IY, reach, 1.5, 0.55 * ek, RIM.slice(1, 5), (g) => rand(Math.round(g * 48), 5) > 0.2);
+    }
+    const open = clamp(age / 0.36), bury = smooth(0.8, 1.2, age);
+    for (const s of SPLITS) {
+      const m = Math.floor(s.pts.length * open);
+      for (let k = 1; k < m; k++) {
+        const [x0, z0] = s.pts[k - 1], [x1, z1] = s.pts[k];
+        if (rand(k * 7 + s.seed, 11) < bury) continue;
+        const hot = clamp(1 - age / 0.5) * (1 - k / s.pts.length);
+        p.line(IX + x0, IY + z0 * FLOOR, IX + x1, IY + z1 * FLOOR, hot > 0.35 ? F[6] : mix(F[0], hex("#1a1410"), 0.5));
+        p.dot(IX + x1 + 1, IY + z1 * FLOOR - 1, F[4], 0.5 * (1 - bury));
+      }
+    }
+  }
+
   return {
     update(dt) { t += dt; base.update(dt); },
-    drawBack(p) {
-      const age = t - HIT;
-      if (age < 0 || t >= meta.duration) return;
-      // the wave: a bright band racing out to the reach, a lumpy dust wall a step behind it
-      const u = clamp(age / 0.42), rr = 10 + (reach - 10) * ease.outCubic(u);
-      if (u < 1) {
-        bandFloor(p, IX, IY, rr, 3 + 5 * (1 - u), 0.85 * Math.pow(1 - u, 0.5), RIM, (g) => ringNoise(g, 7, 13) > 0.18 - 0.2 * (1 - u));
-        dustRing(p, IX, IY, rr * 0.86, 3 + 4 * (1 - u), 0.24 * (1 - u * 0.5), DUST, { sy: FLOOR, ph: 3 * u, brk: 0.4 * u, lit: 0.45 });
-      }
-      // the edge it leaves on the reach: the area of the blow, held a beat, then breaking up as the dust settles
-      const ek = smooth(0.3, 0.42, age) * (1 - smooth(0.75, 1.15, age));
-      if (ek > 0.02) {
-        dustRing(p, IX, IY, reach, 3.6, 0.3 * ek, DUST, { sy: FLOOR, ph: 1.7, brk: 0.15 + 0.6 * smooth(0.7, 1.15, age), lit: 0.5 });
-        bandFloor(p, IX, IY, reach, 1.5, 0.55 * ek, RIM.slice(1, 5), (g) => rand(Math.round(g * 48), 5) > 0.2);
-      }
-      // the cracks running out under the wave: they open behind its front, cool and get buried as it settles
-      const open = clamp(age / 0.36), bury = smooth(0.8, 1.2, age);
-      for (const s of SPLITS) {
-        const m = Math.floor(s.pts.length * open);
-        for (let k = 1; k < m; k++) {
-          const [x0, z0] = s.pts[k - 1], [x1, z1] = s.pts[k];
-          if (rand(k * 7 + s.seed, 11) < bury) continue;
-          const hot = clamp(1 - age / 0.5) * (1 - k / s.pts.length);
-          p.line(IX + x0, IY + z0 * FLOOR, IX + x1, IY + z1 * FLOOR, hot > 0.35 ? F[6] : mix(F[0], hex("#1a1410"), 0.5));
-          p.dot(IX + x1 + 1, IY + z1 * FLOOR - 1, F[4], 0.5 * (1 - bury));
-        }
-      }
+    drawBack(p, _tt, opts) {
+      if (opts?.part) return;
+      drawShockFloor(p);
     },
-    draw(p, tt) { base.draw(p, Math.min(tt ?? t, hammer.meta.duration)); },
+    draw(p, tt, opts) {
+      const tb = Math.min(tt ?? t, hammer.meta.duration);
+      if (opts?.part === "floor-decal") {
+        drawShockFloor(p);
+        base.draw(p, tb, opts);
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        base.draw(p, tb, opts);
+        return;
+      }
+      base.draw(p, tb);
+    },
   };
 }

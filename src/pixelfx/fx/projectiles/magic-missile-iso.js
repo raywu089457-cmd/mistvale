@@ -13,7 +13,7 @@
 // stand-in. 1 px = 1 character sprite px (32 x 16 px tiles).
 import { Lights, P, Rng, fit, flare, sparkle, clamp, ease, TAU, WHITE } from "../../core/index.js";
 import { floorLight } from "../fire/_lib.js";
-import { Fly3 } from "../_iso.js";
+import { Fly3, setDepth } from "../_iso.js";
 
 export const meta = {
   name: "Magic missile (iso)",
@@ -23,7 +23,7 @@ export const meta = {
   origin: [220, 176],
   duration: 2.3,
   loop: false,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   pixels: 1,
   over: true,
@@ -74,9 +74,10 @@ export function create(o) {
   return {
     update(dt) {
       t += dt;
+      const dt30 = Math.min(1, dt * 120);
       if (t < CHARGE) {
         // motes spiral in to the hand from round it
-        if (R.chance(0.8)) {
+        if (R.chance(0.8 * dt30)) {
           const a = R.range(0, TAU), el = R.range(-0.6, 0.9), c = Math.sqrt(1 - el * el), d = R.range(12, 26), sp = d / 0.14;
           const ux = Math.cos(a) * c, uz = Math.sin(a) * c;
           fly.spawn(P.MOTE, m.x + ux * d, m.z + uz * d, H + el * d, -ux * sp - uz * sp * 0.5, -uz * sp + ux * sp * 0.5, -el * sp, 0.14, R.pick([C[5], C[6], WHITE]), 0.8);
@@ -92,13 +93,13 @@ export function create(o) {
         else (m.x += m.vx * dt), (m.z += m.vz * dt), (m.h += m.vh * dt);
         const q = pos();
         trail.push({ q, t });
-        if (R.chance(0.6)) fly.spawn(P.MOTE, q[0], q[1], q[2], R.range(-50, 50), R.range(-50, 50), R.range(-50, 50), R.range(0.2, 0.4), R.pick([C[4], C[5], C[6]]), 0.7);
-        if (R.chance(0.25)) fly.spawn(P.STAR, q[0] + R.range(-3, 3), q[1] + R.range(-3, 3), q[2] + R.range(-3, 3), R.range(-10, 10), R.range(-10, 10), R.range(-10, 10), R.range(0.25, 0.5), C[6], R.range(0.6, 1.6));
+        if (R.chance(0.6 * dt30)) fly.spawn(P.MOTE, q[0], q[1], q[2], R.range(-50, 50), R.range(-50, 50), R.range(-50, 50), R.range(0.2, 0.4), R.pick([C[4], C[5], C[6]]), 0.7);
+        if (R.chance(0.25 * dt30)) fly.spawn(P.STAR, q[0] + R.range(-3, 3), q[1] + R.range(-3, 3), q[2] + R.range(-3, 3), R.range(-10, 10), R.range(-10, 10), R.range(-10, 10), R.range(0.25, 0.5), C[6], R.range(0.6, 1.6));
         if (hit >= 0) {
           at = [m.x, m.z, m.h];
           const X = sx(at), Y = sy(at);
-          lights.add(X, Y, 52, C[4], 0.95, 0.55);
-          lights.add(X, Y, 22, WHITE, 0.8, 0.12);
+          lights.addAt(at[0], at[1], X, Y, 52, C[4], 0.95, 0.55);
+          lights.addAt(at[0], at[1], X, Y, 22, WHITE, 0.8, 0.12);
           // the burst: motes and stars every way round, sparks that fall to the floor at their own depth
           for (let i = 0; i < 26; i++) {
             const a = R.range(0, TAU), el = R.range(-0.7, 0.8), c = Math.sqrt(1 - el * el), s = R.range(60, 150);
@@ -129,7 +130,53 @@ export function create(o) {
       if (hit >= 0 && t - hit < 0.5) floorLight(p, at[0], at[1] * FL, 34, 17, C[4], 0.5 * (1 - (t - hit) / 0.5) * clamp(1.3 - at[2] / 50));
       fly.draw(p, (q) => q.z < 0);
     },
-    draw(p) {
+    draw(p, tt, opts) {
+      if (opts?.part === "floor-decal") {
+        const q = t < CHARGE ? [m.x, m.z, H] : hit < 0 ? pos() : at;
+        if (q && (t < CHARGE || lastFloor > 0)) {
+          const k = (t < CHARGE ? t / CHARGE : lastFloor) * clamp(1.4 - q[2] / 40);
+          floorLight(p, q[0], q[1] * FL, 16, 8, C[4], 0.45 * k);
+        }
+        if (hit >= 0 && t - hit < 0.5) floorLight(p, at[0], at[1] * FL, 34, 17, C[4], 0.5 * (1 - (t - hit) / 0.5) * clamp(1.3 - at[2] / 50));
+        return;
+      }
+      if (opts?.part === "air-3d") {
+        const fp = typeof opts.floorProject === "function" ? opts.floorProject : null;
+        if (fp) {
+          const prevDepth = p.depthByte;
+          ribbon3D(p, fp);
+          fly.draw3D(p, fp);
+          if (hit < 0) {
+            const k = t < CHARGE ? t / CHARGE : 1, q = t < CHARGE ? [m.x, m.z, H] : pos(), pt = fp(q[0], q[1]);
+            if (pt) {
+              setDepth(p, pt.dvz - 0.08);
+              const x = pt.x, y = pt.y - q[2], r = 1 + 3 * ease.outBack(k);
+              p.circle(x, y, r + 1.4, C[3]);
+              p.circle(x, y, r + 0.4, C[5]);
+              p.circle(x - 0.4, y - 0.4, r * 0.55, WHITE);
+              for (let i = 0; i < 3; i++) {
+                const a = t * 14 + (i * TAU) / 3;
+                p.px(x + Math.cos(a) * (r + 3), y + Math.sin(a) * (r + 3) * 0.6, i ? C[6] : WHITE);
+              }
+              p.glow(x, y, 20, C[4], 0.65 * k);
+              p.glow(x, y, 7, C[6], 0.5 * k);
+            }
+          } else {
+            const e = (t - hit) / 0.5, pt = fp(at[0], at[1]);
+            if (e < 1 && pt) {
+              setDepth(p, pt.dvz - 0.08);
+              const X = pt.x, Y = pt.y - at[2];
+              if (e < 0.5) flare(p, X, Y, 26 * Math.pow(1 - e * 2, 1.2) + 2, 1 - e * 2, C);
+              if (e < 0.12) p.circle(X, Y, 6 * (1 - e / 0.12) + 1, WHITE);
+              p.ring(X, Y, 4 + 20 * ease.outCubic(e), Math.max(1, 2.5 * (1 - e)), e < 0.3 ? C[6] : C[5], Math.min(1, (1 - e) * 1.5));
+              if (e < 0.4) sparkle(p, X, Y, 7 * (1 - e / 0.4), C[6], C[4], 0.6 * (1 - e / 0.4));
+            }
+          }
+          lights.draw(p, fp);
+          p.depthByte = prevDepth;
+          return;
+        }
+      }
       ribbon(p);
       fly.draw(p, (q) => q.z >= 0);
       // the orb: gathering at the hand, then flying, its heart white, a ring of light turning round it
@@ -173,6 +220,25 @@ export function create(o) {
         }
       }
       if (i % 3 === 0) p.glow(sx(b.q), sy(b.q), 6, C[4], 0.25 * (1 - (t - b.t) / 0.32));
+    }
+  }
+
+  function ribbon3D(p, fp) {
+    const keep = trail.filter((q) => t - q.t < 0.32);
+    for (let i = 1; i < keep.length; i++) {
+      const a = keep[i - 1], b = keep[i], pa = fp(a.q[0], a.q[1]), pb = fp(b.q[0], b.q[1]);
+      if (!pa || !pb) continue;
+      setDepth(p, Math.min(pa.dvz, pb.dvz) - 0.08);
+      const ax = pa.x, ay = pa.y - a.q[2], bx = pb.x, by = pb.y - b.q[2], dx = bx - ax, dy = by - ay, l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l;
+      for (let f = 0; f < 1; f += 0.5 / l) {
+        const tt = a.t + (b.t - a.t) * f, k = 1 - (t - tt) / 0.32, tw = Math.sin(tt * 26), w = 3.2 * k * Math.abs(tw) + 0.4, face = tw > 0;
+        const x = ax + dx * f, y = ay + dy * f;
+        for (let s = -w; s <= w; s += 0.5) {
+          const edge = Math.abs(s) > w - 0.8, c = face ? (edge ? C[6] : k > 0.6 ? C[5] : C[4]) : edge ? C[4] : C[2];
+          p.dot(x + nx * s, y + ny * s, c, k > 0.35 ? 1 : k / 0.35);
+        }
+      }
+      if (i % 3 === 0) p.glow(bx, by, 6, C[4], 0.25 * (1 - (t - b.t) / 0.32));
     }
   }
 }

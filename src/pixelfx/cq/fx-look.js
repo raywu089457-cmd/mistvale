@@ -89,7 +89,7 @@ function styleRange(data, lo, span, cut, bands, levels, satMax, hot, warm, haze,
   for (;;) {
     for (; i < iEnd; i += 4) {
       const a = data[i + 3];
-      if (a <= aCut) { data[i + 3] = 0; continue; }
+      if (a <= aCut) { data[i] = data[i + 1] = data[i + 2] = data[i + 3] = 0; continue; }
       let r = data[i], g = data[i + 1], b = data[i + 2];
       const l = (0.299 * r + 0.587 * g + 0.114 * b) * 0.00392157;
       const t = (l - lo) * iSpan;
@@ -164,7 +164,7 @@ function paintPixels(data, cut, bands, levels, satMax, hot, warm, haze, smoke, d
   let lo = 1, hi = 0;
   for (let i = 0; i < data.length; i += 4) {
     const a = data[i + 3];
-    if (a <= aCut) { data[i + 3] = 0; continue; }
+    if (a <= aCut) { data[i] = data[i + 1] = data[i + 2] = data[i + 3] = 0; continue; }
     const l = (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) * 0.00392157;
     if (l < lo) lo = l;
     if (l > hi) hi = l;
@@ -196,31 +196,47 @@ export function compositeCq(f, out, o = CQ_LOOK) {
   // read-only scan of the two source arrays and then only visit that rectangle. The scan is a load and two compares
   // per pixel, so it only pays once the frame is big enough that the ink is a small share of it (a 236x200 ring is
   // 40% ink and the scan loses, so small frames keep the plain full-frame loop). `?box=0` forces it off.
-  const boxed = block === 1 && o.box !== false && w * h >= 150000;   // per-cell path needs the whole buffer anyway
+  const boxed = block === 1 && o.box !== false && (f.tracked || w * h >= 80000);   // per-cell path needs the whole buffer anyway
+  let bx0 = 0, by0 = 0, bx1 = w - 1, by1 = h - 1;
   if (boxed) {
-    let bx0 = w, by0 = h, bx1 = -1, by1 = -1;
-    for (let y = 0; y < h; y++) {
-      let i = y * w;
-      for (let x = 0; x < w; x++, i++) {
-        if ((C[i] >>> 24) || (L[i] & 0xffffff)) {
-          if (x < bx0) bx0 = x;
-          if (x > bx1) bx1 = x;
-          if (y < by0) by0 = y;
-          if (y > by1) by1 = y;
+    if (f.tracked) {
+      if (f.dx1 < 0) { f._rawBb = null; return null; }
+      bx0 = f.dx0; by0 = f.dy0; bx1 = f.dx1; by1 = f.dy1;
+    } else {
+      bx0 = w; by0 = h; bx1 = -1; by1 = -1;
+      for (let y = 0; y < h; y++) {
+        let i = y * w;
+        for (let x = 0; x < w; x++, i++) {
+          if (C[i] || L[i]) {
+            if (x < bx0) bx0 = x;
+            if (x > bx1) bx1 = x;
+            if (y < by0) by0 = y;
+            if (y > by1) by1 = y;
+          }
         }
       }
+      if (bx1 < 0) { f._rawBb = null; return null; } // a fully empty frame: no upload, no blit, no repaint
     }
-    if (bx1 < 0) return null; // a fully empty frame: no upload, no blit, no repaint
-    x0 = bx0; y0 = by0; x1 = bx1; y1 = by1;
-    // the caller reuses this buffer every frame, and the blit only reads the box, but a few stale pixels outside it
-    // would still be visible to the despeckle read: one memset is cheaper than tracking the previous box
-    out.fill(0);
+    f._rawBb = { x0: bx0, y0: by0, x1: bx1, y1: by1 };
+    // Clear only the previous frame's written box in `out` when reusing the same buffer (avoids 1MB memset per tick)
+    if (f._outRef === out && f._outBb) {
+      const pb = f._outBb;
+      for (let y = pb.y0; y <= pb.y1; y++) out.fill(0, (y * w + pb.x0) * 4, (y * w + pb.x1 + 1) * 4);
+    } else {
+      out.fill(0);
+      f._outRef = out;
+    }
+    f._outBb = f._rawBb;
+  } else {
+    f._rawBb = null;
+    f._outBb = null;
   }
 
-  const yEnd = boxed ? y1 + 1 : h;
-  for (let y = boxed ? y0 : 0; y < yEnd; y++) {
-    let i = y * w + (boxed ? x0 : 0);
-    for (let x = boxed ? x0 : 0; x < (boxed ? x1 + 1 : w); x++, i++) {
+  const yEnd = boxed ? by1 + 1 : h;
+  const xEnd = boxed ? bx1 + 1 : w;
+  for (let y = boxed ? by0 : 0; y < yEnd; y++) {
+    let i = y * w + (boxed ? bx0 : 0);
+    for (let x = boxed ? bx0 : 0; x < xEnd; x++, i++) {
       const c = C[i], l = L[i] & 0xffffff;
       let r, g, b, a;
       const ca = c >>> 24;
@@ -268,9 +284,9 @@ export function compositeCq(f, out, o = CQ_LOOK) {
     Math.max(2, Math.round(o.levels ?? CQ_LOOK.levels)),
     o.satMax ?? CQ_LOOK.satMax, o.hot ?? CQ_LOOK.hot, o.warm ?? CQ_LOOK.warm,
     o.haze ?? CQ_LOOK.haze, o.smoke ?? CQ_LOOK.smoke, o.dust ?? CQ_LOOK.dust,
-    boxed ? { x0, y0, x1, y1, w } : null,
+    boxed ? { x0: bx0, y0: by0, x1: bx1, y1: by1, w } : null,
   );
-  if (o.clean ?? CQ_LOOK.clean) despeckle(out, w, h);
+  if (o.clean ?? CQ_LOOK.clean) despeckle(out, w, h, { x0, y0, x1, y1 });
   return { x0, y0, x1, y1 };
 }
 
@@ -310,17 +326,23 @@ const RING_DX = [-1, 0, 1, -1, 1, -1, 0, 1];
 const RING_DY = [-1, -1, -1, 0, 0, 1, 1, 1];
 const ringCols = new Int32Array(8);
 let cleanSrc = null;   // reused copy buffer: this runs once per layer per frame, so no per-frame allocation
-function despeckle(data, w, h) {
+function despeckle(data, w, h, box = null) {
   if (w < 3 || h < 3) return;
   // one 32-bit word per pixel: this pass is memory-bound, and 4 byte loads per neighbour cost twice as much
   const n = w * h;
   if (!cleanSrc || cleanSrc.length < n) cleanSrc = new Uint32Array(n);
   const src = cleanSrc;
-  src.set(new Uint32Array(data.buffer, data.byteOffset, n)); // copy
   const dst = new Uint32Array(data.buffer, data.byteOffset, n);
-  for (let y = 1; y < h - 1; y++) {
-    let i = y * w + 1;
-    for (let x = 1; x < w - 1; x++, i++) {
+  const y0 = box ? Math.max(1, box.y0) : 1;
+  const y1 = box ? Math.min(h - 2, box.y1) : h - 2;
+  const x0 = box ? Math.max(1, box.x0) : 1;
+  const x1 = box ? Math.min(w - 2, box.x1) : w - 2;
+  if (y0 > y1 || x0 > x1) return;
+  const copyStart = (y0 - 1) * w, copyEnd = (y1 + 2) * w;
+  src.set(dst.subarray(copyStart, copyEnd), copyStart);
+  for (let y = y0; y <= y1; y++) {
+    let i = y * w + x0;
+    for (let x = x0; x <= x1; x++, i++) {
       const k0 = src[i];
       if (k0 >>> 24 === 0) continue;
       const c0 = k0 & 0xffffff;

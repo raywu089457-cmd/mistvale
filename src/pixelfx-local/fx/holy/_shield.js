@@ -15,7 +15,7 @@
 // 1 px = 1 character sprite px.
 import { Lights, P, Rng, fit, sparkle, cycle, clamp, smooth, ease, TAU, WHITE } from "../../../pixelfx/core/index.js";
 import { oval, shapeOf } from "../../../pixelfx/fx/holy/_lib.js";
-import { Fly3 } from "../../../pixelfx/fx/_iso.js";
+import { Fly3, shiftAt } from "../../../pixelfx/fx/_iso.js";
 
 export const CY = 22, FL = 0.5, N = 4, T = 2.4, FORM = 0.4, BURST = 0.32, TAIL = 0.45;
 /** How long after `release` the bubble is gone (the burst and its glitter): the game stops the effect after this. */
@@ -80,7 +80,7 @@ export function createShield(o, { tint = 1 } = {}) {
     const t = S.t;
     if (!formed && t >= T0) {
       formed = true;
-      lights.add(0, 0, 30, C[5], 0.7, 0.3);
+      lights.addAt(0, 0, 0, 0, 30, C[5], 0.7, 0.3);
       for (let i = 0; i < 8; i++) {
         const g = R.range(0, TAU);
         fly.spawn(P.STAR, Math.cos(g) * rf, Math.sin(g) * rf, 1, 0, 0, R.range(10, 40), R.range(0.3, 0.6), R.pick([WHITE, C[6]]), R.range(0.6, 1.4));
@@ -90,7 +90,7 @@ export function createShield(o, { tint = 1 } = {}) {
       lastPulse = o.pulse;
       if (formed && !o.release) {
         S.pulseT = t;
-        lights.add(0, -CY, 34, C[6], 0.6, 0.25);
+        lights.addAt(0, 0, 0, -CY, 34, C[6], 0.6, 0.25);
         for (let i = 0; i < 10; i++) {
           const g = (i / 10) * TAU + R.range(-0.2, 0.2);
           fly.spawn(P.STAR, Math.cos(g) * rf, Math.sin(g) * rf, 1, Math.cos(g) * 30, Math.sin(g) * 30, R.range(20, 50), R.range(0.3, 0.55), R.pick([WHITE, C[6]]), R.range(0.7, 1.4));
@@ -104,7 +104,7 @@ export function createShield(o, { tint = 1 } = {}) {
     }
     if (!burst && t >= S.T2) {
       burst = true;
-      lights.add(0, -TOP, 30, WHITE, 0.6, 0.1);
+      lights.addAt(0, 0, 0, -TOP, 30, WHITE, 0.6, 0.1);
     }
     if (t >= S.T2 && t < S.T3)
       for (let i = 0; i < 5; i++) {
@@ -135,6 +135,30 @@ export function createShield(o, { tint = 1 } = {}) {
     }
     fly.draw(p, (q) => q.z >= 0);
     lights.draw(p);
+  };
+  S.floor = (p) => {
+    if (S.t < T0) return;
+    seal(p, false);
+    seal(p, true);
+  };
+  S.air3D = (p, fp) => {
+    const o0 = fp ? (fp(0, 0) || { x: 0, y: 0, dvz: 0 }) : { x: 0, y: 0, dvz: 0 };
+    if (S.t >= T0) {
+      shiftAt(p, o0.x, o0.y, o0.dvz + 0.08, () => {
+        film(p, FAR, true);
+        if (S.t < S.T3) p.glow(0, -CY, r * 1.1, C[4], 0.14 * sealK() * tint);
+      });
+      const k = sealK();
+      if (shape && k > 0) shiftAt(p, o0.x, o0.y, o0.dvz - 0.02, () => { for (const [x, y] of shape.out) p.light(x, y, C[5], 0.3 * k * tint); });
+      shiftAt(p, o0.x, o0.y, o0.dvz - 0.1, () => {
+        film(p, NEAR, false);
+        globe(p);
+        rim(p);
+        front(p);
+      });
+    }
+    fly.draw3D(p, fp);
+    lights.draw(p, fp);
   };
   return S;
 

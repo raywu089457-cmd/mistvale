@@ -156,10 +156,12 @@ let dollPortraitSource=null;   // createWorld 裡的紙娃娃(createDollHero);�
 export function drawPortrait(canvas,hunter={},options={}) {
   const g=canvas.getContext('2d');g.imageSmoothingEnabled=false;g.clearRect(0,0,canvas.width,canvas.height);
   // 紙娃娃立繪:正面待機第 0 格,裁法跟 sheet 立繪一樣(站高 + 6、寬 0.8 倍),所以 UI 版面不用改
-  if(dollPortraitSource?.on&&dollPortraitSource.covers(hunter.classId)){const c=dollPortraitSource.compose(hunter,{action:'idle',tick:0,dir:'down',globalTick:0,portrait:true});
-    // 包有給 portraitHeight 就用它(帽尖不會被切);沒有就照舊 heroHeight+6
-    if(c){const H=c.portraitHeight||c.heroHeight+6,s=Math.min(canvas.width/(H*.8),canvas.height/H);
-      g.drawImage(c.cv,c.footX-H*.4,c.footY-H+2,H*.8,H,Math.round((canvas.width-H*.8*s)/2),Math.round(canvas.height-H*s),Math.round(H*.8*s),Math.round(H*s));return;}}
+  if(dollPortraitSource?.on){const st=dollPortraitSource.status?.();
+    if(dollPortraitSource.covers(hunter.classId)){const c=dollPortraitSource.compose(hunter,{action:'idle',tick:0,dir:'down',globalTick:0,portrait:true});
+      // 包有給 portraitHeight 就用它(帽尖不會被切);沒有就照舊 heroHeight+6
+      if(c){const H=c.portraitHeight||c.heroHeight+6,s=Math.min(canvas.width/(H*.8),canvas.height/H);
+        g.drawImage(c.cv,c.footX-H*.4,c.footY-H+2,H*.8,H,Math.round((canvas.width-H*.8*s)/2),Math.round(canvas.height-H*s),Math.round(H*.8*s),Math.round(H*s));return;}}
+    if(st&&!st.ready&&!st.failed)return;}
   if(sheetArt(hunter.classId)){const f=sheetFrame(hunter.classId,'idle',0,hunter.id?heroLook(hunter):null),H=f.meta.heroHeight+6,s=Math.min(canvas.width/(H*.8),canvas.height/H);  // 新規格英雄:用自己的換色版待機格
     g.drawImage(f.img,f.sx+f.c/2-H*.4,f.sy+f.foot-H+2,H*.8,H,Math.round((canvas.width-H*.8*s)/2),Math.round(canvas.height-H*s),Math.round(H*.8*s),Math.round(H*s));return;}
   if(pendingHero(hunter.classId))return;
@@ -772,13 +774,15 @@ export function createWorld(canvas,{onSelect=()=>{},onPlace=()=>{},getState=()=>
     isActive:()=>!!(hd2d&&!hd2d.lost&&hd2d.drawGroundDecal3D&&hd2d.makeFloorProject),
     camSig:()=>hd2d?.camSig?.()||'',
     makeFloorProject:(x,z,ppw,artScale)=>hd2d?.makeFloorProject?.(x,z,ppw,artScale)||null,
+    shiftFloorXZ:(x,z,fx,fz,ppw)=>hd2d?.shiftFloorXZ?.(x,z,fx,fz,ppw)||{x,z},
     drawDecal3D:(...a)=>hd2d?.drawGroundDecal3D?.(...a)||false,
     drawDepthSprite3D:(...a)=>hd2d?.drawDepthSprite3D?.(...a)||false,
   };
   const liveFx=createLiveFxPool({mobile:coarsePointer,onDirty:cvs=>{if(glr)glr.invalidate(cvs);},onRelease:cvs=>{if(glKeep)glKeep.release(cvs);},terrain:liveFxTerrain});
   const unitActorCache=new Map();
   function sampleSpriteActor(img,sx,sy,sw,sh,flip){
-    if(!img||!img.complete||!img.naturalWidth||!(sw>0&&sh>0))return null;
+    const okImg=img&&(typeof img.naturalWidth==='number'?(img.complete&&img.naturalWidth>0):(img.width>0&&img.height>0));
+    if(!okImg||!(sw>0&&sh>0))return null;
     try{
       const tmp=makeCanvas(36,42),tc=tmp.getContext('2d');tc.imageSmoothingEnabled=false;
       const sc=Math.min(32/sw,34/sh),dw=Math.max(4,Math.round(sw*sc)),dh=Math.max(6,Math.round(sh*sc));
@@ -807,6 +811,19 @@ export function createWorld(canvas,{onSelect=()=>{},onPlace=()=>{},getState=()=>
     const type=isHero?u.classId:(u?.type||fallbackType);
     if(!type)return null;
     const flip=isHero?(drawnFacing.get(u.id)?.f<0):(drawnFacing.get('enemy:'+u?.id)?.f<0);
+    if(isHero&&dollHero?.on){
+      const st=dollHero.status?.();
+      if(dollHero.covers(type)){
+        const c=dollHero.compose(u,{action:'idle',tick:0,dir:flip?'sideLeft':'side',globalTick:0});
+        if(!c?.cv)return null;
+        const dKey='hl:'+c.key;
+        if(unitActorCache.has(dKey))return unitActorCache.get(dKey);
+        const res=sampleSpriteActor(c.cv,0,0,c.cv.width,c.cv.height,false);
+        if(res){unitActorCache.set(dKey,res);if(unitActorCache.size>96)unitActorCache.delete(unitActorCache.keys().next().value);}
+        return res;
+      }
+      if(st&&!st.ready&&!st.failed)return null;
+    }
     const key=(isHero?'h:':'m:')+type+':'+(flip?1:0);
     if(unitActorCache.has(key))return unitActorCache.get(key);
     let res=null;
@@ -894,6 +911,7 @@ export function createWorld(canvas,{onSelect=()=>{},onPlace=()=>{},getState=()=>
     syncBuffs(state.hunters,'h:');
     syncBuffs(state.wanderers,'w:');
     liveFx.endStatusSync();
+    if(hd2d&&liveFx.hasAny())hd2d.updateCameraBasis(scale,width,height,shakeX,shakeY);
     liveFx.step(dt);
   }
 // 手機/平板:畫布解析度上限 1.5 倍。這些機器 fill/blit 的像素量直接決定溫度(2 倍 → 4 倍像素),
@@ -906,6 +924,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
   let cam={...HOME0},target={...HOME0},pointer=null,hover=null,lastSource=null,pinchDistance=0,homeFraming=false;
   const uiLabels=[],hits=[],pointers=new Map(),previousPositions=new Map();
   const buildingBoxes=new Map();   // 驗收用(tools/checks/region-signs.mjs):每棟建築這一幀實際畫出的可見範圍(畫面座標)與前後順序 depth=x+z
+  let renderFrameId=0;const dollGhost=new Map(),frontOcc=[];   // 紙娃娃戰鬥殘影:記錄本幀 HeroLoom 畫出的格與前方遮擋框
   const decorations=[];let roads=getRoads(),landscapeKey='',terrainRevision=0,lastPatternRev=-1;
   // 地面畫布解析度:桌機 4 px/單位、手機 2(跟建築圖集同一個清晰度)。繪圖座標範圍由世界大小算出(含延伸海岸 EXT 格與四周各 7 的餘裕)。
   const GROUND_RES=((globalThis.screen?.width||0)>=1024&&!globalThis.matchMedia?.('(pointer:coarse)').matches)?4:2;
@@ -1535,6 +1554,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     let selRing=null;
     if(!occ3d){const bx0=rect.x,bx1=rect.x+rect.w,by1=rect.y+rect.h;
       buildingBoxes.set(b.id,{id:b.id,x:bx0,y:rect.y,w:rect.w,h:rect.h,depth:layout.x+layout.z});
+      frontOcc.push({x:bx0,y:rect.y,w:rect.w,h:rect.h,vz:p.vz,depth:layout.x+layout.z});
       const cx2=(bx0+bx1)/2,bw=Math.max(30*scale,rect.w*0.9),bh=Math.max(34*scale,Math.min(rect.h*0.34,64*scale));
       hits.push({id:b.id,x:cx2-bw/2,y:by1-bh+4*scale,w:bw,h:bh});
       const pw=Math.max(28*scale,bw*0.62),ph=Math.max(22*scale,bh*0.45);
@@ -1578,6 +1598,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     if(!occ3d){const bb=spriteBounds(b.id);
      const bx0=rect.x+bb.x0*rect.w,bx1=rect.x+bb.x1*rect.w,by1=rect.y+bb.y1*rect.h;
      buildingBoxes.set(b.id,{id:b.id,x:bx0,y:rect.y+bb.y0*rect.h,w:bx1-bx0,h:by1-(rect.y+bb.y0*rect.h),depth:layout.x+layout.z});
+     frontOcc.push({x:bx0,y:rect.y+bb.y0*rect.h,w:bx1-bx0,h:by1-(rect.y+bb.y0*rect.h),vz:p.vz,depth:layout.x+layout.z});
      // 互動範圍 = 建築「最下面那一排」整條(門與台階都在這裡,不管門偏左、偏右或在中間),
      // 選取圈畫在這條的中線、再往下一點(= 門口前的地面)。用圖片可見範圍算,不用佈局座標(那是獵人站位)。
      const cx2=(bx0+bx1)/2,bw=Math.max(30*scale,(bx1-bx0)*0.9),bh=Math.max(34*scale,Math.min((by1-rect.y)*0.34,64*scale));
@@ -1626,7 +1647,12 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
   // 手畫的像素羅馬數字(I/II/III):有襯線才認得出來,不用字型,遠近都清楚。cx=板面中心、y0=板面頂端、h=板面高。
   function drawRoman(cx,y0,h,n){const bw=h*0.42,gap=h*0.18,bar=h*0.66,th=h*0.15,span=n*bw+(n-1)*gap,x0=cx-span/2,top=y0+(h-bar)/2;
     for(let i=0;i<n;i++){const bx=x0+i*(bw+gap);pixel(g,bx,top,bw,th,'#4a2f14');pixel(g,bx+(bw-th*1.3)/2,top+th,th*1.3,bar-th*2,'#4a2f14');pixel(g,bx,top+bar-th,bw,th,'#4a2f14');}}
-  function drawDecoration(d){if(d.hd2dProp&&!detailLod.length)return;if(hd2d?.isMeshDecor(d))return;/* 樹、岩石、柵欄、遺跡…已是真 3D 網格 */const p=screenPoint(d.x,d.z);if(p.behind||p.x<-120||p.x>width+120||p.y<-90||p.y>height+280){if(globalThis.__mistvaleNpcLog&&d.type==='npc')globalThis.__mistvaleNpcLog.push({cls:d.cls,x:d.x,z:d.z,culled:true});return;}
+  const TREE_OCC=new Set(['oak','autumnOak','birch','pine','snowpine']);
+  function drawDecoration(d){if(d.hd2dProp&&!detailLod.length)return;
+    const isMesh=!!hd2d?.isMeshDecor(d);if(isMesh&&!TREE_OCC.has(d.type))return;/* 岩石、柵欄、遺跡…已是真 3D 網格 */
+    const p=screenPoint(d.x,d.z);if(p.behind||p.x<-120||p.x>width+120||p.y<-90||p.y>height+280){if(globalThis.__mistvaleNpcLog&&d.type==='npc')globalThis.__mistvaleNpcLog.push({cls:d.cls,x:d.x,z:d.z,culled:true});return;}
+    if(TREE_OCC.has(d.type)){const s=p.s||scale,k=d.size||1;frontOcc.push({x:p.x-14*k*s,y:p.y-42*k*s,w:28*k*s,h:42*k*s,vz:p.vz,depth:d.x+d.z});}
+    if(isMesh)return;/* 樹已是真 3D 網格 */
     const before=detailUse.draw1x+detailUse.draw2x;drawDecorationArt(d,p);
     if(detailUse.draw1x+detailUse.draw2x===before&&!(d.type==='monument'&&atlasCell('monument')))procUse[d.type]=(procUse[d.type]||0)+1;}
   function drawDecorationArt(d,p){
@@ -1840,7 +1866,23 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
   function posed(p,pose,draw){const q={x:R(p.x+pose.ox*scale),y:R(p.y+pose.oy*scale)};g.save();g.translate(q.x,q.y);g.transform(pose.sx,0,-pose.lean,pose.sy,0,0);g.translate(-q.x,-q.y);
     if(pose.flash>0)flashNext={color:pose.flashColor,alpha:Math.min(1,pose.flash*.9)};try{return draw(q);}finally{flashNext=null;g.restore();}}
 
-  function ghostHunter(h){if(!(h.hp>0)||h.status!=='戰鬥中'||!Number.isFinite(h.x))return;if(hd2d&&hd2d.isOccluded3D(h.x,h.z,2.2,5.5))return;const p=screenPoint(h.x,h.z);if(p.behind||p.x<-40||p.x>width+40||p.y<-40||p.y>height+60)return;
+  function ghostHunter(h){if(!(h.hp>0)||h.status!=='戰鬥中'||!Number.isFinite(h.x))return;if(hd2d&&hd2d.isOccluded3D(h.x,h.z,2.2,5.5))return;
+    if(dollHero.on){
+      const st=dollHero.status?.();
+      if(dollHero.covers(h.classId)||(st&&!st.ready&&!st.failed)){
+        // 紙娃娃啟用時絕不用舊表 drawSheetHero 疊殘影(會蓋上完全不同素材的動畫與武器);
+        // 只有真的被前方魔物、樹或建築擋住時,才把剛剛畫的那一格 HeroLoom 紙娃娃以半透明疊在覆蓋層上。
+        const gh=dollGhost.get(h.id);
+        if(!gh||gh.frame!==renderFrameId)return;
+        const r=gh.rect;
+        const blocked=frontOcc.some(o=>(hd2d?(o.vz<gh.vz-.12):(o.depth>gh.depth+.05))
+          &&o.x<r.x+r.w&&o.x+o.w>r.x&&o.y<r.y+r.h&&o.y+o.h>r.y);
+        if(!blocked)return;
+        g.save();g.globalAlpha=.36;g.drawImage(gh.cv,0,0,gh.W,gh.H,gh.dx,gh.dy,gh.dw,gh.dh);g.restore();
+        return;
+      }
+    }
+    const p=screenPoint(h.x,h.z);if(p.behind||p.x<-40||p.x>width+40||p.y<-40||p.y>height+60)return;
     const target=h.targetId?(state.enemies||[]).find(e=>e.id===h.targetId&&e.hp>0):null,pose={...combatPose(h,false,target),flash:0},facing=previousPositions.get(h.id)?.facing||1;
     if(sheetArt(h.classId)){const d=drawnFacing.get(h.id);if(d?.act)drawSheetHero(h,p,facing,{act:d.act,i:d.i},.38);return;}  // 新規格英雄:殘影用同一格
     const sprite=heroSprite(h.classId,0,facing,hash(h.id)%3,heroLodScale,pose.pose);posed(p,pose,q=>drawSprite(sprite,q,21*CHAR_SCALE*sprite.width/(sprite.baseH||sprite.height),21*CHAR_SCALE*sprite.height/(sprite.baseH||sprite.height),1.2,.38));}
@@ -2105,6 +2147,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     const df=drawnFacing.get(h.id),hor=DOLL_HOR[c.parts.dir];if(df){if(hor)df.f=hor;df.doll={act:c.parts.action,slot:c.parts.slot,dir:c.parts.dir,want:c.parts.wantDir,phase:req.phase};
       if(mount)df.mount={type:mount.type,act:mount.act,f:mount.f,depth:mount.depth,ox:mount.ox,oy:mount.oy};}
     const hh=c.heroHeight*k,rr={x:q.x-hh*.35,y:q.y-hh,w:hh*.7,h:hh};
+    if(!req.lie&&h.hp>0)dollGhost.set(h.id,{cv:c.cv,W,H,dx,dy,dw,dh,rect:rr,vz:p.vz,depth:h.x+h.z,frame:renderFrameId});
     if(mountRect){const x0=Math.min(rr.x,mountRect.x),y0=Math.min(rr.y,mountRect.y);return{x:x0,y:y0,w:Math.max(rr.x+rr.w,mountRect.x+mountRect.w)-x0,h:Math.max(rr.y+rr.h,mountRect.y+mountRect.h)-y0};}
     return rr;}
   function drawHunter(h,wanderer){if(!Number.isFinite(h.x)||!Number.isFinite(h.z))return;
@@ -2427,7 +2470,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     else rect=posed(p,pose,q=>drawAtlasMonster(e.type,frame,q,sz,flip));
     if(timeStopped){const r=(boss?16:10)*scale,fl=groundFlat();g.save();g.strokeStyle='rgba(196,144,255,.78)';g.lineWidth=Math.max(1.2,scale*.8);g.beginPath();g.ellipse(p.x,p.y+scale,r,r*fl,0,0,Math.PI*2);g.stroke();g.restore();}
     const occE=hd2d?hd2d.isOccluded3D(e.x,e.z,1.6,2.2):false;
-    if(rect&&!occE)hits.push({id:'foe:'+e.id,...padHit(rect,14,18)});  // T110:魔物也可以點開資訊卡
+    if(rect&&!occE){hits.push({id:'foe:'+e.id,...padHit(rect,14,18)});frontOcc.push({x:rect.x,y:rect.y,w:rect.w,h:rect.h,vz:p.vz,depth:e.x+e.z});}  // T110:魔物也可以點開資訊卡;同時記下遮擋框供後方戰鬥獵人半透明殘影使用
     if(!rect)procUse['enemy-missing:'+e.type]=(procUse['enemy-missing:'+e.type]||0)+1;  // 沒有程序繪製 fallback:sheet 缺了就只記數、不畫
     if(!occE&&(e.hp<e.maxHp||boss||targeted)){bar(p.x-(boss?17:10)*scale,p.y-(sz+3)*scale,(boss?34:20)*scale,e.hp/(e.maxHp||1),boss?'#d27967':'#c68764');}}
 
@@ -2504,7 +2547,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
       else if(marching){act='walk';i=Math.floor(t/A('walk').frameTime)%A('walk').frames;}
       else{const id=m.idle?'idle':Object.keys(m)[0];act=id;i=Math.floor(t/m[id].frameTime+hash(h.id))%m[id].frames;}
       ctx.save();ctx.globalAlpha=.3;ctx.fillStyle='#000';ctx.beginPath();ctx.ellipse(p.x,p.y,9*scale,2.6*scale,0,0,Math.PI*2);ctx.fill();ctx.restore();
-      if(!dgDollHero(h,p,act,i,atk,hurt,h.hp>0?1:.75))drawSheetHero(h,p,1,{act,i},h.hp>0?1:.75);   // 紙娃娃沒涵蓋/還沒載好 → 舊 sheet
+      if(!dgDollHero(h,p,act,i,atk,hurt,h.hp>0?1:.75)){const st=dollHero.on?dollHero.status?.():null;if(!st||st.failed||(st.ready&&!dollHero.covers(h.classId)))drawSheetHero(h,p,1,{act,i},h.hp>0?1:.75);}   // 紙娃娃載入中先不退回舊表;沒涵蓋/載入失敗才用舊 sheet
       if(h.hp>0)hpBar(p.x,p.y-26*scale,14*scale,h.hp/h.maxHp,h.hp/h.maxHp>.35?'#7ccf6a':'#e0533f');
       }
     // 地下城條的紙娃娃(HeroLoom)英雄:跟地圖同一套合成,但動作/tick 只由地下城事件(d.events)推出來 —— 直接呼叫純函式
@@ -2734,7 +2777,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
       hd2d.begin(canvas.width,canvas.height,elapsed,quality);
     }else if(glr){glr.begin(canvas.width,canvas.height);if(glGroundSeen!==groundGen){glGroundSeen=groundGen;glr.invalidate(ground);glr.invalidate(villageLayer);}}
     DPRK=canvas.width/width;if(canvas.style.transform)canvas.style.transform='';for(const c of [bg,sg,spg,ssc,bgc,fsc,rdc,cmp]){c.setTransform(DPRK,0,0,DPRK,0,0);c.imageSmoothingEnabled=false;}
-    screen.imageSmoothingEnabled=false;g.imageSmoothingEnabled=false;hits.length=0;buildingBoxes.clear();uiLabels.length=0;screenTexts.length=0;
+    screen.imageSmoothingEnabled=false;g.imageSmoothingEnabled=false;hits.length=0;buildingBoxes.clear();uiLabels.length=0;screenTexts.length=0;renderFrameId++;frontOcc.length=0;
     const gx=camPxX()+R(-groundOrigin.x*scale),gy=camPxY()+R(-groundOrigin.y*scale);
     // 鏡頭、縮放、畫布大小、地形、村莊都沒變 = 靜止;連續兩幀靜止才錄製,之後每幀直接複製快取
     // 建築的等級與位置也要算進去:地面重算可能要等貼圖載完才會跑,不能只靠 terrainRevision
@@ -3088,6 +3131,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     resetAngle:()=>{markInput();hd2d?.resetAngle();},
     angleState:()=>hd2d?hd2d.angleState():null,
     isHD2D:()=>!!hd2d,
+    hasHighFpsFx:()=>liveFx.hasHighFpsFx(),
     setDpr:(v)=>{dprCap=v==='auto'||v==null?null:Math.max(1,Math.min(3,Number(v)||autoDpr()));renderDprMax=Math.max(1,Math.min(dprCap||autoDpr(),globalThis.devicePixelRatio||1));resize();compValid=false;render();},
     dispose,drawDungeonStrip,spawnVillager,spawnClassVillagers,setPartsVisible:(v)=>{partsVisible=v!==false;},getPartsVisible:()=>partsVisible,landscapeStats:()=>({roads:roads.length,terrainRevision,
     decor:decorations.map(d=>({type:d.type,x:d.x,z:d.z,region:d.regionId||null}))})};

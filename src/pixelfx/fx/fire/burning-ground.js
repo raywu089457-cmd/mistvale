@@ -13,7 +13,7 @@ export const meta = {
   origin: [105, 112],
   duration: 2.4,
   loop: true,
-  fps: 30,
+  fps: 60,
   bg: "ground",
   options: {
     palette: ["#4a1712", "#8a1f17", "#c9281f", "#f2561d", "#ff8a2a", "#ffc23d", "#ffe26b", "#fff3a6", "#ffffff"],
@@ -27,20 +27,93 @@ export const meta = {
 
 const D = meta.duration, NL = noiseFor(D), FLOOR = 0.5, TAU = Math.PI * 2;
 const stain = (p, x, y, rx, ry, c, a) => {           // a blended elliptical glow: true alpha, never a dithered disc
-  // the same field as before, but walked only out to the radius where the alpha still shows, with the fraction
-  // worked out per row instead of per pixel and no Math.hypot (it is several times slower than a plain sqrt)
-  const lim = 1 - Math.sqrt(0.004 / a), lim2 = lim * lim;
+  // the same field as before, walked only out to the radius where the alpha still shows, and written directly into
+  // the frame color buffer when unrotated so 60 FPS burning-ground stays sub-millisecond
+  const effA = a * p.fade;
+  if (!c || effA <= 0.004 || rx < 0.5 || ry < 0.5) return;
+  const lim = 1 - Math.sqrt(0.004 / effA), lim2 = lim * lim;
   if (!(lim > 0)) return;
   const irx = 1 / rx, iry = 1 / ry;
-  for (let py = Math.ceil(y - ry * lim); py <= Math.floor(y + ry * lim); py++) {
+  if (p.sn !== 0 || p.cs !== 1) {
+    for (let py = Math.ceil(y - ry * lim); py <= Math.floor(y + ry * lim); py++) {
+      const q = (py - y) * iry, q2 = q * q;
+      if (q2 >= lim2) continue;
+      const w = rx * Math.sqrt(lim2 - q2);
+      const px0 = Math.ceil(x - w), px1 = Math.floor(x + w);
+      for (let px = px0; px <= px1; px++) {
+        const u = (px - x) * irx, d = Math.sqrt(u * u + q2), k = (1 - d) * (1 - d) * a;
+        if (k > 0.004) p.blend(px, py, c, k);
+      }
+    }
+    return;
+  }
+  const C = p.C, D = p.D, db = p.depthByte, setD = !!(D && db);
+  const w = p.w, h = p.h, fx = p.fx;
+  const bx = Math.floor(p.tx + 0.5) - p.ox, by = Math.floor(p.ty + 0.5) - p.oy;
+  const cr = c & 255, cg = (c >>> 8) & 255, cb = (c >>> 16) & 255, rgb = c & 0xffffff;
+  const py0 = Math.max(-by, Math.ceil(y - ry * lim)), py1 = Math.min(h - 1 - by, Math.floor(y + ry * lim));
+  let bx0 = w, bx1 = -1, by0 = h, by1 = -1;
+  for (let py = py0; py <= py1; py++) {
     const q = (py - y) * iry, q2 = q * q;
     if (q2 >= lim2) continue;
-    const w = rx * Math.sqrt(lim2 - q2);
-    const px0 = Math.ceil(x - w), px1 = Math.floor(x + w);
-    for (let px = px0; px <= px1; px++) {
-      const u = (px - x) * irx, d = Math.sqrt(u * u + q2), k = (1 - d) * (1 - d) * a;
-      if (k > 0.004) p.blend(px, py, c, k);
+    const hw = rx * Math.sqrt(lim2 - q2);
+    let px0 = Math.ceil(x - hw), px1 = Math.floor(x + hw);
+    const fy = by + py, row = fy * w;
+    if (fx > 0) {
+      if (bx + px0 < 0) px0 = -bx;
+      if (bx + px1 >= w) px1 = w - 1 - bx;
+      if (px0 > px1) continue;
+      const sx0 = bx + px0, sx1 = bx + px1;
+      if (sx0 < bx0) bx0 = sx0;
+      if (sx1 > bx1) bx1 = sx1;
+      if (fy < by0) by0 = fy;
+      if (fy > by1) by1 = fy;
+      let i = row + sx0;
+      for (let px = px0; px <= px1; px++, i++) {
+        const u = (px - x) * irx, d = Math.sqrt(u * u + q2), al = (1 - d) * (1 - d) * effA;
+        if (al <= 0.004) continue;
+        const cur = C[i];
+        if (cur === 0) {
+          C[i] = (((al * 255) & 255) << 24) | rgb;
+        } else {
+          const da = (cur >>> 24) / 255, oa = al + da * (1 - al), k = al / oa, m = 1 - k;
+          const rr = (cr * k + (cur & 255) * m) & 255;
+          const gg = (cg * k + ((cur >>> 8) & 255) * m) & 255;
+          const bb = (cb * k + ((cur >>> 16) & 255) * m) & 255;
+          C[i] = (((oa * 255) & 255) << 24) | (bb << 16) | (gg << 8) | rr;
+        }
+        if (setD && al > 0.03 && (!D[i] || db < D[i])) D[i] = db;
+      }
+    } else {
+      for (let px = px0; px <= px1; px++) {
+        const sx = bx - 1 - px;
+        if (sx < 0 || sx >= w) continue;
+        const u = (px - x) * irx, d = Math.sqrt(u * u + q2), al = (1 - d) * (1 - d) * effA;
+        if (al <= 0.004) continue;
+        if (sx < bx0) bx0 = sx;
+        if (sx > bx1) bx1 = sx;
+        if (fy < by0) by0 = fy;
+        if (fy > by1) by1 = fy;
+        const i = row + sx, cur = C[i];
+        if (cur === 0) {
+          C[i] = (((al * 255) & 255) << 24) | rgb;
+        } else {
+          const da = (cur >>> 24) / 255, oa = al + da * (1 - al), k = al / oa, m = 1 - k;
+          const rr = (cr * k + (cur & 255) * m) & 255;
+          const gg = (cg * k + ((cur >>> 8) & 255) * m) & 255;
+          const bb = (cb * k + ((cur >>> 16) & 255) * m) & 255;
+          C[i] = (((oa * 255) & 255) << 24) | (bb << 16) | (gg << 8) | rr;
+        }
+        if (setD && al > 0.03 && (!D[i] || db < D[i])) D[i] = db;
+      }
     }
+  }
+  if (p.trk && bx1 >= 0) {
+    const f = p.frame;
+    if (bx0 < f.dx0) f.dx0 = bx0;
+    if (bx1 > f.dx1) f.dx1 = bx1;
+    if (by0 < f.dy0) f.dy0 = by0;
+    if (by1 > f.dy1) f.dy1 = by1;
   }
 };
 const SMOKE1 = hex("#5b5566"), SOOT = [hex("#121014"), hex("#1f1714"), hex("#2e231d")], ASH = [hex("#2a2530"), hex("#4a4350"), hex("#6b6270")];
