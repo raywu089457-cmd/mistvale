@@ -823,6 +823,84 @@ const stats = {};
   stats.screenOverlay = 'ok';
 }
 
+// ───────────────────────── 火龍捲 3D 地形貼合（ground decal + air-3d per-pixel depth）─────────────────
+{
+  const { SPRITE_PROGRAMS } = await import('./src/hd2d-full/sprites.js');
+  const { createFrame, clearFrame, resolveOptions } = await import('./src/pixelfx/core/fx.js');
+  const { Painter } = await import('./src/pixelfx/core/painter.js');
+  const burning = await import('./src/pixelfx/fx/fire/burning-ground.js');
+  const cinder = await import('./src/pixelfx/fx/fire/cinder-cyclone-iso.js');
+
+  // 1. Shader programs exported & terrain-only / water-cutoff guards intact
+  const decProg = SPRITE_PROGRAMS.find(p => p[0] === 'spriteDecal');
+  const dfxProg = SPRITE_PROGRAMS.find(p => p[0] === 'spriteDepthFx');
+  assert.ok(decProg && dfxProg, 'spriteDecal and spriteDepthFx programs exported');
+  assert.ok(decProg[2].includes('(flags & 4) == 0') && decProg[2].includes('wp.y <= 0.04'), 'decal masks terrain flag 4 and excludes water');
+  assert.ok(dfxProg[2].includes('uDepthMap') && dfxProg[2].includes('128.0'), 'depthFx decodes per-pixel dvz depth map');
+
+  // 2. Painter opt-in per-pixel depth buffer: nearest (smallest non-zero) wins on add & clearFrame resets
+  const fD = createFrame(16, 16);
+  fD.depth = new Uint8Array(16 * 16);
+  const pD = new Painter(fD).place(8, 8);
+  pD.depthByte = 160; pD.px(0, 0, 0xff7828);
+  assert.equal(fD.depth[8 * 16 + 8], 160);
+  pD.depthByte = 110; pD.px(0, 0, 0xffdc50);
+  assert.equal(fD.depth[8 * 16 + 8], 110);
+  pD.depthByte = 190; pD.px(0, 0, 0xb43c14);
+  assert.equal(fD.depth[8 * 16 + 8], 190);
+  pD.depthByte = 140; pD.light(0, 0, 0x282814, 0.5);   // additive keeps nearer (140 < 190)
+  assert.equal(fD.depth[8 * 16 + 8], 140);
+  clearFrame(fD);
+  assert.equal(fD.depth[8 * 16 + 8], 0, 'clearFrame zeroes depth buffer');
+
+  // 3. burning-ground layers + floorProject slope & null (water) filtering
+  const countInk = (fr) => {
+    let n = 0, minY = fr.h, maxX = -1, minDepth = 255, maxDepth = 0;
+    for (let y = 0; y < fr.h; y++) for (let x = 0; x < fr.w; x++) {
+      const i = y * fr.w + x;
+      if ((fr.color[i] | fr.light[i]) !== 0) {
+        n++; if (y < minY) minY = y; if (x > maxX) maxX = x;
+        const d = fr.depth ? fr.depth[i] : 0;
+        if (d > 0) { if (d < minDepth) minDepth = d; if (d > maxDepth) maxDepth = d; }
+      }
+    }
+    return { n, minY, maxX, minDepth, maxDepth };
+  };
+  const bBase = resolveOptions(burning.meta, { radius: 2, growth: 1, fuel: 1, ash: 1 });
+  const fG = createFrame(272, 320);
+  burning.draw(new Painter(fG).place(136, 258), 2.1, { ...bBase, layer: 'ground' });
+  const fFl = createFrame(340, 460); fFl.depth = new Uint8Array(340 * 460);
+  const slopeProj = (fx, fz) => ({ x: fx, y: fz * 0.5 + fx * 0.25, dvz: -fz * 0.04 });
+  burning.draw(new Painter(fFl).place(170, 270), 2.1, { ...bBase, layer: 'flames', floorProject: slopeProj });
+  const sG = countInk(fG), sFl = countInk(fFl);
+  assert.ok(sG.n > 500, 'ground layer draws burn surface');
+  assert.ok(sFl.n > 500, 'flames layer draws vertical flames');
+  assert.ok(sFl.minDepth < 120 && sFl.maxDepth > 136, `flames encode both near(<128) and far(>128) dvz: ${sFl.minDepth}..${sFl.maxDepth}`);
+  // Water cutoff: return null on fx > 0 → all flame tongues on right half skipped
+  const fHalf = createFrame(340, 460); fHalf.depth = new Uint8Array(340 * 460);
+  burning.draw(new Painter(fHalf).place(170, 270), 2.1, { ...bBase, layer: 'flames', floorProject: (fx, fz) => (fx > 0 ? null : slopeProj(fx, fz)) });
+  const sHalf = countInk(fHalf);
+  assert.ok(sHalf.n > 200 && sHalf.n < sFl.n * 0.72, `null water projection clips right half flames (${sHalf.n} vs ${sFl.n})`);
+  assert.ok(sHalf.maxX < 185, `no distant flames drawn on water side (maxX=${sHalf.maxX})`);
+
+  // 4. cinder-cyclone-iso modes: backward compat ("floor"/"air") + 3D ("floor-decal"/"air-3d")
+  const cBase = resolveOptions(cinder.meta, {});
+  const fDec = createFrame(272, 320);
+  cinder.draw(new Painter(fDec).place(136, 258), 2.1, { ...cBase, part: 'floor-decal' });
+  const fAir3D = createFrame(340, 460); fAir3D.depth = new Uint8Array(340 * 460);
+  cinder.draw(new Painter(fAir3D).place(170, 270), 2.1, { ...cBase, part: 'air-3d', floorProject: slopeProj });
+  const sDec = countInk(fDec), sAir3D = countInk(fAir3D);
+  assert.ok(sDec.n > 800 && sAir3D.n > 1500, 'cinder-cyclone floor-decal and air-3d render richly');
+  assert.ok(sAir3D.minDepth < 120 && sAir3D.maxDepth > 136, 'air-3d encodes full near..far depth range');
+  // Legacy 2D fallback parts unchanged
+  const fLegF = createFrame(272, 320);
+  cinder.draw(new Painter(fLegF).place(136, 258), 2.1, { ...cBase, part: 'floor' });
+  const fLegA = createFrame(272, 320);
+  cinder.draw(new Painter(fLegA).place(136, 258), 2.1, { ...cBase, part: 'air' });
+  assert.ok(countInk(fLegF).n > 1000 && countInk(fLegA).n > 1000, 'legacy floor/air parts stay intact');
+  stats.cinderTerrain3D = 'ok';
+}
+
 console.log(`PASS: hd2d-full modules — params(PG ${PARAMS.PG_FLOATS} floats, time sweep step ${stats.timeStep.toFixed(3)}), LUT ×40 (${stats.lutBuildMs.toFixed(1)} ms each, skin hue ${stats.skinHue.map(v => v.toFixed(1)).join('..')}°), `
   + `sprite normals 256² ${stats.normalMs256.toFixed(1)} ms (mirror diff ${stats.mirrorAsym}, max adjacent angle ${stats.maxAdjacentNormalAngle.toFixed(2)} rad), `
   + `fov desktop ${stats.fov.desktop.toFixed(1)}° portrait v ${stats.fov.portrait.toFixed(1)}°, bake ${stats.bakeVerts} verts ${stats.bakeMs.toFixed(0)} ms, governor flips ${stats.governorFlips}, fx ${stats.fxCount} ids.`);

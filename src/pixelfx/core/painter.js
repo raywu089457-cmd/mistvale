@@ -22,6 +22,7 @@ export class Painter {
   reset() {
     const f = this.frame;
     this.w = f.w; this.h = f.h; this.ox = f.ox | 0; this.oy = f.oy | 0; this.C = f.color; this.L = f.light;
+    this.D = f.depth || null; this.depthByte = 0;
     this.tx = 0; this.ty = 0; this.fx = 1; this.cs = 1; this.sn = 0;
     this.fade = 1; this.lightK = 1; this.layer = "front";
     return this;
@@ -49,7 +50,9 @@ export class Painter {
     if (a < 1 && a <= BAYER[((sy & 3) << 2) | (sx & 3)]) return;
     const x = sx - this.ox, y = sy - this.oy;
     if (x < 0 || y < 0 || x >= this.w || y >= this.h) return;
-    this.C[y * this.w + x] = c;
+    const i = y * this.w + x;
+    this.C[i] = c;
+    if (this.D && this.depthByte) this.D[i] = this.depthByte;
   }
   add(sx, sy, c, k = 1) {
     k *= this.fade * this.lightK;
@@ -61,6 +64,7 @@ export class Painter {
     const g = Math.min(255, ((d >>> 8) & 255) + ((c >>> 8) & 255) * k) | 0;
     const b = Math.min(255, ((d >>> 16) & 255) + ((c >>> 16) & 255) * k) | 0;
     this.L[i] = (255 << 24) | (b << 16) | (g << 8) | r;
+    if (this.D && this.depthByte && (!this.D[i] || this.depthByte < this.D[i])) this.D[i] = this.depthByte;
   }
   /**
    * Blend a color over what's there at alpha a (0..1), keeping the result's own alpha: soft smoke, vapour and
@@ -74,6 +78,7 @@ export class Painter {
     const i = y * this.w + x, d = this.C[i], da = (d >>> 24) / 255, oa = a + da * (1 - a), k = a / oa;
     const ch = (s) => ((((c >>> s) & 255) * k + ((d >>> s) & 255) * (1 - k)) & 255);
     this.C[i] = (((oa * 255) & 255) << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0);
+    if (this.D && this.depthByte && a > 0.03 && (!this.D[i] || this.depthByte < this.D[i])) this.D[i] = this.depthByte;
   }
   /** Translucent pixel at a local point. */
   blend(x, y, c, a) { this.blendPx(this.cellX(x, y), this.cellY(x, y), c, a); }

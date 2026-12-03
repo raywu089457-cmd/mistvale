@@ -472,11 +472,17 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     timed('fx');
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.bindFramebuffer(gl.FRAMEBUFFER, T.hdrB.fbo); gl.viewport(0, 0, iw, ih);
+    sprites.drawDecals(P.spriteDecal, emptyVao, 1 / iw, 1 / ih, 1.10, () => {
+      bindTex(gl, P.spriteDecal, 'uDepth', G.depth); bindTex(gl, P.spriteDecal, 'uG2', G.g2);
+    });
     const fwd = (name, invW, invH, ui) => sprites.drawList(name, P.spriteFwd, sprites.FWD_UNITS, false, v => {
       gl.uniform2f(v.uInv, invW, invH); gl.uniform3fv(v.uPlaneN, pn); gl.uniform1i(v.uUi, ui); gl.uniform2f(v.uGainP, 1.10, 1.7);
       bindTex(gl, P.spriteFwd, 'uDepth', G.depth); bindTex(gl, P.spriteFwd, 'uG2', G.g2);
     });
     fwd('fx', 1 / iw, 1 / ih, 0);
+    sprites.drawDepthFx(P.spriteDepthFx, emptyVao, 1 / iw, 1 / ih, 1.10, () => {
+      bindTex(gl, P.spriteDepthFx, 'uDepth', G.depth); bindTex(gl, P.spriteDepthFx, 'uG2', G.g2);
+    });
     if (highQ && !(offBits & FEATURE_BITS.weather)) {
       const a = st.skyUp, kc = st.keyColor, ki = st.keyIntensity;
       passDraws.fx += weather.draw(P.weather, { dt, night, time: elapsed % 3600, center: [tgt.x, terrainHeight(tgt.x, tgt.z), tgt.z], camPos: cam.pos, camRight: cam.right, camUp: cam.up, viewProj: viewProj(),
@@ -637,7 +643,8 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
   const deg = r => Math.round(r * 180 / Math.PI);
   return {
     isHD2D: true, isFull: true,
-    gl, canvas, ctx: sprites.ctx, begin, present, release: sprites.release, invalidate: sprites.release,
+    gl, canvas, ctx: sprites.ctx, begin, present, release: sprites.release, invalidate: sprites.invalidate,
+    makeFloorProject: sprites.makeFloorProject, camSig: sprites.camSig, drawGroundDecal3D: sprites.drawGroundDecal3D, drawDepthSprite3D: sprites.drawDepthSprite3D,
     composite() {},   // 影子改由陰影圖處理,不再有影子 FBO 要壓上去
     setCinderwatch: () => true, setCwStrength, getCwStrength: () => strength,
     isCinderwatchOn: () => !lost,
@@ -688,7 +695,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     stats: () => {
       const s = sprites.stats();
       return { mode: 'hd2d-full', lost, tier: tier.name, sceneRes: [iw, ih], outRes: [W, H], draws: s.draws + Object.values(passDraws).reduce((a, b) => a + b, 0), passDraws: { ...passDraws, spriteBatches: s.draws },
-        instances: s.inst, shadows3D: shadows.stat.proxies, shadowRedraws: shadows.stat.redraws, lists: { lit: s.lit, fx: s.fx, late: s.late, ui: s.ui }, textures: s.textures, mb: s.mb, uploads: s.uploads, misses: s.uns,
+        instances: s.inst, shadows3D: shadows.stat.proxies, shadowRedraws: shadows.stat.redraws, lists: { lit: s.lit, fx: s.fx, late: s.late, ui: s.ui }, groundDecals: s.groundDecals, depthSprites: s.depthSprites, textures: s.textures, mb: s.mb, uploads: s.uploads, misses: s.uns,
         lights: FB.data[FB.off.uSunCol + 3], yawDeg: deg(cam.yaw()), pitchDeg: deg(cam.pitch()), mesh3D: meshes.live, cw: true, hdr: true, debugView: DEBUG_VIEWS[debugView], cpuMs: +avgMs.toFixed(2),
         gpu: timer.ok ? { ...Object.fromEntries(Object.entries(timer.ms).map(([a, b]) => [a, +b.toFixed(2)])), total: +timer.total().toFixed(2) } : null, renderer: rendererName, defaultPitch: DEFAULT_PITCH };
     },

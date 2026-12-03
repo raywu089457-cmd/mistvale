@@ -92,20 +92,36 @@ const spine = (L, v, t) => L.W * (3.2 * Math.sin(v * 4.2 - (t / PERIOD) * TAU * 
 const girth = (L, v) => L.W * (3.5 + 15 * Math.pow(v, 1.35));
 
 const JAG = new Float32Array(160), JAG0 = -80;   // scratch: the lifted foot's fray, one value a column, per frame
+const encodeDvz = (dvz) => Math.max(1, Math.min(255, Math.round(128 + dvz * 20)));
+const setDepth = (p, dvz) => { if (p.D) p.depthByte = encodeDvz(dvz); };
 
 /** The column, row by row, from the foot to the crest: fire-tornado's spiral bands with the storm's life in them. */
-function column(p, t, L, H, GLOW, S) {
+function column(p, t, L, H, GLOW, S, fp = null) {
   if (L.top - L.foot < 1) return;
   const HT = L.HT, ph = t / PERIOD, fl = 0.85 + 0.15 * noise(t * 7, S + 1);
   // the fray of the lifted foot is a property of the column, not of the row: work it out once for every column
   for (let x = JAG0; x < JAG0 + JAG.length; x++)
     JAG[x - JAG0] = 4.6 * Math.sin(x * 0.41 + S * 1.7) + 3.1 * Math.sin(x * 0.17 + S * 0.6) + 2.2 * Math.sin(x * 0.89 + S * 2.3);
+  // On steep downhill slopes while grounded, let the narrow column foot step down to meet the local terrain
+  let footDrop = 0;
+  let footBase = null;
+  if (fp && L.foot < 0.5) {
+    const r0 = Math.ceil(girth(L, 0) * 1.4) + 2;
+    footBase = new Int8Array(r0 * 2 + 1);
+    for (let x = -r0; x <= r0; x++) {
+      const pt = fp(x, 0);
+      const d = pt ? Math.max(0, Math.min(12, Math.round(pt.y))) : 0;
+      footBase[x + r0] = d;
+      if (d > footDrop) footDrop = d;
+    }
+  }
+  const footR0 = footBase ? (footBase.length - 1) >> 1 : 0;
   // the mouth at the top of the flame: a 2:1 camera sees its rim as an ellipse, so its far rim stands half a
   // radius above the axis. The crest is that rim, lobed and churning —a flame's top, not a cut across a tube
   const vc = Math.min(1, L.top / HT);
   const rimR = girth(L, vc) * (1 - 0.16 * smooth(0.78, 1.02, vc)), dome = 0.5 * rimR;
-  for (let y = -Math.ceil(L.foot); y >= -Math.ceil(L.top + dome + 10); y--) {
-    const h = -y, v = h / HT, vv = Math.min(1, v), c = spine(L, vv, t);
+  for (let y = footDrop > 0 ? footDrop : -Math.ceil(L.foot); y >= -Math.ceil(L.top + dome + 10); y--) {
+    const h = Math.max(0, -y), v = h / HT, vv = Math.min(1, v), c = spine(L, vv, t);
     // buoyant eddies are carried up it: the column swells and brightens where one passes, and the one that
     // reaches the top lifts the crest before it tears off as smoke
     const puff = Math.sin(TAU * (t / PUFF - vv * 2.2)), swell = smooth(0.3, 0.95, vv);
@@ -123,6 +139,11 @@ function column(p, t, L, H, GLOW, S) {
     if (hole) continue;
     const lickL = 0.3 * Math.max(0, pnoise(-y * 0.22 + ph * 18, 18, S + 3)), lickR = 0.3 * Math.max(0, pnoise(-y * 0.22 + ph * 18 + 9, 18, S + 4));
     for (let x = Math.floor(c - r * 1.35); x <= Math.ceil(c + r * 1.35); x++) {
+      if (y > 0) {
+        const fi = x + footR0;
+        const maxD = fi >= 0 && fi < footBase.length ? footBase[fi] : 0;
+        if (y > maxD) continue;
+      }
       const dx = (x + 0.5 - c) / r, edge = 1 + (dx < 0 ? lickL : lickR);
       if (Math.abs(dx) > edge) continue;
       const th = Math.asin(clamp(dx, -1, 1));
@@ -164,9 +185,27 @@ function column(p, t, L, H, GLOW, S) {
 }
 
 /** The ring of flame whirling round the foot: it winds up before the column climbs and dies before the foot lifts. */
-function footRing(p, t, o, L, H, S, N, front) {
+function footRing(p, t, o, L, H, S, N, front, fp = null) {
   if (L.ring <= 0.03) return;
   const Wr = o.width * (0.45 + 0.55 * ramp(TURN, t)), spin = (t / PERIOD) * TAU * 2;
+  if (fp) {
+    const list = [];
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * TAU + spin, z = Math.sin(a);
+      const nn = (S * 3 + i) * 19, R = Wr * (12 + 2 * N(2, nn));
+      const pt = fp(Math.cos(a) * R, z * R);
+      if (!pt || (pt.dvz <= 0) !== front) continue;
+      const h = Wr * (5 + 5 * (0.5 + 0.5 * N(5, nn + 1))) * (front ? 1 : 0.8) * L.ring;
+      if (h < 1.5) continue;
+      list.push({ a, nn, pt, h });
+    }
+    list.sort((u, v) => v.pt.dvz - u.pt.dvz);
+    for (const q of list) {
+      setDepth(p, q.pt.dvz);
+      flameTongue(p, q.pt.x, q.pt.y, q.h, 1.6 * Wr * (0.6 + 0.4 * L.ring), -Math.cos(q.a + Math.PI / 2) * 3 * Wr, N, q.nn, H, front ? LAYERS : BACK_LAYERS);
+    }
+    return;
+  }
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * TAU + spin, z = Math.sin(a);
     if (z >= 0 !== front) continue;
@@ -192,6 +231,7 @@ function orbiters(t, L, S) {
 function drawOrbit(p, orbit, front, EMB, H) {
   for (const e of orbit) {
     if (e.z >= 0 !== front || e.k <= 0) continue;
+    setDepth(p, -e.z * 0.65);
     const sp = Math.hypot(e.vx, e.vy) || 1, len = Math.min(5, 1 + sp * 0.025), c = e.k > 0.6 ? EMB[0] : e.k > 0.3 ? EMB[1] : EMB[2];
     p.line(e.x - (e.vx / sp) * len, e.y - (e.vy / sp) * len, e.x, e.y, (u) => (u > 0.6 ? c : front ? EMB[3] : H[7]));
     p.glow(e.x, e.y, front ? 4 : 3, c, (front ? 0.4 : 0.15) * e.k);
@@ -247,8 +287,30 @@ const INFLOW = (() => {
   }
   return out;
 })();
-function inflow(p, t, o, EMB) {
+function inflow(p, t, o, EMB, fp = null, side = "all") {
   const RG = 52 * clamp(o.radius ?? 1, 0.5, 1.6);
+  if (fp) {
+    const keepSide = (dvz) => (side === "all" ? true : side === "back" ? dvz > 0 : dvz <= 0);
+    const at = (q, a) => {
+      const u = a / q.life, rr = q.r0 * Math.pow(1 - u, 1.25) + 0.05, ang = q.a + q.turns * TAU * Math.pow(u, 1.7);
+      const pt = fp(Math.cos(ang) * rr * RG, Math.sin(ang) * rr * RG);
+      if (!pt) return null;
+      return { x: pt.x, y: pt.y - 30 * smooth(0.6, 1, u), dvz: pt.dvz };
+    };
+    for (const q of INFLOW) {
+      const age = t - q.tb;
+      if (age < 0 || age > q.life) continue;
+      const cur = at(q, age);
+      if (!cur || !keepSide(cur.dvz)) continue;
+      setDepth(p, cur.dvz);
+      const k = 1 - age / q.life;
+      if (q.ember) { ember(p, cur.x, cur.y, 0.35 + 0.65 * k, q.s, EMB, q.ph + age * 7); continue; }
+      const prev = at(q, Math.max(0, age - 0.04));
+      if (prev) p.line(prev.x, prev.y, cur.x, cur.y, GRIT[q.s === 2 ? 2 : 1]);
+      else p.px(cur.x, cur.y, GRIT[q.s === 2 ? 2 : 1]);
+    }
+    return;
+  }
   for (const q of INFLOW) {
     const age = t - q.tb;
     if (age < 0 || age > q.life) continue;
@@ -274,37 +336,48 @@ const BFLOOR = (() => {
   return { coal, grit, dust, deb };
 })();
 const burnR = (o) => 52 * clamp(o.radius ?? 2, 0.5, 2.4);
-function bedFloor(p, t, o, L, H) {
+function bedFloor(p, t, o, L, H, mode = "all", fp = null) {
   const R = burnR(o), g = clamp((t - SPREAD[0]) / (SPREAD[1] - SPREAD[0])), grow = 1 - (1 - g) * (1 - g);
   const die = 1 - smooth(SETTLE[0], SETTLE[1], t), heatK = (0.35 + 0.65 * L.glow) * die;
   if (heatK <= 0.02) return;
-  for (const q of BFLOOR.coal) {
-    const z = Math.sin(q.a), x = Math.cos(q.a) * q.d * R * grow, y = z * q.d * R * 0.5 * grow;
-    const k = heatK * (0.4 + 0.6 * (0.5 + 0.5 * Math.sin(t * q.w + q.ph)));
-    if (k <= 0.1) continue;
-    p.px(x, y, k > 0.72 ? H[4] : k > 0.42 ? H[3] : H[2]);
-    if (q.s === 2) p.px(x + 1, y, k > 0.6 ? H[5] : H[4]);
+  if (mode !== "debris") {
+    for (const q of BFLOOR.coal) {
+      const z = Math.sin(q.a), x = Math.cos(q.a) * q.d * R * grow, y = z * q.d * R * 0.5 * grow;
+      const k = heatK * (0.4 + 0.6 * (0.5 + 0.5 * Math.sin(t * q.w + q.ph)));
+      if (k <= 0.1) continue;
+      p.px(x, y, k > 0.72 ? H[4] : k > 0.42 ? H[3] : H[2]);
+      if (q.s === 2) p.px(x + 1, y, k > 0.6 ? H[5] : H[4]);
+    }
+    for (const q of BFLOOR.grit) {
+      const age = t - q.tb;
+      if (age < 0 || age > q.life) continue;
+      const run = Math.min(4, q.sp * age), d = Math.min(1.02, q.d * grow + run / R);
+      const x = Math.cos(q.a) * d * R, y = Math.sin(q.a) * d * R * 0.5;
+      spark(p, x, y, Math.cos(q.a) * q.sp, Math.sin(q.a) * q.sp * 0.5, 1 - age / q.life, [H[4], H[5], H[6]]);
+    }
+    for (const q of BFLOOR.dust) {
+      const age = t - q.tb;
+      if (age < 0 || age > q.life) continue;
+      const [x, y] = drift(Math.cos(q.a) * Math.min(0.98, q.d * grow) * R, Math.sin(q.a) * Math.min(0.98, q.d * grow) * R * 0.5, q.sp, -q.sp * 0.35, age, 0, 0, 3, 2.5);
+      smokePuff(p, x, y, 1 - age / q.life, q.s, mix(SMOKE1, H[3], 0.35), false, 0.5);
+    }
   }
-  for (const q of BFLOOR.grit) {
-    const age = t - q.tb;
-    if (age < 0 || age > q.life) continue;
-    const run = Math.min(4, q.sp * age), d = Math.min(1.02, q.d * grow + run / R);
-    const x = Math.cos(q.a) * d * R, y = Math.sin(q.a) * d * R * 0.5;
-    spark(p, x, y, Math.cos(q.a) * q.sp, Math.sin(q.a) * q.sp * 0.5, 1 - age / q.life, [H[4], H[5], H[6]]);
-  }
-  for (const q of BFLOOR.dust) {
-    const age = t - q.tb;
-    if (age < 0 || age > q.life) continue;
-    const [x, y] = drift(Math.cos(q.a) * Math.min(0.98, q.d * grow) * R, Math.sin(q.a) * Math.min(0.98, q.d * grow) * R * 0.5, q.sp, -q.sp * 0.35, age, 0, 0, 3, 2.5);
-    smokePuff(p, x, y, 1 - age / q.life, q.s, mix(SMOKE1, H[3], 0.35), false, 0.5);
-  }
-  for (const q of BFLOOR.deb) {
-    const age = t - q.tb;
-    if (age < 0 || age > q.life) continue;
-    const [x, y] = drift(Math.cos(q.a) * q.d * R, Math.sin(q.a) * q.d * R * 0.5, q.sp, -q.up, age, 0, 90, 2.2, 2.2);
-    const s = Math.round(q.s), hot = 1 - age / q.life;
-    p.rect(x - (s >> 1), y - (s >> 1), s, s, mix(hex("#2a2430"), H[1], 0.35));
-    p.px(x, y - 1, hot > 0.6 ? H[5] : hot > 0.3 ? H[3] : H[1]);
+  if (mode !== "surface") {
+    for (const q of BFLOOR.deb) {
+      const age = t - q.tb;
+      if (age < 0 || age > q.life) continue;
+      let x0 = Math.cos(q.a) * q.d * R, y0 = Math.sin(q.a) * q.d * R * 0.5;
+      if (fp) {
+        const pt = fp(Math.cos(q.a) * q.d * R, Math.sin(q.a) * q.d * R);
+        if (!pt) continue;
+        x0 = pt.x; y0 = pt.y;
+        setDepth(p, pt.dvz);
+      }
+      const [x, y] = drift(x0, y0, q.sp, -q.up, age, 0, 90, 2.2, 2.2);
+      const s = Math.round(q.s), hot = 1 - age / q.life;
+      p.rect(x - (s >> 1), y - (s >> 1), s, s, mix(hex("#2a2430"), H[1], 0.35));
+      p.px(x, y - 1, hot > 0.6 ? H[5] : hot > 0.3 ? H[3] : H[1]);
+    }
   }
 }
 
@@ -353,10 +426,28 @@ function shreds(p, t, o, H) {
 }
 
 // tongues climbing off the burn at the column's foot: the fire under a fire whirl is fire, not a painted patch
-function baseFlames(p, t, o, L, H, S, N, front) {
+function baseFlames(p, t, o, L, H, S, N, front, fp = null) {
   const env = Math.max(L.ring, L.glow * 0.8);
   if (env <= 0.02) return;
   const R = burnR(o) * 0.62;
+  if (fp) {
+    const list = [];
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * TAU + (t / PERIOD) * TAU * 0.8, z = Math.sin(a);
+      const nn = (S * 5 + i) * 31, rr = R * (0.75 + 0.25 * (0.5 + 0.5 * N(3, nn)));
+      const pt = fp(Math.cos(a) * rr, z * rr);
+      if (!pt || (pt.dvz <= 0) !== front) continue;
+      const h = (6 + 16 * (0.5 + 0.5 * N(4, nn + 1))) * env;
+      if (h < 1.5) continue;
+      list.push({ a, nn, pt, h });
+    }
+    list.sort((u, v) => v.pt.dvz - u.pt.dvz);
+    for (const q of list) {
+      setDepth(p, q.pt.dvz);
+      flameTongue(p, q.pt.x, q.pt.y, q.h, 2.6 * L.W * (0.8 + 0.2 * env), -Math.cos(q.a + Math.PI / 2) * 4, N, q.nn, H, front ? LAYERS : BACK_LAYERS);
+    }
+    return;
+  }
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * TAU + (t / PERIOD) * TAU * 0.8, z = Math.sin(a);
     if ((z >= 0) !== front) continue;
@@ -373,19 +464,23 @@ const STRIKE = (() => {
   for (let i = 0; i < 16; i++) { const a = r.range(0, TAU), sp = r.range(40, 110); out.push({ vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.5, up: r.range(10, 40), life: r.range(0.22, 0.42) }); }
   return out;
 })();
-function strike(p, t, H, GLOW, SPK) {
+function strike(p, t, H, GLOW, SPK, mode = "all") {
   if (t > 0.45) return;
-  const k = clamp(1 - t / 0.3);
-  if (k > 0) {
-    p.glow(0, -2, 28, GLOW, 0.9 * k);
-    p.glow(0, 0, 9, WHITE, 0.9 * k);
-    const rx = 2 + 4 * (1 - k), c = k > 0.6 ? H[0] : k > 0.3 ? H[1] : H[3];
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -Math.ceil(rx); dx <= Math.ceil(rx); dx++) if ((dx / rx) ** 2 + (dy / (rx * 0.5)) ** 2 <= 1) p.px(dx, dy, c);
+  if (mode !== "sparks") {
+    const k = clamp(1 - t / 0.3);
+    if (k > 0) {
+      p.glow(0, mode === "floor" ? 0 : -2, 28, GLOW, 0.9 * k);
+      p.glow(0, 0, 9, WHITE, 0.9 * k);
+      const rx = 2 + 4 * (1 - k), c = k > 0.6 ? H[0] : k > 0.3 ? H[1] : H[3];
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -Math.ceil(rx); dx <= Math.ceil(rx); dx++) if ((dx / rx) ** 2 + (dy / (rx * 0.5)) ** 2 <= 1) p.px(dx, dy, c);
+    }
   }
-  for (const s of STRIKE) {
-    if (t > s.life) continue;
-    const [x, y, vx, vy] = drift(0, 0, s.vx, s.vy - s.up, t, 0, 160, 3.5, 3.5);
-    spark(p, x, y, vx, vy, 1 - t / s.life, SPK);
+  if (mode !== "floor") {
+    for (const s of STRIKE) {
+      if (t > s.life) continue;
+      const [x, y, vx, vy] = drift(0, 0, s.vx, s.vy - s.up, t, 0, 160, 3.5, 3.5);
+      spark(p, x, y, vx, vy, 1 - t / s.life, SPK);
+    }
   }
 }
 
@@ -401,7 +496,7 @@ function plume(p, t, o, SMOKE, H, S) {
   const vc = Math.min(1, L.top / L.HT);
   const rimR = girth(L, vc) * (1 - 0.16 * smooth(0.78, 1.02, vc)), dome = 0.5 * rimR;
   const h0 = L.top + dome * 0.5, axis = spine(L, vc, t);
-  const clear = (o.y ?? 258) - h0 - 6;
+  const clear = Math.min(258, o.y ?? 258) - h0 - 6;
   const span = Math.max(10, Math.min(clear, (112 - 45 * L.burn) * smooth(0.35, 0.9, Math.min(1, L.top / L.HT))));
   // the smoke leaves the mouth as wide as the mouth is, necks in a little as the vortex pulls it through the core,
   // then widens with height as it entrains air
@@ -471,10 +566,59 @@ export function draw(p, t, o) {
   const N = (rate, seed = 0, off = 0) => noise(t * rate + off, seed);
   const GLOW = mix(mix(H[3], H[4], 0.5), WHITE, 0.25), SMOKE = mix(SMOKE1, H[6], 0.25);
   const EMB = [H[1], H[2], H[4], H[6]], SPK = [H[2], H[3], H[4], H[5]];
+  const g = clamp((t - SPREAD[0]) / (SPREAD[1] - SPREAD[0]));
+  const burnOpts = { palette: o.palette, seed: S + 1, radius: o.radius, growth: 1 - (1 - g) * (1 - g), fuel: 1 - ramp(STARVE, t), ash: 1 - ramp(SETTLE, t) };
+
+  // 3D 地形貼合模式：只畫貼在地面的焦土／火毯／火星／光暈，交給 WebGL2 延遲地形貼花著色器貼合起伏地表
+  if (o.part === "floor-decal") {
+    burning.draw(p, t, { ...burnOpts, layer: "ground" });
+    bedFloor(p, t, o, L, H, "surface");
+    floorLight(p, 0, 0, 44 * L.W, 22 * L.W, GLOW, 0.35 * L.glow);
+    strike(p, t, H, GLOW, SPK, "floor");
+    return;
+  }
+
+  // 3D 地形貼合模式：垂直立起的火舌、旋風柱、火花與捲入火星，各自對齊腳下真實 3D 地表高度並逐像素寫入深度偏移
+  if (o.part === "air-3d") {
+    const fp = typeof o.floorProject === "function" ? o.floorProject : null;
+    const prevDepth = p.depthByte;
+    setDepth(p, 0);
+    plume(p, t, o, SMOKE, H, S);
+    death(p, t, o, SMOKE, EMB, false);
+    const orbit = orbiters(t, L, S);
+    drawOrbit(p, orbit, false, EMB, H);
+    burning.draw(p, t, { ...burnOpts, layer: "flames-back", floorProject: fp });
+    inflow(p, t, o, EMB, fp, "back");
+    baseFlames(p, t, o, L, H, S, N, false, fp);
+    footRing(p, t, o, L, H, S, N, false, fp);
+    setDepth(p, 0);
+    crown(p, t, o, L, H, S, N, false);
+    column(p, t, L, H, GLOW, S, fp);
+    crown(p, t, o, L, H, S, N, true);
+    shreds(p, t, o, H);
+    flung(p, t, L, H, S);
+    burning.draw(p, t, { ...burnOpts, layer: "flames-front", floorProject: fp });
+    bedFloor(p, t, o, L, H, "debris", fp);
+    setDepth(p, 0);
+    strike(p, t, H, GLOW, SPK, "sparks");
+    inflow(p, t, o, EMB, fp, "front");
+    baseFlames(p, t, o, L, H, S, N, true, fp);
+    footRing(p, t, o, L, H, S, N, true, fp);
+    drawOrbit(p, orbit, true, EMB, H);
+    setDepth(p, 0);
+    head(p, t, o, H, SMOKE);
+    death(p, t, o, SMOKE, EMB, true);
+    if (L.glow > 0) {
+      p.glow(spine(L, 0.5, t), -L.HT * 0.5, 29 * L.W, GLOW, 0.62 * L.glow);
+      p.glow(0, -6, 18, H[2], 0.3 * L.glow);
+    }
+    p.depthByte = prevDepth;
+    return;
+  }
+
   if (o.part !== "air") {
     // the floor: the burn, the light the storm throws on it, the inflow along it, the strike
-    const g = clamp((t - SPREAD[0]) / (SPREAD[1] - SPREAD[0]));
-    burning.draw(p, t, { palette: o.palette, seed: S + 1, radius: o.radius, growth: 1 - (1 - g) * (1 - g), fuel: 1 - ramp(STARVE, t), ash: 1 - ramp(SETTLE, t) });
+    burning.draw(p, t, burnOpts);
     bedFloor(p, t, o, L, H);
     floorLight(p, 0, 0, 44 * L.W, 22 * L.W, GLOW, 0.35 * L.glow);
     inflow(p, t, o, EMB);

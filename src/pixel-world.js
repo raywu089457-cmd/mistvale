@@ -102,7 +102,7 @@ globalThis.__mistvaleShadows=()=>({n:shadowLru.size,mpx:+(shadowPx/1e6).toFixed(
 function heroSprite(classId='berserker',frame=0,facing=1,variant=0,lodScale=heroLodScale,pose='idle') {
   heroUse.calls++;
   // 新規格英雄:立繪/路人/殘影用待機第 1 格,裁到身體(畫布比例 28:35 跟舊圖一樣,drawPortrait 不變形)
-  if(heroSheets[classId]){const key=`sheet:${classId}:${facing}`;if(spriteCache.has(key))return spriteCache.get(key);
+  if(sheetArt(classId)){const key=`sheet:${classId}:${facing}`;if(spriteCache.has(key))return spriteCache.get(key);
     const f=sheetFrame(classId,'idle',0),H=f.meta.heroHeight+4,W=Math.round(H*28/35),c=makeCanvas(W,H),g=c.getContext('2d');g.imageSmoothingEnabled=false;
     g.save();if(facing<0){g.translate(W,0);g.scale(-1,1);}g.drawImage(f.img,f.sx+f.c/2-W/2,f.sy+f.foot-H+1,W,H,0,0,W,H);g.restore();c.baseH=H;heroUse.atlas++;spriteCache.set(key,c);return c;}
   const hf=heroFrameFor(classId,lodScale);
@@ -160,7 +160,7 @@ export function drawPortrait(canvas,hunter={},options={}) {
     // 包有給 portraitHeight 就用它(帽尖不會被切);沒有就照舊 heroHeight+6
     if(c){const H=c.portraitHeight||c.heroHeight+6,s=Math.min(canvas.width/(H*.8),canvas.height/H);
       g.drawImage(c.cv,c.footX-H*.4,c.footY-H+2,H*.8,H,Math.round((canvas.width-H*.8*s)/2),Math.round(canvas.height-H*s),Math.round(H*.8*s),Math.round(H*s));return;}}
-  if(heroSheets[hunter.classId]){const f=sheetFrame(hunter.classId,'idle',0,hunter.id?heroLook(hunter):null),H=f.meta.heroHeight+6,s=Math.min(canvas.width/(H*.8),canvas.height/H);  // 新規格英雄:用自己的換色版待機格
+  if(sheetArt(hunter.classId)){const f=sheetFrame(hunter.classId,'idle',0,hunter.id?heroLook(hunter):null),H=f.meta.heroHeight+6,s=Math.min(canvas.width/(H*.8),canvas.height/H);  // 新規格英雄:用自己的換色版待機格
     g.drawImage(f.img,f.sx+f.c/2-H*.4,f.sy+f.foot-H+2,H*.8,H,Math.round((canvas.width-H*.8*s)/2),Math.round(canvas.height-H*s),Math.round(H*.8*s),Math.round(H*s));return;}
   if(pendingHero(hunter.classId))return;
   const s=options.scale||Math.min(canvas.width/28,canvas.height/34);g.drawImage(heroSprite(hunter.classId,0,1,hash(hunter.id||hunter.classId)%3,s),Math.round((canvas.width-28*s)/2),Math.round(canvas.height-34*s),28*s,35*s);
@@ -497,6 +497,9 @@ function ensureAtlasManifest(){
 // ── 新規格英雄 sprite sheet(sprites/SPRITE_VISUAL_BIBLE.md §9;assets/heroes/<id>.png + .json,build.mjs 嵌成 PIXEL_ASSETS.heroSheets)──
 // 每列一個動作、每格 128(技能 160)、1:1 像素、軀幹中心 = 格中線、腳底 = 格底往上 10px。遊戲裡待機身高 = HERO_H(21)邏輯單位。
 const heroSheets={},HERO_H=21,heroLodUse={ '1x':0, '2x':0 };
+// 2026-11 使用者:角色只用 HeroLoom 紙娃娃 → 英雄 sheet **圖**不再出貨,heroSheets[id] 只剩 meta(動作時間表)。
+// 所以「有沒有 sheet 可以拿來畫」一律問這個:不要再用 heroSheets[id] 是否在來判斷,那現在永遠是 true。
+const sheetArt=id=>!!heroSheets[id]?.img;
 globalThis.__mistvaleHeroLod=()=>({...heroLodUse});  // 使用者決定:新規格英雄在遊戲裡維持原本角色大小(待機身高 21 邏輯單位,跟舊英雄一樣)
 const heroArt=id=>HERO_H/(heroSheets[id]?.meta.heroHeight||72);  // 1 美術像素 = 幾個邏輯單位
 // 2026-10-30 使用者:「所有英雄動畫播放 fps 也相同」→ 走路列一律每格 0.125 秒(8 fps)、照時間播(拿掉祭司走路列
@@ -507,7 +510,11 @@ function unifyHeroTiming(meta){for(const [k,a] of Object.entries(meta?.actions||
   if(/^walk/.test(k)){a.frameTime=HERO_FT.walk;delete a.cycle;}else if(k==='death')a.frameTime=HERO_FT.death;}return meta;}
 function ensureHeroSheets(){const A=globalThis.PIXEL_ASSETS?.heroSheets||{};
   for(const [id,v] of Object.entries(A)){if(loadedAssetKeys.has('hs:'+id))continue;loadedAssetKeys.add('hs:'+id);
-    const meta=unifyHeroTiming(typeof v.meta==='string'?JSON.parse(v.meta):v.meta),im=trackImage(new Image());
+    const meta=unifyHeroTiming(typeof v.meta==='string'?JSON.parse(v.meta):v.meta);
+    // meta 先就位:紙娃娃英雄的出招時間點/立繪裁切都讀 heroSheets[id].meta。沒有 sheet 圖時就到這裡結束。
+    heroSheets[id]={meta};
+    if(!v.img)continue;   // 只用 HeroLoom 美術的建置包:沒有 sheet 圖,不建 Image、不觸發 hi
+    const im=trackImage(new Image());
     const hi=v.hi?(typeof v.hi.meta==='string'?{img:v.hi.img,meta:JSON.parse(v.hi.meta)}:v.hi):null;if(hi)unifyHeroTiming(hi.meta);
     // @2x(hi)只在 heroSheets[id] 建立時登記「來源」,真正下載由 hiWarm 觸發(放大到門檻才載)
     im.onload=()=>{heroSheets[id]={...heroSheets[id],img:im,meta,...(hi?{hi:{meta:hi.meta,src:hi.img}}:{})};spriteCache.clear();globalThis.dispatchEvent(new CustomEvent('pixel-assets-ready'));};
@@ -648,7 +655,7 @@ function hiWarm(hi){if(hi.bmp||hi.bmpPending)return;hi.bmpPending=true;
     im.onload=()=>{hi.img=im;hi.onloadDone=true;hiWarm(hi);};im.onerror=()=>{hi.bmp=true;};im.src=hi.src;return;}
   if(typeof createImageBitmap!=='function'){hi.bmp=true;return;}hiQueue.push(hi);}
 function pumpHi(){if(!hiQueue.length||++hiTick%8)return;const hi=hiQueue.shift();createImageBitmap(hi.img).then(b=>{hi.img=b;hi.bmp=true;}).catch(()=>{hi.bmp=true;});}
-function sheetFor(id,act,look){const bid=look?.bodySheet||id,hs=heroSheets[bid];if(!hs?.meta)return null;const hi=hs.hi;
+function sheetFor(id,act,look){const bid=look?.bodySheet||id,hs=heroSheets[bid];if(!hs?.meta||!hs.img)return null;const hi=hs.hi;
   if(!hi?.meta||!heroHiAllowed)return hs;
   // 進入 0.66、退出 0.54（雙門檻）＝縮放在門檻附近來回時不會一直切換；兩份表的 cell/foot/heroHeight 是嚴格的 2 倍關係，
   // 所以真的切換時位置與大小完全不變，只差解析度。
@@ -760,8 +767,15 @@ export function createWorld(canvas,{onSelect=()=>{},onPlace=()=>{},getState=()=>
   let width=800,height=500,scale=.9,elapsed=0,selected=null,placing=null,state={buildings:{},hunters:[],enemies:[],effects:[]},disposed=false,quality=true,baseScale=1.95;
   const coarsePointer=!!(globalThis.matchMedia?.('(pointer:coarse)')?.matches || (globalThis.navigator?.maxTouchPoints||0)>0 || /Mobi|Android|iPhone|iPad/i.test(globalThis.navigator?.userAgent||''));
   heroHiAllowed=!coarsePointer;lowMemDevice=coarsePointer;   // 手機/平板:不用 2x 英雄表(見 heroHiAllowed)、影子半解析度與較小的記憶體上限(見 lowMemDevice)
-  // 實時 pixelfx CQ 特效引擎(back/front 雙層、CQ 色盤重繪、實機剪影 actor、3 級上限淘汰、WebGL 材質失效同步)
-  const liveFx=createLiveFxPool({mobile:coarsePointer,onDirty:cvs=>{if(glr)glr.invalidate(cvs);},onRelease:cvs=>{if(glKeep)glKeep.release(cvs);}});
+  // 實時 pixelfx CQ 特效引擎(back/front 雙層、CQ 色盤重繪、實機剪影 actor、3 級上限淘汰、WebGL 材質失效同步、3D 地形貼合火龍捲)
+  const liveFxTerrain={
+    isActive:()=>!!(hd2d&&!hd2d.lost&&hd2d.drawGroundDecal3D&&hd2d.makeFloorProject),
+    camSig:()=>hd2d?.camSig?.()||'',
+    makeFloorProject:(x,z,ppw,artScale)=>hd2d?.makeFloorProject?.(x,z,ppw,artScale)||null,
+    drawDecal3D:(...a)=>hd2d?.drawGroundDecal3D?.(...a)||false,
+    drawDepthSprite3D:(...a)=>hd2d?.drawDepthSprite3D?.(...a)||false,
+  };
+  const liveFx=createLiveFxPool({mobile:coarsePointer,onDirty:cvs=>{if(glr)glr.invalidate(cvs);},onRelease:cvs=>{if(glKeep)glKeep.release(cvs);},terrain:liveFxTerrain});
   const unitActorCache=new Map();
   function sampleSpriteActor(img,sx,sy,sw,sh,flip){
     if(!img||!img.complete||!img.naturalWidth||!(sw>0&&sh>0))return null;
@@ -1630,17 +1644,9 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     if(d.type==='waterfall'&&drawAtlasDetail('waterfall',p,30,38,6)){if(quality){g.globalAlpha=.55;for(let i=0;i<5;i++){const t=(elapsed*1.6+i*.2)%1;pixel(g,p.x+(i-2)*2.5*scale,p.y-(3-t*3)*scale,Math.max(1,scale),Math.max(1,scale),'#e8f6ff');}g.globalAlpha=1;}return;}
     if(d.type==='bankRocks'&&drawAtlasDetail('bankRocks',p,24*d.size,23*d.size,3,1,true))return;
     if(d.type==='fisher'){contact(p,5);if(drawAtlasDetail('fisher',p,28,20,1,1,true)){const s=scale,t=Math.sin(elapsed*1.3);g.globalAlpha=.7;pixel(g,p.x-15*s,p.y+(3+t*.6)*s,4*s,Math.max(1,s*.6),'#cfeeff');g.globalAlpha=1;return;}}
-    // 概念圖街上滿是村民與貓狗:純裝飾(不參與模擬),原地輕微上下呼吸。
-    if(d.type==='npc'&&heroSheets[d.cls]){const m=heroSheets[d.cls].meta.actions,t=elapsed+d.phase,sf=d.walk?dirSuffix(m,'walk',d.vdir||'side'):'',w='walk'+sf;let sp,label;
-      if(globalThis.__mistvaleNpcLog)globalThis.__mistvaleNpcLog.push({cls:d.cls,x:d.x,z:d.z,act:d.actionShowcase?'showcase':(d.walk?'walk':'idle'),px:R(p.x),py:R(p.y)});
-      if(d.actionShowcase){const rows=WARRIOR_SHOWCASE_ACTIONS.filter(row=>m[row.act]),gap=.2,cycle=rows.reduce((sum,row)=>sum+m[row.act].frames*m[row.act].frameTime+gap,0);let at=((t%cycle)+cycle)%cycle;
-        for(const row of rows){const a=m[row.act],duration=a.frames*a.frameTime;if(at<duration){sp={act:row.act,i:Math.min(a.frames-1,Math.floor(at/a.frameTime))};label=row.label;break;}at-=duration;
-          if(at<gap){sp={act:row.act,i:a.frames-1};label=row.label;break;}at-=gap;}}
-      else sp=d.walk?{act:w,i:gaitFrame(d,d.x,d.z,m[w],d.phase%1)}:{act:'idle',i:Math.floor(t/m.idle.frameTime)%m.idle.frames};
-      contact(p,5);drawSheetHero({classId:d.cls},p,d.flip?-1:1,sp);if(d.actionShowcase&&label)textLabel('戰士展示 · '+label,p.x,p.y-25*scale,{color:'#ffe4a8',size:8});detailUse.draw1x++;return;}
-    if(d.type==='npc'&&pendingHero(d.cls))return;
-    if(d.type==='npc'){const bob=Math.sin(elapsed*2.1+d.phase)>.55?1:0,hf=heroFrameFor(d.cls,heroLodScale);contact(p,5);
-      {const sp=heroSprite(d.cls,bob,d.flip?-1:1,Math.floor(d.phase*7)%3,heroLodScale,d.walk?walkFrame(elapsed,d.phase*7):'idle');drawSprite(sp,p,21*CHAR_SCALE*sp.width/(sp.baseH||sp.height),21*CHAR_SCALE*sp.height/(sp.baseH||sp.height),1.2,1,'char');};if(hf)detailUse.draw1x++;return;}
+    // 2026-11 使用者:角色只用 HeroLoom → 街上那批「英雄 NPC」(畫的是 heroSheets 分層圖,現今沒有 sheet 圖了)一併移除。
+    // 村民/貓狗(d.type==='villager'/'animal')照舊走 villagers 圖集,不受影響。
+    if(d.type==='npc')return;
     if(d.type==='villager'){const pet=d.who==='cat'||d.who==='dog',bob=d.walk?(Math.floor(elapsed*6+d.phase)%2):Math.sin(elapsed*2.2+d.phase)>.4?1:0,k=CHAR_SCALE;contact(p,pet?4:5);
       const kid=d.who==='child';if(drawAtlasDetail(d.who,p,(pet?10:kid?13:15)*k,(pet?9:kid?16.5:20)*k,1.2-bob*.4,1,d.flip))return;  // 村民跟英雄同一批風格、同像素密度;小孩矮一截
       pixel(g,p.x-3*scale,p.y-14*scale,6*scale,12*scale,'#8a6a48');pixel(g,p.x-2*scale,p.y-18*scale,4*scale,4*scale,'#f0c9a0');return;}
@@ -1836,7 +1842,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
 
   function ghostHunter(h){if(!(h.hp>0)||h.status!=='戰鬥中'||!Number.isFinite(h.x))return;if(hd2d&&hd2d.isOccluded3D(h.x,h.z,2.2,5.5))return;const p=screenPoint(h.x,h.z);if(p.behind||p.x<-40||p.x>width+40||p.y<-40||p.y>height+60)return;
     const target=h.targetId?(state.enemies||[]).find(e=>e.id===h.targetId&&e.hp>0):null,pose={...combatPose(h,false,target),flash:0},facing=previousPositions.get(h.id)?.facing||1;
-    if(heroSheets[h.classId]){const d=drawnFacing.get(h.id);if(d?.act)drawSheetHero(h,p,facing,{act:d.act,i:d.i},.38);return;}  // 新規格英雄:殘影用同一格
+    if(sheetArt(h.classId)){const d=drawnFacing.get(h.id);if(d?.act)drawSheetHero(h,p,facing,{act:d.act,i:d.i},.38);return;}  // 新規格英雄:殘影用同一格
     const sprite=heroSprite(h.classId,0,facing,hash(h.id)%3,heroLodScale,pose.pose);posed(p,pose,q=>drawSprite(sprite,q,21*CHAR_SCALE*sprite.width/(sprite.baseH||sprite.height),21*CHAR_SCALE*sprite.height/(sprite.baseH||sprite.height),1.2,.38));}
   // 驗收用:每一隻最後一次畫出來的朝向/姿勢(__mistvaleFacing())。
   globalThis.__mistvaleBuildingSize=id=>{const b=BUILDINGS.find(q=>q.id===id);return b?{w:b.w,d:b.d}:null;};
@@ -2102,7 +2108,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     if(mountRect){const x0=Math.min(rr.x,mountRect.x),y0=Math.min(rr.y,mountRect.y);return{x:x0,y:y0,w:Math.max(rr.x+rr.w,mountRect.x+mountRect.w)-x0,h:Math.max(rr.y+rr.h,mountRect.y+mountRect.h)-y0};}
     return rr;}
   function drawHunter(h,wanderer){if(!Number.isFinite(h.x)||!Number.isFinite(h.z))return;
-    if(heroSheets[h.classId])return drawHunterSheet(h,wanderer);if(pendingHero(h.classId))return;const p=screenPoint(h.x,h.z);if(p.behind)return;const old=previousPositions.get(h.id),moving=old&&Math.hypot(h.x-old.x,h.z-old.z)>.005;let facing=old?.facing||1;{const rd=old?camRightDelta(h.x-old.x,h.z-old.z):0;if(old&&Math.abs(rd)>.002)facing=rd>0?1:-1;}
+    if(sheetArt(h.classId)||(dollHero.on&&heroSheets[h.classId]))return drawHunterSheet(h,wanderer);if(pendingHero(h.classId))return;const p=screenPoint(h.x,h.z);if(p.behind)return;const old=previousPositions.get(h.id),moving=old&&Math.hypot(h.x-old.x,h.z-old.z)>.005;let facing=old?.facing||1;{const rd=old?camRightDelta(h.x-old.x,h.z-old.z):0;if(old&&Math.abs(rd)>.002)facing=rd>0?1:-1;}
     const isSelected=selected===`hunter:${h.id}`;
     contact(p,5);if(state.pilot?.id===h.id)ring(p,9,'#ffd98a');if(isSelected)ring(p,8,'#fff1b0');if(wanderer)ring(p,6,'#7fc4ff');  // 金圈＝我現在操控的這位(釘在畫面正中央那一位)
     // 倒下:用倒地圖(<職業>_dead),半透明等復活;沒有倒地圖才退回把待機圖轉 90°。
@@ -2234,7 +2240,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     if(dollHero.on){rect=drawDollHero(h,p,facing,sp,h.hp>0?1:.85,pose,target,vdir);
       if(!rect){const st=dollHero.status();if(!st.ready&&!st.failed)return;   // 紙娃娃資料還在載:這一幀先不畫(不閃一下 sheet)
         if(st.all||st.classes?.includes(h.classId))dollFallbackWarn(h.classId,sp.act,st.failed);}}   // ?doll=hero:x 沒選到的職業本來就畫 sheet,不警告
-    if(!rect){   // 騎乘(§20)在 sheet 路徑(?doll=off):sheet 英雄沒有騎乘姿勢,照原本的姿勢站在鞍點上(刻意簡化,見 PAPERDOLL.md §20)
+    if(!rect&&sheetArt(h.classId)){   // 騎乘(§20)在 sheet 路徑(?doll=off):sheet 英雄沒有騎乘姿勢,照原本的姿勢站在鞍點上(刻意簡化,見 PAPERDOLL.md §20)
       const mp=h.hp>0&&h.mount&&MON_SHEET(h.mount)?mountPlan(h,dollDirIndex(dollDirName(vdir,facing)),null,0,walking,p):null;
       if(mp&&mp.depth>0)mp.draw();const cw=casting;if(mp)casting=false;
       try{rect=drawSheetHero(h,mp?{x:p.x+mp.ox,y:p.y+mp.oy}:p,facing,sp,h.hp>0?1:.85,pose);}finally{casting=cw;}
@@ -3044,6 +3050,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     if(state.shake&&state.shake.seq!==lastShakeSeq){lastShakeSeq=state.shake.seq;if(state.shake.delay>0)pendingShake={left:state.shake.delay,amp:state.shake.amp,ms:state.shake.ms};else shake(state.shake.amp,state.shake.ms);}
     if(pendingShake){pendingShake.left-=Math.min(dt||0,.1);if(pendingShake.left<=0){shake(pendingShake.amp,pendingShake.ms);pendingShake=null;}}
     stepShake(Math.min(dt||0,.1));
+    if(hd2d)hd2d.updateCameraBasis(scale,width,height,shakeX,shakeY);
     syncLiveFx(Math.min(dt||1/30,.05));
     render();
     hitStopPainted=hitStopSeq;}
@@ -3065,28 +3072,11 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
   const responsiveResize=()=>{resize();if(homeFraming)focusHome();render();};
   function stopHomeFraming(){homeFraming=false;}
   canvas.addEventListener('pointerdown',stopHomeFraming);
-  // —— 村長手動把角色叫進村莊：設定頁按鈕用（每次一職業一位，重複按就多幾位）——————
-  function spawnVillager(cls){
-    if(!cls||!heroSheets[cls])return null;
-    const alongX=Math.random()<.5;
-    const lines=alongX?STREET_Z:STREET_X;
-    const line=lines[Math.floor(Math.random()*lines.length)];
-    const lo=alongX?STREET_X[0]:STREET_Z[0],hi=alongX?STREET_X.at(-1):STREET_Z.at(-1);
-    const c=lo+Math.random()*(hi-lo),span=3+Math.random()*6;
-    const a=Math.max(lo,c-span),b=Math.min(hi,c+span),off=(Math.random()-.5)*.8;
-    const walk=alongX?{ax:a,az:line+off,bx:b,bz:line+off}:{ax:line+off,az:a,bx:line+off,bz:b};
-    walk.len=Math.hypot(walk.bx-walk.ax,walk.bz-walk.az)||1;
-    walk.speed=.55+Math.random()*.5;walk.t0=Math.random()*20;
-    const d={type:'npc',cls,x:walk.ax,z:walk.az,phase:Math.random()*6,size:1,walk};
-    decorations.push(d);
-    decorations.sort((p,q)=>p.x+p.z-q.x-q.z);
-    return d;
-  }
-  function spawnClassVillagers(clsList){
-    const list=(clsList&&clsList.length?clsList:Object.keys(globalThis.PIXEL_ASSETS?.heroSheets||{}))
-      .filter(cls=>heroSheets[cls]&&heroSheets[cls].meta.kind!=='part');   // 零件表不是角色，不要叫進村
-    return list.filter(cls=>spawnVillager(cls));
-  }
+  // 2026-11 使用者:角色只用 HeroLoom → 設定頁「把角色叫進村莊」(spawnVillager/spawnClassVillagers)移除。
+  // 那個功能生的是 type:'npc' 的裝飾角色、畫的是 heroSheets 分層圖;沒有 sheet 圖就沒有東西可畫。
+  // API 還留著同名函式(回空陣列),免得舊 UI / 驗收脚本打到 undefined。
+  function spawnClassVillagers(){return [];}
+  function spawnVillager(){return null;}
   resize();render();return{update,resize:responsiveResize,project,assetsReady,warmupAssets,textFont,textSize,focus:(id)=>{homeFraming=false;focus(id);},/* 驗收用:建築與地區立牌的可點範圍 */enemyFacing:()=>[...drawnFacing.entries()].filter(([k])=>k.startsWith('enemy:')).map(([k,v])=>({id:k.slice(6),f:v.f,act:v.act||null,t:v.t})),hitRects:()=>hits.filter(h=>BUILDINGS.some(h2=>h2.id===h.id)).map(h=>({id:h.id,x:h.x,y:h.y,w:h.w,h:h.h})),unitRects:()=>hits.filter(h=>String(h.id).startsWith('hunter:')).map(h=>({id:String(h.id).slice(7),x:h.x,y:h.y,w:h.w,h:h.h})),foeRects:()=>hits.filter(h=>String(h.id).startsWith('foe:')).map(h=>({id:String(h.id).slice(4),x:h.x,y:h.y,w:h.w,h:h.h})),buildingBoxes:()=>[...buildingBoxes.values()].map(b=>({...b})),signRects:()=>hits.filter(h=>String(h.id).startsWith('region:')).map(h=>({id:h.id,x:h.x,y:h.y,w:h.w,h:h.h})),buildingScale:id=>effectiveScale(id),/* T113：相機中心的世界座標（村莊環境音只在看得到村莊時響） */cameraXZ:()=>hd2d?hd2d.targetXZ():(()=>{const r=viewRect();const p=unproject(r.left+r.width/2,r.top+r.height/2);return{x:p.x,z:p.z};})(),lookAt:(x,z,v)=>{homeFraming=false;if(v)scale=Math.max(zoomFloor(),Math.min(ZOOM_MAX,v));if(hd2d)hd2d.setTarget(x,z,.85,true);target=iso(x,z);cam={...target};},zoomTo:(v)=>{homeFraming=false;scale=Math.max(zoomFloor(),Math.min(ZOOM_MAX,v));},getScale:()=>scale,panState:()=>({inertia:inertia?{vx:inertia.vx,vy:inertia.vy}:null,lastTapT}),setSelected,zoomBy,placeMode,setQuality,setTime,setNight,setFollow:(fn,opts)=>{followFn=typeof fn==='function'?fn:null;followOpts=(followFn&&opts&&typeof opts==='object')?opts:{};},dirFromScreen,followInfo:()=>followFn?(followOpts.centerBody?{centerBody:true,snap:!!followOpts.snap}:{centerBody:false,snap:!!followOpts.snap}):null,setShadows:(v)=>{shadowsOn=v!==false;compValid=false;},shake,hitStop:(ms)=>{if(!hitStopAllowed()||!(ms>0))return 0;hitStopUntil=performance.now()+ms;hitStopSeq++;hitStopPainted=-2;hitStopCount++;return ms;},unproject,
     setPitchDeg:(deg,snap=true)=>{markInput();homeFraming=false;return hd2d?hd2d.setPitch(deg*Math.PI/180,snap):null;},   // 俯仰拉桿用
     setDof:v=>hd2d?hd2d.setDof(v):null,   // 景深拉桿用(0 關 ~ 1.25)

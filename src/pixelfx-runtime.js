@@ -139,7 +139,7 @@ export function hasLiveFx(id) {
   return !!LIVE_FX_MODS[id];
 }
 
-export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = null } = {}) {
+export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = null, terrain = null } = {}) {
   const blasts = [];
   const statusAnchors = new Map();   // unitKey -> { b, fxId, seenTick, stamp, doneOnce }
   const buffAnchors = new Map();     // unitKey:buff -> { b, fxId, seenTick, stamp }  (effects that follow a unit for a buff's life)
@@ -154,6 +154,7 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
   let lookOn = true;
   let drawnCount = 0;
   let lastDraw = null;
+  let lastCamSig = '';
   const seenIds = new Set();
 
   const rankOf = b => (b.rank ?? (b.spark ? 0 : b.isStatus ? 1 : 2));
@@ -205,8 +206,14 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
     const mod = LIVE_FX_MODS[fxId];
     if (!mod?.meta) return null;
     const [w, h] = mod.meta.size, [ox, oy] = mod.meta.origin;
+    const splitPart = fxId === 'fire/cinder-cyclone-iso';
+    // 火龍捲在 3D 地形下需要額外下方與側邊留白，才能容納斜坡落差與高俯角下貼合地表的直立火舌
+    const wB = w, hB = h, oxB = ox, oyB = oy;
+    const wF = splitPart ? w + 68 : w, hF = splitPart ? h + 140 : h;
+    const oxF = splitPart ? ox + 34 : ox, oyF = splitPart ? oy + 12 : oy;
     const cvF = document.createElement('canvas'), cvB = document.createElement('canvas');
-    cvF.width = cvB.width = w; cvF.height = cvB.height = h;
+    cvB.width = wB; cvB.height = hB;
+    cvF.width = wF; cvF.height = hF;
     const cF = cvF.getContext('2d'), cB = cvB.getContext('2d');
     if (!cF || !cB) return null;
 
@@ -220,6 +227,10 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
     let fx;
     try { fx = core.createFx(mod, fxOpts); } catch { return null; }
 
+    const frameF = core.createFrame(wF, hF);
+    if (splitPart) frameF.depth = new Uint8Array(wF * hF);
+    const frameB = core.createFrame(wB, hB);
+
     const isStatus = fxId.startsWith('status/') || !!opts.isStatus;
     const life = opts.life ?? (isStatus ? Infinity : (DEFAULT_LIFE[fxId] ?? 0));
     const aim = typeof fxOpts.aim === 'number' ? fxOpts.aim : 0;
@@ -227,15 +238,18 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
     const flipX = opts.flipX ?? (FLIP_BY_AIM.has(fxId) && Math.cos(aim) < 0);
     const b = {
       id: fxId, x, z, ox, oy, w, h,
-      cvF, cF, frameF: core.createFrame(w, h), dataF: cF.createImageData(w, h), bbF: null,
-      cvB, cB, frameB: core.createFrame(w, h), dataB: cB.createImageData(w, h), bbB: null,
+      oxB, oyB, wB, hB, oxF, oyF, wF, hF,
+      cvF, cF, frameF, dataF: cF.createImageData(wF, hF), bbF: null,
+      cvB, cB, frameB, dataB: cB.createImageData(wB, hB), bbB: null,
       fx, delay: Math.max(0, opts.delay || 0), until: life || Infinity,
       spark: !!opts.spark, isStatus, loop: !!mod.meta.loop,
       rank: opts.rank ?? (opts.spark ? 0 : isStatus ? 1 : 2),
       tune: (LIVE_TUNE[fxId] || 1) * (opts.tune || 1),
       dy: opts.dy || 0, over: !!mod.meta.over,
       aim, aheadPx, flipX,
-      splitPart: fxId === 'fire/cinder-cyclone-iso',
+      splitPart,
+      use3DFloor: false,
+      depthGen: 0,
       unitKey: opts.unitKey || null,
       seenFrame: frameParity,
     };
@@ -322,6 +336,10 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
     const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
     frameParity ^= 1;
     const cDt = Math.min(0.05, Math.max(0.001, dt || 1 / 30));
+    const terrainOn = !!terrain?.isActive?.();
+    const camSig = terrainOn && terrain.camSig ? terrain.camSig() : '';
+    const camMoved = camSig !== lastCamSig;
+    lastCamSig = camSig;
     let bi = 0;
     for (let i = blasts.length - 1; i >= 0; i--) {
       const b = blasts[i];
@@ -332,17 +350,36 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
         dropAt(i);
         continue;
       }
-      const stagger = (mobile || quality >= 2) && b.fx.t > 1 / 30 && ((bi + frameParity) & 1) === 1;
+      const stagger = (mobile || quality >= 2) && b.fx.t > 1 / 30 && ((bi + frameParity) & 1) === 1 && !(b.splitPart && terrainOn && camMoved);
       bi++;
       if (stagger) continue;
       core.clearFrame(b.frameB);
       core.clearFrame(b.frameF);
       try {
         if (b.splitPart) {
-          const prev = b.fx.options.part;
-          b.fx.options.part = 'floor'; b.fx.draw(b.frameB, 'front');
-          b.fx.options.part = 'air';   b.fx.draw(b.frameF, 'front');
-          b.fx.options.part = prev;
+          const prevPart = b.fx.options.part, prevX = b.fx.options.x, prevY = b.fx.options.y, prevFp = b.fx.options.floorProject;
+          const fp = terrainOn && terrain.makeFloorProject
+            ? terrain.makeFloorProject(b.x, b.z, FX_PX_PER_WORLD / b.tune, ISO_PX * b.tune)
+            : null;
+          if (fp) {
+            b.fx.options.x = b.oxB; b.fx.options.y = b.oyB;
+            b.fx.options.part = 'floor-decal'; b.fx.options.floorProject = null;
+            b.fx.draw(b.frameB, 'front');
+            b.fx.options.x = b.oxF; b.fx.options.y = b.oyF;
+            b.fx.options.part = 'air-3d'; b.fx.options.floorProject = fp;
+            b.fx.draw(b.frameF, 'front');
+            b.use3DFloor = true;
+            b.depthGen = (b.depthGen | 0) + 1;
+          } else {
+            b.fx.options.x = b.oxB; b.fx.options.y = b.oyB;
+            b.fx.options.part = 'floor'; b.fx.options.floorProject = null;
+            b.fx.draw(b.frameB, 'front');
+            b.fx.options.x = b.oxF; b.fx.options.y = b.oyF;
+            b.fx.options.part = 'air';
+            b.fx.draw(b.frameF, 'front');
+            b.use3DFloor = false;
+          }
+          b.fx.options.part = prevPart; b.fx.options.x = prevX; b.fx.options.y = prevY; b.fx.options.floorProject = prevFp;
         } else {
           b.fx.draw(b.frameB, 'back');
           b.fx.draw(b.frameF, 'front');
@@ -367,6 +404,7 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
     const bb = back ? b.bbB : b.bbF;
     if (!bb) return false;
     const cvs = back ? b.cvB : b.cvF;
+    const ox = back ? b.oxB : b.oxF, oy = back ? b.oyB : b.oyF;
     const sc = Number.isFinite(p?.s) ? p.s : scale;
     const k = ISO_PX * sc * b.tune;
     const shiftX = b.aheadPx ? -Math.cos(b.aim) * b.aheadPx * k : 0;
@@ -378,20 +416,29 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
       ctx.save();
       ctx.translate(ax, ay);
       ctx.scale(-1, 1);
-      ctx.drawImage(cvs, bb.x0, bb.y0, bw, bh, (bb.x0 - b.ox) * k, (bb.y0 - b.oy) * k, bw * k, bh * k);
+      ctx.drawImage(cvs, bb.x0, bb.y0, bw, bh, (bb.x0 - ox) * k, (bb.y0 - oy) * k, bw * k, bh * k);
       ctx.restore();
     } else {
-      ctx.drawImage(cvs, bb.x0, bb.y0, bw, bh, ax + (bb.x0 - b.ox) * k, ay + (bb.y0 - b.oy) * k, bw * k, bh * k);
+      ctx.drawImage(cvs, bb.x0, bb.y0, bw, bh, ax + (bb.x0 - ox) * k, ay + (bb.y0 - oy) * k, bw * k, bh * k);
     }
     return true;
   }
 
   function drawBack(ctx, worldToScreen, scale) {
     if (!blasts.length) return;
+    const terrainOn = !!terrain?.isActive?.();
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     for (const b of blasts) {
       if (b.delay > 0 || !b.bbB) continue;
+      if (b.use3DFloor && terrainOn && terrain.drawDecal3D) {
+        if (terrain.drawDecal3D(b.cvB, b.x, b.z, b.oxB, b.oyB, b.bbB, FX_PX_PER_WORLD / b.tune, 1)) {
+          drawnCount++; seenIds.add(b.id);
+          const p = worldToScreen(b.x, b.z);
+          lastDraw = { id: b.id, layer: 'back-3d', x: Math.round(p.x), y: Math.round(p.y), t: +b.fx.t.toFixed(2) };
+        }
+        continue;
+      }
       const p = worldToScreen(b.x, b.z);
       ctx.fxTag?.(b.id);   // HD-2D 全套管線:特效 id 決定畫在景深前或景深後(fx-layers.js);其他畫布沒有這個函式
       if (blitLayer(ctx, b, true, p, scale)) {
@@ -405,6 +452,7 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
 
   function drawFront(ctx, worldToScreen, scale) {
     if (!blasts.length) return;
+    const terrainOn = !!terrain?.isActive?.();
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     // Depth sort front layers back-to-front by 3D viewZ (or x+z in 2D), with `over` effects always on top.
@@ -416,11 +464,25 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
     }
     items.sort((a, q) => (a.b.over - q.b.over) || (a.sort - q.sort));
     for (const it of items) {
-      const p = worldToScreen(it.b.x, it.b.z);
-      ctx.fxTag?.(it.b.id);
-      if (blitLayer(ctx, it.b, false, p, scale)) {
-        drawnCount++; seenIds.add(it.b.id);
-        lastDraw = { id: it.b.id, layer: 'front', x: Math.round(p.x), y: Math.round(p.y), t: +it.b.fx.t.toFixed(2) };
+      const b = it.b;
+      const p = worldToScreen(b.x, b.z);
+      if (b.use3DFloor && b.frameF.depth && terrainOn && terrain.drawDepthSprite3D && !p.behind) {
+        const bb = b.bbF;
+        const sc = Number.isFinite(p?.s) ? p.s : scale;
+        const k = ISO_PX * sc * b.tune;
+        const ax = Math.round(p.x), ay = Math.round(p.y - b.dy * sc);
+        const bw = bb.x1 - bb.x0 + 1, bh = bb.y1 - bb.y0 + 1;
+        const dx = ax + (bb.x0 - b.oxF) * k, dy = ay + (bb.y0 - b.oyF) * k;
+        if (terrain.drawDepthSprite3D(b.cvF, b.frameF.depth, b.wF, b.hF, b.depthGen, bb.x0, bb.y0, bw, bh, dx, dy, bw * k, bh * k, p.vz, 1.05, 1)) {
+          drawnCount++; seenIds.add(b.id);
+          lastDraw = { id: b.id, layer: 'front-3d', x: Math.round(p.x), y: Math.round(p.y), t: +b.fx.t.toFixed(2) };
+        }
+        continue;
+      }
+      ctx.fxTag?.(b.id);
+      if (blitLayer(ctx, b, false, p, scale)) {
+        drawnCount++; seenIds.add(b.id);
+        lastDraw = { id: b.id, layer: 'front', x: Math.round(p.x), y: Math.round(p.y), t: +b.fx.t.toFixed(2) };
       }
     }
     ctx.fxTag?.(null);

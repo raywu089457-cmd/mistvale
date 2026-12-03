@@ -7,6 +7,7 @@
 import { WORLD_TO_LOGICAL, TAU } from '../hd2d-webgl2.js';
 import { parseColorForGL } from '../gl-renderer.js';
 import { VS_HEAD, FS_HEAD, GOUT_GLSL, SHARP_GLSL } from './glsl-common.js';
+import { bindTex } from './glutil.js';
 import { MAT_SPRITE } from './glsl-materials.js';
 import { fxPass } from './fx-table.js';
 import { buildSpriteNormal } from './sprite-normals.js';
@@ -109,14 +110,97 @@ void main() {
   else lin *= add ? uGainP.y : uGainP.x;
   o = vec4(lin * c.a, add ? 0.0 : c.a) * k;
 }`;
-export const SPRITE_PROGRAMS = [['spriteLit', VS, LIT_FS], ['spriteFwd', VS, FWD_FS]];
+const DECAL_VS = VS_HEAD + `
+uniform vec4 uRectNdc;
+void main() {
+  float x = ((gl_VertexID & 1) == 0) ? uRectNdc.x : uRectNdc.z;
+  float y = ((gl_VertexID >> 1) == 0) ? uRectNdc.y : uRectNdc.w;
+  gl_Position = vec4(x, y, 0.0, 1.0);
+}`;
+const DECAL_FS = FS_HEAD + SHARP_GLSL + `
+uniform sampler2D uDecalTex;
+uniform sampler2D uDepth;
+uniform sampler2D uG2;
+uniform vec2 uInv;
+uniform vec3 uCenter;
+uniform vec4 uOriginSize; // (ox, oy, texW, texH)
+uniform vec4 uBox;        // (x0, y0, x1+1, y1+1)
+uniform vec4 uParams;     // (pxPerWorld, alpha, floorSquash, maxHeightFade)
+uniform float uGain;
+out vec4 o;
+void main() {
+  vec2 uv = gl_FragCoord.xy * uInv;
+  float d = textureLod(uDepth, uv, 0.0).r;
+  if (d >= 1.0) discard;
+  int flags = int(textureLod(uG2, uv, 0.0).a * 255.0 + 0.5);
+  // 只貼在真實 3D 地形(flag 4)：自動避開 3D 建築/樹木(flag 2)與英雄/魔物(flag 1)
+  if ((flags & 4) == 0) discard;
+  float vz = depthToVz(d);
+  vec3 wp = worldAt(uv, vz);
+  if (wp.y <= 0.04) discard;
+  vec2 dXZ = wp.xz - uCenter.xz;
+  float dy = wp.y - uCenter.y;
+  float hFade = 1.0 - smoothstep(3.8, uParams.w, abs(dy));
+  if (hFade <= 0.004) discard;
+  vec2 backXZ = normalize(vec2(uCamB.x, uCamB.z));
+  float localRight = dot(dXZ, uCamR.xz);
+  float localFront = dot(dXZ, backXZ);
+  vec2 texPx = uOriginSize.xy + vec2(localRight * uParams.x, localFront * uParams.x * uParams.z);
+  if (texPx.x < uBox.x || texPx.x > uBox.z || texPx.y < uBox.y || texPx.y > uBox.w) discard;
+  vec2 sz = uOriginSize.zw, tuv = texPx / sz;
+  vec2 lo = (uBox.xy + 0.5) / sz, hi = (uBox.zw - 0.5) / sz;
+  vec4 c = textureLod(uDecalTex, clamp(sharpUv(tuv, sz), lo, hi), 0.0);
+  float a = c.a * uParams.y * hFade;
+  if (a < 0.004) discard;
+  vec3 lin = pow(max(c.rgb / max(c.a, 1e-4), 0.0), vec3(2.2)) * uGain;
+  o = vec4(lin * a, a);
+}`;
+const DEPTH_FX_VS = VS_HEAD + `
+uniform vec4 uRectCss;
+uniform vec4 uUV;
+out vec2 vUv;
+void main() {
+  vec2 q = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
+  vec2 p = uRectCss.xy + uRectCss.zw * q;
+  gl_Position = vec4(p.x / uView.x * 2.0 - 1.0, 1.0 - p.y / uView.y * 2.0, 0.0, 1.0);
+  vUv = mix(uUV.xy, uUV.zw, q);
+}`;
+const DEPTH_FX_FS = FS_HEAD + SHARP_GLSL + `
+uniform sampler2D uTex;
+uniform sampler2D uDepthMap;
+uniform sampler2D uDepth;
+uniform sampler2D uG2;
+uniform vec2 uInv;
+uniform vec4 uRectUv;    // (u0, v0, u1, v1)
+uniform vec4 uDepthInfo; // (centerViewZ, depthTol, gain, alpha)
+in vec2 vUv;
+out vec4 o;
+void main() {
+  vec2 sz = vec2(textureSize(uTex, 0)), h = 0.5 / sz;
+  vec4 c = textureLod(uTex, clamp(sharpUv(vUv, sz), uRectUv.xy + h, uRectUv.zw - h), 0.0) * uDepthInfo.w;
+  if (c.a < 0.004) discard;
+  float dRaw = textureLod(uDepthMap, vUv, 0.0).r;
+  float dvz = (dRaw > 0.002) ? ((dRaw * 255.0 - 128.0) / 20.0) : 0.0;
+  float vz = max(NEAR_Z, uDepthInfo.x + dvz) - 0.25;
+  vec2 uv = gl_FragCoord.xy * uInv;
+  float d = textureLod(uDepth, uv, 0.0).r;
+  float sv = d >= 1.0 ? 1e6 : depthToVz(d);
+  bool spr = (int(textureLod(uG2, uv, 0.0).a * 255.0 + 0.5) & 1) != 0;
+  float k = clamp((sv + uDepthInfo.y + (spr ? 0.6 : 0.0) - vz) / 0.55 + 0.5, 0.0, 1.0);
+  if (k <= 0.003) discard;
+  vec3 lin = pow(max(c.rgb / max(c.a, 1e-4), 0.0), vec3(2.2)) * uDepthInfo.z;
+  o = vec4(lin * c.a, c.a) * k;
+}`;
+export const SPRITE_PROGRAMS = [['spriteLit', VS, LIT_FS], ['spriteFwd', VS, FWD_FS], ['spriteDecal', DECAL_VS, DECAL_FS], ['spriteDepthFx', DEPTH_FX_VS, DEPTH_FX_FS]];
 
 export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy = () => {} } = {}) {
-  let MAXT = 4096, lost = false, W = 800, H = 500, texMap = new WeakMap(), bytes = 0, frame = 0, uploads = 0, draws = 0, inst = 0, stamp = 1;
+  let MAXT = 4096, lost = false, W = 800, H = 500, texMap = new WeakMap(), depthTexMap = new WeakMap(), bytes = 0, frame = 0, uploads = 0, draws = 0, inst = 0, stamp = 1;
   const reg = new Set(), BUDGET = budgetMB * 1048576, uns = {}, miss = k => { uns[k] = (uns[k] || 0) + 1; };
   let vao = null, buf = null, white = null, whiteTex = null, blackTex = null, normalsOn = true, normalMs = 0, nrmCells = 0;
   const mkList = n => ({ f: new Float32Array(SPRITE_FL * n), t: [], n: 0 });
   const lists = { lit: mkList(2048), fx: mkList(1024), late: mkList(512), ui: mkList(512) };
+  const decals = [], depthFxList = [];
+  let lastDecalN = 0, lastDepthFxN = 0;
   let layer = 'sprite', tagLayer = null;
   // 目前的深度標籤
   let vzT = 1, tolT = 1.2, world = 0, ax = 0, ay = 0, az = 0, order = 0;
@@ -124,7 +208,7 @@ export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy 
 
   function init() {
     MAXT = gl.getParameter(gl.MAX_TEXTURE_SIZE) | 0;
-    texMap = new WeakMap(); reg.clear(); bytes = 0; lost = false;
+    texMap = new WeakMap(); depthTexMap = new WeakMap(); reg.clear(); bytes = 0; lost = false;
     vao = gl.createVertexArray(); buf = gl.createBuffer();
     gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     for (let i = 0; i < 6; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, SPRITE_FL * 4, i * 16); gl.vertexAttribDivisor(i, 1); }
@@ -221,7 +305,36 @@ export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy 
     if (e.tiles) for (const t of e.tiles) gl.deleteTexture(t.tex);
     reg.delete(e); bytes -= e.bytes;
   }
-  function release(src) { const e = src && texMap.get(src); if (e) e.stale = true; }
+  function ensureDepthTex(src, depthBytes, w, h, gen) {
+    let rec = depthTexMap.get(src);
+    if (!rec) {
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      rec = { tex, w: 0, h: 0, gen: -1 };
+      depthTexMap.set(src, rec);
+    }
+    if (rec.gen !== gen || rec.w !== w || rec.h !== h) {
+      gl.bindTexture(gl.TEXTURE_2D, rec.tex);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      if (rec.w === w && rec.h === h) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RED, gl.UNSIGNED_BYTE, depthBytes);
+      else { gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, depthBytes); rec.w = w; rec.h = h; }
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      rec.gen = gen; uploads++;
+    }
+    return rec.tex;
+  }
+  function invalidate(src) { const e = src && texMap.get(src); if (e) e.stale = true; }
+  function release(src) {
+    invalidate(src);
+    const dr = src && depthTexMap.get(src);
+    if (dr) { if (dr.tex) gl.deleteTexture(dr.tex); depthTexMap.delete(src); }
+  }
   function evict() {
     if (frame % 60 === 0) for (const e of reg) if (e.stale && frame - e.used > 60) free(e);
     if (bytes <= BUDGET || frame % 30) return;
@@ -232,6 +345,132 @@ export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy 
   function begin(w, h) {
     W = w; H = h; frame++; draws = inst = 0; layer = 'sprite'; tagLayer = null; world = 0; order = 0; normalMs = 2.5; boxBudget = 10;
     for (const k in lists) { lists[k].n = 0; lists[k].t.length = 0; }
+    decals.length = 0; depthFxList.length = 0;
+  }
+
+  function makeFloorProject(cx, cz, pxPerWorld, artScale) {
+    if (lost || !Number.isFinite(cx) || !Number.isFinite(cz) || !(pxPerWorld > 0) || !(artScale > 0)) return null;
+    const cy0 = terrainHeight(cx, cz);
+    const p0 = cam.project3D(cx, cy0, cz, true);
+    if (p0.behind) return null;
+    const k = artScale * p0.s;
+    if (!(k > 1e-4)) return null;
+    const invK = 1 / k, invPpw = 1 / pxPerWorld;
+    const rx = cam.right[0], rz = cam.right[2], bx = cam.toCam[0], bz = cam.toCam[1];
+    const p0x = p0.x, p0y = p0.y, p0vz = p0.vz;
+    return (fx, fz) => {
+      const wr = fx * invPpw, wf = fz * invPpw;
+      const wx = cx + rx * wr + bx * wf, wz = cz + rz * wr + bz * wf;
+      const wy = terrainHeight(wx, wz);
+      if (wy <= 0.05 || Math.abs(wy - cy0) > 4.8) return null;
+      const pr = cam.project3D(wx, wy, wz, true);
+      if (pr.behind) return null;
+      return { x: (pr.x - p0x) * invK, y: (pr.y - p0y) * invK, dvz: pr.vz - p0vz };
+    };
+  }
+  function camSig() {
+    const t = cam.targetXZ();
+    return `${t.x.toFixed(2)},${t.z.toFixed(2)},${cam.pitch().toFixed(3)},${cam.scale.toFixed(3)}`;
+  }
+  function drawGroundDecal3D(img, wx, wz, ox, oy, bb, pxPerWorld, alpha = 1) {
+    if (!img || lost || !bb || !(pxPerWorld > 0) || !(alpha > 0)) return false;
+    const e = entry(img);
+    if (!e || e.tiles) return false;
+    const cy = terrainHeight(wx, wz);
+    const rMin = (bb.x0 - ox - 1) / pxPerWorld, rMax = (bb.x1 - ox + 2) / pxPerWorld;
+    const fMin = ((bb.y0 - oy - 1) * 2) / pxPerWorld, fMax = ((bb.y1 - oy + 2) * 2) / pxPerWorld;
+    const rx = cam.right[0], rz = cam.right[2], bx = cam.toCam[0], bz = cam.toCam[1];
+    let minH = cy, maxH = cy;
+    for (let j = 0; j < 5; j++) {
+      const f = fMin + (fMax - fMin) * (j / 4);
+      for (let i = 0; i < 5; i++) {
+        const r = rMin + (rMax - rMin) * (i / 4);
+        const h = terrainHeight(wx + rx * r + bx * f, wz + rz * r + bz * f);
+        if (h < minH) minH = h;
+        if (h > maxH) maxH = h;
+      }
+    }
+    minH = Math.max(0, minH - 0.5); maxH = maxH + 0.5;
+    let sx0 = Infinity, sy0 = Infinity, sx1 = -Infinity, sy1 = -Infinity;
+    let anyBehind = false, behindCnt = 0;
+    for (let cr = 0; cr < 2; cr++) {
+      const r = cr ? rMax : rMin;
+      for (let cf = 0; cf < 2; cf++) {
+        const f = cf ? fMax : fMin;
+        const px = wx + rx * r + bx * f, pz = wz + rz * r + bz * f;
+        for (let ch = 0; ch < 2; ch++) {
+          const pr = cam.project3D(px, ch ? maxH : minH, pz, true);
+          if (pr.behind) { anyBehind = true; behindCnt++; continue; }
+          if (pr.x < sx0) sx0 = pr.x;
+          if (pr.x > sx1) sx1 = pr.x;
+          if (pr.y < sy0) sy0 = pr.y;
+          if (pr.y > sy1) sy1 = pr.y;
+        }
+      }
+    }
+    if (behindCnt >= 8) return false;
+    let nx0, ny0, nx1, ny1;
+    if (anyBehind) { nx0 = -1; ny0 = -1; nx1 = 1; ny1 = 1; }
+    else {
+      const pad = 6, x0 = Math.max(0, sx0 - pad), x1 = Math.min(cam.cssW, sx1 + pad);
+      const y0 = Math.max(0, sy0 - pad), y1 = Math.min(cam.cssH, sy1 + pad);
+      if (x1 <= x0 || y1 <= y0) return false;
+      nx0 = (x0 / cam.cssW) * 2 - 1; nx1 = (x1 / cam.cssW) * 2 - 1;
+      ny0 = 1 - (y1 / cam.cssH) * 2; ny1 = 1 - (y0 / cam.cssH) * 2;
+    }
+    decals.push({ e, wx, wy: cy, wz, ox, oy, bx0: bb.x0, by0: bb.y0, bx1: bb.x1 + 1, by1: bb.y1 + 1, pxPerWorld, alpha, nx0, ny0, nx1, ny1 });
+    return true;
+  }
+  function drawDepthSprite3D(img, depthBytes, w, h, depthGen, sx, sy, sw, sh, dxCss, dyCss, dwCss, dhCss, centerViewZ, depthTol = 1.05, alpha = 1) {
+    if (!img || !depthBytes || lost || !(sw > 0 && sh > 0 && dwCss > 0 && dhCss > 0) || !(alpha > 0)) return false;
+    const e = entry(img);
+    if (!e || e.tiles) return false;
+    const depthTex = ensureDepthTex(img, depthBytes, w, h, depthGen);
+    depthFxList.push({
+      e, depthTex, dxCss, dyCss, dwCss, dhCss,
+      u0: sx / e.w, v0: sy / e.h, u1: (sx + sw) / e.w, v1: (sy + sh) / e.h,
+      vz: Math.max(0.25, centerViewZ || 1), depthTol, alpha,
+    });
+    return true;
+  }
+  function drawDecals(prog, emptyVao, invW, invH, gain, bindExtra) {
+    lastDecalN = decals.length;
+    if (!decals.length) return;
+    gl.useProgram(prog.p);
+    gl.bindVertexArray(emptyVao);
+    gl.uniform2f(prog.u.uInv, invW, invH);
+    gl.uniform1f(prog.u.uGain, gain);
+    bindExtra(prog.u);
+    for (const d of decals) {
+      gl.uniform4f(prog.u.uRectNdc, d.nx0, d.ny0, d.nx1, d.ny1);
+      gl.uniform3f(prog.u.uCenter, d.wx, d.wy, d.wz);
+      gl.uniform4f(prog.u.uOriginSize, d.ox, d.oy, d.e.w, d.e.h);
+      gl.uniform4f(prog.u.uBox, d.bx0, d.by0, d.bx1, d.by1);
+      gl.uniform4f(prog.u.uParams, d.pxPerWorld, d.alpha, 0.5, 5.4);
+      bindTex(gl, prog, 'uDecalTex', d.e.tex);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      draws++; inst++;
+    }
+    gl.bindVertexArray(null);
+  }
+  function drawDepthFx(prog, emptyVao, invW, invH, gain, bindExtra) {
+    lastDepthFxN = depthFxList.length;
+    if (!depthFxList.length) return;
+    gl.useProgram(prog.p);
+    gl.bindVertexArray(emptyVao);
+    gl.uniform2f(prog.u.uInv, invW, invH);
+    bindExtra(prog.u);
+    for (const d of depthFxList) {
+      gl.uniform4f(prog.u.uRectCss, d.dxCss, d.dyCss, d.dwCss, d.dhCss);
+      gl.uniform4f(prog.u.uUV, d.u0, d.v0, d.u1, d.v1);
+      gl.uniform4f(prog.u.uRectUv, d.u0, d.v0, d.u1, d.v1);
+      gl.uniform4f(prog.u.uDepthInfo, d.vz, d.depthTol, gain, d.alpha);
+      bindTex(gl, prog, 'uTex', d.e.tex);
+      bindTex(gl, prog, 'uDepthMap', d.depthTex);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      draws++; inst++;
+    }
+    gl.bindVertexArray(null);
   }
   function setEntity3D(wx, wz, liftLogical = 0, tol = 0.85) {
     const wy = terrainHeight(wx, wz) + (liftLogical * 8) / WORLD_TO_LOGICAL, pr = cam.project3D(wx, wy, wz, true);
@@ -489,12 +728,13 @@ export function createSprites(gl, cam, terrainHeight, { budgetMB = 256, onProxy 
   }
   const batchStarts = [], batchEnds = [];
   return {
-    init, begin, ctx, entry, release, evict, castShadow3D, setEntity3D, setOverlay2D, getDepthTag, restoreDepthTag, degen, lists, drawList,
+    init, begin, ctx, entry, release, invalidate, evict, castShadow3D, setEntity3D, setOverlay2D, getDepthTag, restoreDepthTag, degen, lists, drawList,
+    makeFloorProject, camSig, drawGroundDecal3D, drawDepthSprite3D, drawDecals, drawDepthFx,
     setLayer(v) { const p = layer; layer = lists[v] || v === 'sprite' ? v : 'sprite'; return p; },
     setNormals(on) { normalsOn = !!on; },
     FWD_UNITS, LIT_UNITS,
     lose() { lost = true; },
-    stats: () => ({ draws, inst, textures: reg.size, mb: +(bytes / 1048576).toFixed(1), uploads, normalCells: nrmCells, lit: lists.lit.n, fx: lists.fx.n, late: lists.late.n, ui: lists.ui.n, uns }),
+    stats: () => ({ draws, inst, textures: reg.size, mb: +(bytes / 1048576).toFixed(1), uploads, normalCells: nrmCells, lit: lists.lit.n, fx: lists.fx.n, late: lists.late.n, ui: lists.ui.n, groundDecals: lastDecalN, depthSprites: lastDepthFxN, uns }),
     resetStats() { for (const k in uns) delete uns[k]; uploads = 0; },
   };
 }
