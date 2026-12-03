@@ -1,0 +1,7 @@
+{
+  "identifier": "desktop-updater",
+  "description": "外殼更新只存在於桌機；手機 platform 不列出這個 capability，否則 Android/iOS 建置會找不到 updater 權限。",
+  "platforms": ["linux", "macOS", "windows"],
+  "windows": ["main"],
+  "permissions": ["updater:default", "process:default"]
+}

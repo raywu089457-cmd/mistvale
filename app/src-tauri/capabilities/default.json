@@ -1,11 +1,6 @@
 {
   "identifier": "default",
-  "description": "Main window: core + content OTA + desktop shell updater",
+  "description": "Main window: core + content OTA (all platforms)",
   "windows": ["main"],
-  "permissions": [
-    "core:default",
-    "hot-update:default",
-    "updater:default",
-    "process:default"
-  ]
+  "permissions": ["core:default", "hot-update:default"]
 }

@@ -23,7 +23,49 @@
 | `tools/release-content.mjs` | ✅ 產生 `release/content/bundle-*.tar.gz` + 簽章 manifest |
 | **上傳到 GitHub Releases** | ✅ 已建 `desktop`、`content` 兩個 release（公開 repo，匿名可下載） |
 | **真機 OTA 端到端測試** | ✅ 已驗：下載 → 下一次冷啟動套用 → 畫面確實是新內容、存檔保留 |
-| Android / iOS 建置 | ⬜ 未開始 |
+| **Android APK** | ✅ 本機可攜式 SDK 建出 release APK 13.79 MB（arm64-v8a，已簽章）—— 尚未上真機跑 |
+| Android 簽章 | ✅ keystore 在 `~/.tauri/mistvale-android.jks`（密碼在 `~/.tauri/android-keystore.pw`，**兩者都要備份**） |
+| GitHub Actions Android workflow | ✅ `.github/workflows/android.yml`（未實際跑過；`workflow_dispatch` 需要檔案在 main 上才按得到） |
+| iOS 建置 | ⬜ 未開始（需要 Mac） |
+
+### Android 本機建置（不需要系統管理員）
+
+用可攜式 JDK + SDK，全部在 `C:\Users\ray\` 底下，不動系統：
+
+| 元件 | 路徑 | 版本 |
+| --- | --- | --- |
+| JDK | `~/jdk17/jdk-17.0.21.1+2` | Temurin 17.0.21.1 |
+| Android SDK | `~/android-sdk` | platform 35 / build-tools 35.0.0 / platform-tools |
+| NDK | `~/android-sdk/ndk/27.0.12077973` | r27 |
+
+建置指令（環境變數一定要帶，Tauri 靠 `NDK_HOME` 找交叉編譯器）：
+
+```bash
+export JAVA_HOME="C:\\Users\\ray\\jdk17\\jdk-17.0.21.1+2"
+export PATH="$PATH:/c/Users/ray/jdk17/jdk-17.0.21.1+2/bin:$HOME/.cargo/bin"
+export ANDROID_HOME="C:\\Users\\ray\\android-sdk"
+export NDK_HOME="C:\\Users\\ray\\android-sdk\\ndk\\27.0.12077973"
+
+cd app
+./node_modules/.bin/tauri android init --ci          # 第一次：產生 gen/android（不進版控）
+node ../tools/patch-android-signing.mjs             # 補 release signingConfig（init 會覆蓋）
+./node_modules/.bin/tauri android build --apk -t aarch64   # release，13.79 MB
+# 或 --apk --debug -t aarch64                               # debug，168 MB（含符號，不要發這個）
+```
+
+簽章金鑰（只做一次，弄丟就不能更新已安裝的 App）：
+
+```bash
+export PATH="$PATH:/c/Users/ray/jdk17/jdk-17.0.21.1+2/bin"
+node tools/android-keystore.mjs        # 產生 ~/.tauri/mistvale-android.jks + gen/android/keystore.properties
+```
+
+實作時踩到的 Android 專屬坑：
+
+1. **crate 必須有 lib target**：`Cargo.toml` 要 `[lib] crate-type = ["staticlib", "cdylib", "rlib"]`，`src/lib.rs` 放 `#[cfg_attr(mobile, tauri::mobile_entry_point)] pub fn run()`，`src/main.rs` 呼叫 `mistvale_lib::run()`。只有 `main.rs` 會得到 `error: no library targets found`。
+2. **capability 要分平台**：`updater:default` / `process:default` 在 Android 沒有對應 plugin，會讓 `cargo build` 直接失敗 → 拆成 `capabilities/default.json`（全平台：core + hot-update）與 `capabilities/desktop.json`（`"platforms": ["linux","macOS","windows"]`）。
+3. **debug APK 168 MB**（未 strip、含 jni debug symbols），release 13.79 MB；發給人請用 release。
+4. `gen/android/app/build.gradle.kts` 每次 `android init` 都會重寫 → signingConfig 用 `tools/patch-android-signing.mjs` 補（腳本會處理 CRLF）。
 
 ### 端到端測試紀錄（2026-12-02）
 
@@ -597,6 +639,9 @@ hot-update-sign --dist dist-app --version 1.5.0 --min-shell 1.0.0 \
 | `tools/build-app.mjs` | ✅ 新增（帶簽章金鑰建殼） |
 | `tools/release-desktop.mjs` | ✅ 新增（latest.json + 上傳指令） |
 | `tools/release-content.mjs` | ✅ 新增（hot-update-sign + 上傳指令） |
+| `tools/android-keystore.mjs` | ✅ 新增（產生 Android keystore + keystore.properties，不印密碼） |
+| `tools/patch-android-signing.mjs` | ✅ 新增（init 後補 release signingConfig） |
+| `.github/workflows/android.yml` | ✅ 新增（雲端建 APK；需要放在 main 才按得到） |
 | `app/**` | ✅ 新增（Tauri 2.13 專案；`target/`、`gen/` 不 commit） |
 | `.gitignore` | ✅ 已加 `dist-app/`、`app/src-tauri/{target,gen}/`、`release/`、`*.key`、`*.jks`、`keystore.properties` |
 | `package.json` | ✅ 新增 `app:dist` / `app:build` / `app:release` / `content:release` |

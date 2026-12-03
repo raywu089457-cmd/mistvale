@@ -1,0 +1,105 @@
+name: Android APK
+
+# 手動觸發（Actions 頁面按 Run workflow）。
+# 注意：workflow_dispatch 只認「預設分支（main）上的 workflow 檔」，
+# 所以這個檔案要先進 main 才按得到。
+on:
+  workflow_dispatch:
+    inputs:
+      debug:
+        description: "建 debug APK（用 debug keystore 簽，免設定簽章；可直接側載手機）"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "24"
+  # Tauri v2 Android 需要的 NDK；CI 失敗先看這個版本（Tauri 官方測過 26.x/27.x）
+  ANDROID_NDK_VERSION: "27.0.12077973"
+  ANDROID_API: "35"
+  ANDROID_BUILD_TOOLS: "35.0.0"
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Rust (+ Android targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+
+      - name: Android SDK / NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages + NDK
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "platforms;android-${ANDROID_API}" "build-tools;${ANDROID_BUILD_TOOLS}" "ndk;${ANDROID_NDK_VERSION}"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Install deps
+        run: |
+          npm ci
+          cd app && npm ci
+
+      - name: Build game content (dist-app/)
+        run: node tools/app-dist.mjs
+
+      - name: Generate Android project
+        working-directory: app
+        run: npx tauri android init --ci
+
+      - name: Apply signing config
+        env:
+          ANDROID_KEY_BASE64: ${{ secrets.ANDROID_KEY_BASE64 }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          # 用 repo 裡的腳本補 signingConfig（gen/android 不進版控）。
+          # 沒給 secret 就只建 debug 版（unsigned release 不能裝）。
+          if [ -n "$ANDROID_KEY_BASE64" ]; then
+            echo "$ANDROID_KEY_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+            printf 'password=%s\nkeyAlias=upload\nstoreFile=%s\n' "$ANDROID_KEY_PASSWORD" "$RUNNER_TEMP/upload.jks" \
+              > app/src-tauri/gen/android/keystore.properties
+            node tools/patch-android-signing.mjs
+          fi
+
+      - name: Build APK
+        working-directory: app
+        env:
+          # 內容熱更新簽章金鑰；CI 沒設 secret 時略過（APK 內建內容仍可用，只是不會自更新）
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ "${{ inputs.debug }}" = "true" ]; then
+            npx tauri android build --apk --debug
+          elif [ -f src-tauri/gen/android/keystore.properties ]; then
+            npx tauri android build --apk
+          else
+            echo "::warning::沒有 ANDROID_KEY_BASE64 secret，只能建 debug APK"
+            npx tauri android build --apk --debug
+          fi
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mistvale-apk
+          path: app/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
