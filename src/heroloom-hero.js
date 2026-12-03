@@ -50,7 +50,37 @@ import {
 } from './heroloom.js';
 // 2026-11-24 parts that may be absent or fail to load, and what to draw instead (holder-specific art lands
 // later than the code that asks for it). The chain is followed until a loaded part is found.
-const PART_FALLBACK = Object.freeze({ weapon: Object.freeze({ hammer: 'sword' }) });
+// 2026-12-03 craft_* / paladin_* / 六職業原創動漫初始裝載不到 → 退回 vendor 同款部件(craft_hammer → hammer → sword)。
+const PART_FALLBACK = Object.freeze({
+  back: Object.freeze({ archer_quiver: 'backpack' }),
+  hair: Object.freeze({ anime_short: 'short', anime_long: 'long', anime_spiky: 'spiky', anime_ponytail: 'ponytail' }),
+  weapon: Object.freeze({
+    hammer: 'sword',
+    craft_sword: 'sword', craft_hammer: 'hammer', craft_dagger: 'dagger', craft_staff: 'staff', craft_bow: 'bow',
+    archer_bow: 'bow', sorc_staff: 'staff', priest_staff: 'staff', berserk_sword: 'sword', assn_dagger: 'dagger',
+  }),
+  face: Object.freeze({ anime: 'eyes' }),
+  hat: Object.freeze({
+    craft_helm: 'helmet', paladin_helm: 'helmet',
+    archer_hood: 'band', sorc_hat: 'wizard', priest_veil: 'band', berserk_helm: 'band', assn_mask: 'band',
+  }),
+  top: Object.freeze({
+    craft_armor: 'armor', paladin_armor: 'armor',
+    archer_vest: 'tunic', sorc_robe: 'robe', priest_robe: 'robe', berserk_armor: 'tunic', assn_garb: 'tunic',
+  }),
+  cape: Object.freeze({
+    paladin_cape: 'cape', archer_cape: 'cape', sorc_cape: 'cape', priest_cape: 'cape', berserk_cape: 'cape', assn_scarf: 'cape',
+  }),
+  shield: Object.freeze({ paladin_shield: 'buckler' }),
+  bottom: Object.freeze({
+    craft_greaves: 'pants', paladin_greaves: 'pants',
+    archer_legs: 'pants', berserk_legs: 'pants', assn_legs: 'pants',
+  }),
+  shoes: Object.freeze({
+    craft_boots: 'boots', paladin_boots: 'boots',
+    archer_boots: 'boots', sorc_boots: 'boots', priest_boots: 'boots', berserk_boots: 'boots', assn_boots: 'sandals',
+  }),
+});
 import {
   OUTFIT_ACTIONS,
   OUTFIT_ACTION_NAMES,
@@ -207,13 +237,21 @@ export function createDollHero(opts = {}) {
 
   /** Collect every part layer file of the pack and load it once. */
   async function preloadImages(timeoutMs) {
-    const urls = new Set(), optional = new Map();   // optional: url → "slot.id" (a part that has a fallback, see PART_FALLBACK)
+    const urls = new Set(), optional = new Map(), hard = new Set();   // optional: url → "slot.id" (a part that has a fallback, see PART_FALLBACK)
     for (const [slot, def] of Object.entries(spec.slots || {})) {
       for (const [id, part] of Object.entries(def.parts || {})) {
         const soft = !!(PART_FALLBACK[slot] && PART_FALLBACK[slot][id]);
-        for (const rel of Object.values(part.layers || {})) if (rel) { urls.add(base() + rel); if (soft) optional.set(base() + rel, slot + '.' + id); }
+        for (const rel of Object.values(part.layers || {})) {
+          if (!rel) continue;
+          const u = base() + rel;
+          urls.add(u);
+          if (soft) optional.set(u, slot + '.' + id);
+          else hard.add(u);
+        }
       }
     }
+    // a sheet shared with a part that has no fallback (craft_helm's back layer = helmet.back.png) stays required
+    for (const u of hard) optional.delete(u);
     const list = [...urls];
     if (!list.length) throw new Error('heroloom: no part images in character.json');
     missingParts.clear();

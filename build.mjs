@@ -99,13 +99,12 @@ for(const [tag,file,short] of [['conceptStone','concept-stone.png','stone.png'],
 // 無縫地面材質圖集(2026-11-15:assets/heroloom-scene/terrain-atlas.png 存在就用它,manifest 同名)
 try{put('terrainAtlas',JSON.stringify(await media(await sceneOrOrig('terrain-atlas.png'),'terrain/terrain-atlas.png')));}catch(e){console.warn('missing terrain atlas');}
 try{assetScript+=`window.PIXEL_ASSETS=window.PIXEL_ASSETS||{};window.PIXEL_ASSETS.terrainManifest=${await fs.readFile(await sceneOrOrig('terrain-atlas.manifest.json'),'utf8')};`;}catch{}
-// 舊版角色/魔物圖集(hero@、heropose@、monsters@)已移除:英雄走 assets/heroes,魔物走 assets/monsters3。
-// 新規格英雄 sprite sheet(sprites/SPRITE_VISUAL_BIBLE.md §9;pipeline/scripts/heroes/build_hero.py 產生)
+// 2026-11 使用者:角色只用 HeroLoom 紙娃娃(assets/heroloom/)→ **英雄 sheet 圖不再出貨**(media/heroes/ 不再產生),只留 meta。
+// 為什麼 meta 還留著:heroSheets[id].meta 是「動作時間表」(每列 frames/frameTime/release/impact/strikeDur/windupFrame…),
+// 紙娃娃英雄(drawDollHero / dgDollHero)、地下城條、立繪裁切都靠它算節奏,砍掉會直接壞掉。所以這裡只讀 JSON、不讀 PNG。
 {const dir=path.join(root,'assets/heroes');let files=[];try{files=await fs.readdir(dir);}catch{}
  const sheets={};for(const f of files.filter(f=>f.endsWith('.json')&&!f.endsWith('-fx.json')&&!f.includes('@'))){const id=f.slice(0,-5);
-  sheets[id]={img:await media(path.join(dir,id+'.png'),`heroes/${id}.png`),meta:JSON.parse(await fs.readFile(path.join(dir,f),'utf8'))};
-  // 高解析 LOD：<id>@2x.png/.json（原生 1:1）。執行時依縮放自動挑，低縮放用 1x（銳利）、放大用 2x（細節）。
-  try{sheets[id].hi={img:await media(path.join(dir,id+'@2x.png'),`heroes/${id}@2x.png`),meta:JSON.parse(await fs.readFile(path.join(dir,id+'@2x.json'),'utf8'))};}catch{}}
+  sheets[id]={meta:JSON.parse(await fs.readFile(path.join(dir,f),'utf8'))};}
  put('heroSheets',JSON.stringify(sheets));
  // 舊預烘 vfx-sheets 與 hero *-fx 表已全數移除，改由實時 CQ pixelfx 引擎 (src/pixelfx-runtime.js) 繪製。
  // 例外(2026-11-23 使用者:「把原本箭特效放回去」):弓箭手的箭仍用原本的 pixelfx 表 ——
@@ -134,13 +133,8 @@ try{assetScript+=`window.PIXEL_ASSETS=window.PIXEL_ASSETS||{};window.PIXEL_ASSET
  const ui={};for(const f of uf.filter(f=>f.endsWith('.png')&&f!=='fx-mshots.png')){const id=f.slice(0,-4);
    ui[id]=await media(path.join(ud,f),`ui/${f}`);}
  assetScript+=`window.PIXEL_ASSETS.ui=${JSON.stringify(ui)};`;}
-// 2026-11-13 紙娃娃引擎第 1 期(docs/PAPERDOLL.md):assets/paperdoll/ 原樣複製到 media/paperdoll/(不內嵌、不轉 webp),
-// HTML 只多一個路徑字串;只有 ?doll=1 的實驗面板(src/paperdoll-lab.js)才會 fetch/載圖,平常遊戲完全不碰。
-{const pd=path.join(root,'assets/paperdoll');let pf=[];try{pf=await fs.readdir(pd);}catch{}
- pf=pf.filter(f=>/\.(png|json)$/.test(f));
- if(pf.includes('paperdoll.json')){const dest=path.join(mediaDir,'paperdoll');await fs.mkdir(dest,{recursive:true});
-  for(const f of pf){await fs.copyFile(path.join(pd,f),path.join(dest,f));external++;externalBytes+=(await fs.stat(path.join(pd,f))).size;}
-  assetScript+=`window.PIXEL_ASSETS=window.PIXEL_ASSETS||{};window.PIXEL_ASSETS.paperdollBase="media/paperdoll/";`;}}
+// 2026-11 使用者:角色只用 HeroLoom → DV2/第 1 期紙娃娃包**不再出貨**(media/paperdoll/ 不再產生)。
+// 原檔留在 assets/paperdoll/,只有實驗面板(src/paperdoll-lab.js)與 ?doll=dv2 會去讀,現在那條路會直接找不到資料包。
 // 2026-11-13 六部位裝備真美術包(docs/PAPERDOLL-EQUIPMENT-6.md §5):assets/paperdoll-classes/ → media/paperdoll-classes/,
 // 同樣原樣複製、不內嵌。兩包格式相同;有這包時紙娃娃英雄優先用它(src/paperdoll-hero.js 的 base 優先序),沒有就退回上面那包。
 // 2026-11-13 使用者:遊戲不再讀這包(改用 assets/paperdoll-dv2)。只有設 DOLL_CLASSES_PACK=1 才照舊複製,給該包自己的工具用;遊戲端 base 永遠不選它。
@@ -149,13 +143,8 @@ try{assetScript+=`window.PIXEL_ASSETS=window.PIXEL_ASSETS||{};window.PIXEL_ASSET
  if(pcf.includes('paperdoll.json')){const dest=path.join(mediaDir,'paperdoll-classes');await fs.mkdir(dest,{recursive:true});
   for(const f of pcf){await fs.copyFile(path.join(pdc,f),path.join(dest,f));external++;externalBytes+=(await fs.stat(path.join(pdc,f))).size;}
   assetScript+=`window.PIXEL_ASSETS=window.PIXEL_ASSETS||{};window.PIXEL_ASSETS.paperdollClassesBase="media/paperdoll-classes/";`;}}
-// 2026-11-13 DV2 格式原創英雄美術包(sprites/DV2_FORMAT_SPEC.md;pipeline/scripts/dv2fmt/build_pack.py 產生):assets/paperdoll-dv2/*.{png,json} → media/paperdoll-dv2/
-// (src/ 子資料夾是原始分層圖,不出貨)。遊戲預設用這包(src/paperdoll-hero.js 的 base 優先序)。
-{const pdd=path.join(root,'assets/paperdoll-dv2');let pdf=[];try{pdf=(await fs.readdir(pdd,{withFileTypes:true})).filter(e=>e.isFile()).map(e=>e.name);}catch{}
- pdf=pdf.filter(f=>/\.(png|json)$/.test(f));
- if(pdf.includes('paperdoll.json')){const dest=path.join(mediaDir,'paperdoll-dv2');await fs.mkdir(dest,{recursive:true});
-  for(const f of pdf){await fs.copyFile(path.join(pdd,f),path.join(dest,f));external++;externalBytes+=(await fs.stat(path.join(pdd,f))).size;}
-  assetScript+=`window.PIXEL_ASSETS=window.PIXEL_ASSETS||{};window.PIXEL_ASSETS.paperdollDv2Base="media/paperdoll-dv2/";`;}}
+// 2026-11 使用者:角色只用 HeroLoom → DV2 原創包 `assets/paperdoll-dv2/` **不再出貨**(media/paperdoll-dv2/ 不再產生)。
+// 原檔留在 repo,給 pipeline 工具、test-paperdoll.mjs 與 docs 比對用;遊戲端 ?doll=dv2 會找不到包、自動退回 HeroLoom。
 // 2026-11-14 騎乘(docs/PAPERDOLL.md §20):坐騎表 assets/mounts.json(pipeline/scripts/dv2fmt/gen_mounts.py 產生,約 3 KB)直接內嵌,
 // 紙娃娃與 ?doll=off 兩條繪製路徑、實驗面板都同步讀得到。
 {try{assetScript+=`window.PIXEL_ASSETS=window.PIXEL_ASSETS||{};window.PIXEL_ASSETS.mounts=${JSON.stringify(JSON.parse(await fs.readFile(path.join(root,'assets/mounts.json'),'utf8')))};`;}catch{}}
@@ -217,7 +206,6 @@ const buildNonce=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,
 const PRELOAD_CAP=2*1024*1024;   // 別讓 <head> 把所有連線名額塞滿(首頁是 HTTP/1.1,6 條連線)
 const PRELOAD_RULES=[
   [/^media\/(?:terrain|details|concept|atlas)\//,0],   // 地形/細節/概念圖/圖集:ensure*Atlas() 開場就載
-  [/^media\/heroes\/[^/]+\.(?:png|webp)$/,1],          // 英雄 1x 表 + fx:ensureHeroSheets() 開場全載
 ];
 const cand=externals.filter(e=>!e.path.includes('@2x')).map(e=>{
   const hit=PRELOAD_RULES.find(([re])=>re.test(e.path));

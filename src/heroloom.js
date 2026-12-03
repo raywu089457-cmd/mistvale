@@ -70,8 +70,14 @@ export const HEROLOOM_LAYERS = Object.freeze([
  * test-heroloom.mjs compares this table against character.json and fails on drift.
  */
 export const HEROLOOM_SLOTS = Object.freeze({
-  back: { color: 'cloth', parts: { backpack: ['main'] } },
-  cape: { color: 'cloth', parts: { cape: ['main'] } },
+  back: { color: 'cloth', parts: { backpack: ['main'], archer_quiver: ['main'] } },
+  cape: {
+    color: 'cloth',
+    parts: {
+      cape: ['main'], paladin_cape: ['main'],
+      archer_cape: ['main'], sorc_cape: ['main'], priest_cape: ['main'], berserk_cape: ['main'], assn_scarf: ['main'],
+    },
+  },
   hair: {
     color: 'hair',
     parts: {
@@ -79,20 +85,57 @@ export const HEROLOOM_SLOTS = Object.freeze({
       spiky: ['main', 'under'],
       ponytail: ['main', 'back', 'under'],
       long: ['main', 'back', 'under'],
+      anime_short: ['main', 'under'],
+      anime_spiky: ['main', 'under'],
+      anime_ponytail: ['main', 'back', 'under'],
+      anime_long: ['main', 'back', 'under'],
     },
   },
   hat: {
     color: 'cloth',
-    parts: { wizard: ['main'], helmet: ['main', 'back'], band: ['main', 'back'] },
-    coversHair: { wizard: true, helmet: true },
+    // craft_* / paladin_* / 六職業原創動漫初始裝 2026-12-03(PixelForge + make_starter_classes.py)
+    parts: {
+      wizard: ['main'], helmet: ['main', 'back'], band: ['main', 'back'],
+      craft_helm: ['main', 'back'], paladin_helm: ['main', 'back'],
+      archer_hood: ['main', 'back'], sorc_hat: ['main', 'back'], priest_veil: ['main', 'back'],
+      berserk_helm: ['main', 'back'], assn_mask: ['main', 'back'],
+    },
+    coversHair: { wizard: true, helmet: true, craft_helm: true, paladin_helm: true, archer_hood: true, sorc_hat: true },
   },
   body: { color: 'skin', required: true, parts: { base: ['main', 'back', 'front', 'head'] } },
-  top: { color: 'cloth', parts: { tunic: ['main', 'back', 'front'], robe: ['main', 'back', 'front'], armor: ['main', 'back', 'front'] } },
-  shield: { color: 'cloth', parts: { buckler: ['main'] } },
-  bottom: { color: 'cloth', parts: { pants: ['main'], skirt: ['main'] } },
-  shoes: { color: 'leather', parts: { boots: ['main'], sandals: ['main'] } },
-  weapon: { color: null, parts: { sword: ['main', 'back'], staff: ['main', 'back'], dagger: ['main', 'back'], bow: ['main', 'back'], hammer: ['main', 'back'] } },   // hammer 2026-11-24(聖騎士戰錘)
-  face: { color: 'eye', required: true, parts: { eyes: ['main'] } },
+  top: {
+    color: 'cloth',
+    parts: {
+      tunic: ['main', 'back', 'front'], robe: ['main', 'back', 'front'], armor: ['main', 'back', 'front'],
+      craft_armor: ['main', 'back', 'front'], paladin_armor: ['main', 'back', 'front'],
+      archer_vest: ['main', 'back', 'front'], sorc_robe: ['main', 'back', 'front'], priest_robe: ['main', 'back', 'front'],
+      berserk_armor: ['main', 'back', 'front'], assn_garb: ['main', 'back', 'front'],
+    },
+  },
+  shield: { color: 'cloth', parts: { buckler: ['main'], paladin_shield: ['main'] } },
+  bottom: {
+    color: 'cloth',
+    parts: {
+      pants: ['main'], skirt: ['main'], craft_greaves: ['main'], paladin_greaves: ['main'],
+      archer_legs: ['main'], berserk_legs: ['main'], assn_legs: ['main'],
+    },
+  },
+  shoes: {
+    color: 'leather',
+    parts: {
+      boots: ['main'], sandals: ['main'], craft_boots: ['main'], paladin_boots: ['main'],
+      archer_boots: ['main'], sorc_boots: ['main'], priest_boots: ['main'], berserk_boots: ['main'], assn_boots: ['main'],
+    },
+  },
+  weapon: {
+    color: null,
+    parts: {
+      sword: ['main', 'back'], staff: ['main', 'back'], dagger: ['main', 'back'], bow: ['main', 'back'], hammer: ['main', 'back'],   // hammer 2026-11-24(聖騎士戰錘,2026-12-03 升級動漫翼錘)
+      craft_sword: ['main', 'back'], craft_hammer: ['main', 'back'], craft_dagger: ['main', 'back'], craft_staff: ['main', 'back'], craft_bow: ['main', 'back'],
+      archer_bow: ['main', 'back'], sorc_staff: ['main', 'back'], priest_staff: ['main', 'back'], berserk_sword: ['main', 'back'], assn_dagger: ['main', 'back'],
+    },
+  },
+  face: { color: 'eye', required: true, parts: { eyes: ['main'], anime: ['main'] } },   // anime 2026-12-02(動漫臉,所有職業都用);eyes 必須排第一 = vendor 預設臉
   acc: { color: 'cloth', parts: { glasses: ['main'], beard: ['main'] }, colorFrom: { beard: 'hair' } },
 });
 
@@ -117,40 +160,45 @@ export const HEROLOOM_CLASSES = Object.freeze(['archer', 'sorcerer', 'priest', '
 /** Per-class look presets: parts per slot + palette variant per ramp. */
 export const CLASS_LOOK = Object.freeze({
   archer: {
-    parts: { hair: 'short', top: 'tunic', bottom: 'pants', shoes: 'boots', cape: 'cape', weapon: 'bow' },
+    // 2026-12-03 PixelForge 原創森林遊俠:斜戴羽飾貝雷帽 + 背負白羽箭筒 + 不對稱皮甲肩帶 + 精靈葉翼反曲弓
+    parts: { hair: 'anime_short', hat: 'archer_hood', back: 'archer_quiver', top: 'archer_vest', bottom: 'archer_legs', shoes: 'archer_boots', cape: 'archer_cape', weapon: 'archer_bow', face: 'anime' },
     colors: { skin: 'light', hair: 'brown', cloth: 'green', leather: 'brown', eye: 'brown' },
   },
   sorcerer: {
-    parts: { hair: 'long', hat: 'wizard', top: 'robe', shoes: 'boots', cape: 'cape', weapon: 'staff' },
+    // 2026-12-03 PixelForge 原創星辰大魔導:彎尖星飾大巫帽 + 金邊星紋長袍 + 星環紫晶魔杖
+    parts: { hair: 'anime_long', hat: 'sorc_hat', top: 'sorc_robe', shoes: 'sorc_boots', cape: 'sorc_cape', weapon: 'sorc_staff', face: 'anime' },
     colors: { skin: 'light', hair: 'silver', cloth: 'purple', leather: 'brown', eye: 'violet' },
   },
   priest: {
-    parts: { hair: 'long', hat: 'band', top: 'robe', shoes: 'boots', cape: 'cape', weapon: 'staff' },
+    // 2026-12-03 PixelForge 原創聖光神官:天使光環金冠 + 象牙修女頭紗 + 藍白聖十字法衣 + 翼日聖十字權杖
+    parts: { hair: 'anime_long', hat: 'priest_veil', top: 'priest_robe', shoes: 'priest_boots', cape: 'priest_cape', weapon: 'priest_staff', face: 'anime' },
     colors: { skin: 'light', hair: 'blonde', cloth: 'white', leather: 'white', eye: 'blue' },
   },
   paladin: {
-    parts: { hair: 'short', hat: 'helmet', top: 'armor', bottom: 'pants', shoes: 'boots', shield: 'buckler', cape: 'cape', weapon: 'hammer' },   // 2026-11-24 聖騎士只用錘
+    parts: { hair: 'anime_short', hat: 'paladin_helm', top: 'paladin_armor', bottom: 'paladin_greaves', shoes: 'paladin_boots', shield: 'paladin_shield', cape: 'paladin_cape', weapon: 'hammer', face: 'anime' },   // 2026-12-03 聖輝動漫騎士整套裝備 + 動漫臉 + 聖光翼錘
     colors: { skin: 'light', hair: 'blonde', cloth: 'blue', leather: 'white', eye: 'blue' },
   },
   berserker: {
-    parts: { hair: 'spiky', top: 'tunic', bottom: 'pants', shoes: 'boots', weapon: 'sword' },
+    // 2026-12-03 PixelForge 原創狂怒戰鬼:彎角獸骨戰冠 + 紅刺髮 + 白狼皮毛刺鐵肩甲 + 鋸齒赤焰斬艦大劍
+    parts: { hair: 'anime_spiky', hat: 'berserk_helm', top: 'berserk_armor', bottom: 'berserk_legs', shoes: 'berserk_boots', cape: 'berserk_cape', weapon: 'berserk_sword', face: 'anime' },
     colors: { skin: 'tan', hair: 'red', cloth: 'yellow', leather: 'brown', eye: 'red' },
   },
   assassin: {
-    parts: { hair: 'ponytail', hat: 'band', top: 'tunic', bottom: 'pants', shoes: 'sandals', cape: 'cape', weapon: 'dagger' },
+    // 2026-12-03 PixelForge 原創暗影忍者:護額 + 蒙面黑罩 + 飄揚赤紅長忍巾 + 高馬尾 + 翠影苦無
+    parts: { hair: 'anime_ponytail', hat: 'assn_mask', top: 'assn_garb', bottom: 'assn_legs', shoes: 'assn_boots', cape: 'assn_scarf', weapon: 'assn_dagger', face: 'anime' },
     colors: { skin: 'tan', hair: 'black', cloth: 'black', leather: 'black', eye: 'green' },
   },
   traveler: {
     // 旅人: unarmed brawler — no weapon slot at all (game kit weapon is null).
-    parts: { hair: 'short', top: 'tunic', bottom: 'pants', shoes: 'boots' },
+    parts: { hair: 'short', top: 'tunic', bottom: 'pants', shoes: 'boots', face: 'anime' },
     colors: { skin: 'tan', hair: 'brown', cloth: 'yellow', leather: 'brown', eye: 'brown' },
   },
   darkknight: {
-    parts: { hair: 'short', hat: 'helmet', top: 'armor', bottom: 'pants', shoes: 'boots', shield: 'buckler', cape: 'cape', weapon: 'sword' },
+    parts: { hair: 'short', hat: 'helmet', top: 'armor', bottom: 'pants', shoes: 'boots', shield: 'buckler', cape: 'cape', weapon: 'sword', face: 'anime' },
     colors: { skin: 'dark', hair: 'black', cloth: 'black', leather: 'black', eye: 'red' },
   },
   warrior: {
-    parts: { hair: 'short', hat: 'helmet', top: 'armor', bottom: 'pants', shoes: 'boots', weapon: 'sword' },
+    parts: { hair: 'short', hat: 'helmet', top: 'armor', bottom: 'pants', shoes: 'boots', weapon: 'sword', face: 'anime' },
     colors: { skin: 'light', hair: 'brown', cloth: 'blue', leather: 'brown', eye: 'brown' },
   },
 });
@@ -208,16 +256,17 @@ export function heroloomLook(h) {
   const weaponType = (kind && kind.type) || kit;
   const parts = { ...preset.parts };
   const colors = { ...preset.colors };
-  const weaponPart = (kind && kind.part) || (weaponType && WEAPON_PART_FOR[weaponType]) || null;
+  const weaponPart = (kind && kind.part) || preset.parts.weapon || (weaponType && WEAPON_PART_FOR[weaponType]) || null;
   const gear = h && h.gear;
   if (gear) {
     // 裝備外觀:頭髮/膚色/眼睛保留職業基底;身上穿什麼就畫什麼。
-    const layered = { hat: null, top: null, bottom: null, shoes: null, cape: null, shield: null };
+    const layered = { back: null, hat: null, top: null, bottom: null, shoes: null, cape: null, shield: null };
     let weaponLook = null;
     for (const slot of EQUIP_SLOTS) {
       const inst = gear[slot], item = inst && EQUIPMENT[inst.itemId];
       if (!item || !item.look) continue;
       const look = item.look;
+      if (look.back) layered.back = look.back;
       if (look.hat) layered.hat = look.hat;
       if (look.top) layered.top = look.top;
       if (look.bottom) layered.bottom = look.bottom;
@@ -226,7 +275,7 @@ export function heroloomLook(h) {
       if (look.shield) layered.shield = look.shield;
       if (slot === 'weapon') weaponLook = look.weapon;
     }
-    for (const key of ['hat', 'top', 'bottom', 'shoes', 'cape', 'shield']) { if (layered[key]) parts[key] = layered[key]; else delete parts[key]; }
+    for (const key of ['back', 'hat', 'top', 'bottom', 'shoes', 'cape', 'shield']) { if (layered[key]) parts[key] = layered[key]; else delete parts[key]; }
     if (weaponLook === 'none' || (!weaponLook && !weaponPart)) delete parts.weapon;
     else if (weaponLook) parts.weapon = weaponLook;
     else parts.weapon = weaponPart;
@@ -248,8 +297,9 @@ export function heroloomLook(h) {
   }
   // Gender: the pack's long/ponytail hair reads as the female silhouette (head art is shared, like DV2 G6).
   if (h && h.gender === 'f') {
-    if (parts.hair === 'short' || parts.hair === 'spiky') parts.hair = 'long';
-    else if (parts.hair === 'ponytail') parts.hair = 'ponytail';
+    if (parts.hair === 'anime_short' || parts.hair === 'anime_spiky') parts.hair = 'anime_long';
+    else if (parts.hair === 'short' || parts.hair === 'spiky') parts.hair = 'long';
+    else if (parts.hair === 'ponytail' || parts.hair === 'anime_ponytail') parts.hair = parts.hair;
   }
   return { classId, gender: h && h.gender === 'f' ? 'f' : 'm', weaponType, parts, colors };
 }

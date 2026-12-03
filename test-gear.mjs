@@ -19,7 +19,7 @@ for (const [id, item] of Object.entries(EQUIPMENT)) {
   ok(item.stats && Number.isFinite(item.stats.atk) && Number.isFinite(item.stats.hp) && Number.isFinite(item.stats.def), `${id} stats are numbers`);
   ok(item.price > 0 && item.sell > 0 && item.sell < item.price, `${id} price/sell sane`);
   for (const key of Object.keys(item.salvage || {})) ok(!!MATERIALS[key], `${id} salvage material ${key} exists`);
-  for (const key of ['hat', 'top', 'bottom', 'shoes', 'cape', 'weapon', 'shield']) {
+  for (const key of ['back', 'hat', 'top', 'bottom', 'shoes', 'cape', 'weapon', 'shield']) {
     if (item.look && item.look[key] !== undefined) eq(typeof item.look[key], 'string', `${id} look.${key} is a part id`);
   }
 }
@@ -87,7 +87,7 @@ const lookNoChest = heroloomLook(hero);
 ok(!lookNoChest.parts.top, 'heroloom doll has no top part without a chest item');
 const chestUid = g.state.gearStorage.at(-1).uid;
 ok(g.equipFromStorage(hero.id, chestUid).ok, 'chest can be put back on');
-eq(heroloomLook(hero).parts.top, 'tunic', 'heroloom doll wears the tunic again with the chest item');
+eq(heroloomLook(hero).parts.top, 'archer_vest', 'heroloom doll wears the archer vest again with the chest item');
 
 const glovesItem = EQUIPMENT[hero.gear.gloves.itemId];
 const goldBeforeSell = hero.gold;

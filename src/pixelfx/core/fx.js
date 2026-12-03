@@ -15,6 +15,7 @@ export function createFrame(w, h, ox = 0, oy = 0) {
 export function clearFrame(f) {
   f.color.fill(0);
   f.light.fill(0);
+  if (f.depth) f.depth.fill(0);
   return f;
 }
 
