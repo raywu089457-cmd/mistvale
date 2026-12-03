@@ -8,7 +8,11 @@
     "build": "node build.mjs",
     "serve": "node server.mjs",
     "verify": "node tools/verify.mjs",
-    "verify:quick": "node tools/verify.mjs --quick"
+    "verify:quick": "node tools/verify.mjs --quick",
+    "app:dist": "node tools/app-dist.mjs",
+    "app:build": "node tools/build-app.mjs",
+    "app:release": "node tools/release-desktop.mjs",
+    "content:release": "node tools/release-content.mjs"
   },
   "keywords": [],
   "author": "",

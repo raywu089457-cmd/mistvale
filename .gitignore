@@ -1,6 +1,17 @@
 # 依賴
 node_modules/
 
+# Tauri 桌面／手機殼（docs/APP-PACKAGING.md）
+dist-app/
+app/src-tauri/target/
+app/src-tauri/gen/
+release/
+# 簽章私鑰與 keystore 絕不進版控
+*.key
+*.key.pub
+*.jks
+keystore.properties
+
 # 建置產物（build.mjs 輸出到 ../../outputs，或 dist/）
 dist/
 outputs/

@@ -1,0 +1,58 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Mistvale",
+  "version": "1.0.0",
+  "identifier": "com.mistvale.game",
+  "build": {
+    "frontendDist": "../../dist-app"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "title": "暮影村",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 960,
+        "minHeight": 600,
+        "resizable": true,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEVGQzg4Mzg1ODYxOUY0NEUKUldSTzlCbUdoWVBJNzJkN3FXNFRWeFVhdzRJMXhncVM0T0J3YmdVb3ZzTmFpenVzelJ3bzQyVSsK",
+      "endpoints": [
+        "https://github.com/raywu089457-cmd/mistvale/releases/download/desktop/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    },
+    "hot-update": {
+      "manifestUrl": "https://github.com/raywu089457-cmd/mistvale/releases/download/content/manifest.json",
+      "pubkeys": ["RWRO9BmGhYPI72d7qW4TVxUaw4I1xgqS4OBwbgUovsNaizuszRwo42U+"],
+      "enabled": true
+    }
+  }
+}

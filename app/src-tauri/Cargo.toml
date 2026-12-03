@@ -1,0 +1,28 @@
+[package]
+name = "mistvale"
+version = "1.0.0"
+description = "Mistvale — pixel hunter village"
+authors = ["mistvale"]
+edition = "2021"
+rust-version = "1.77.2"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-hot-update = "0.1"
+# generate_context! 展開後會用到 serde_json（plugins 設定反序列化）
+serde_json = "1"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+# 桌機才有原生外殼更新；手機走商店或自建流程（docs/APP-PACKAGING.md §7）
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
