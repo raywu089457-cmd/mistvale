@@ -160,6 +160,11 @@
      "layers": {
       "main": "parts/back/backpack.png"
      }
+    },
+    "archer_quiver": {
+     "layers": {
+      "main": "parts/back/archer_quiver.png"
+     }
     }
    }
   },
@@ -170,6 +175,36 @@
     "cape": {
      "layers": {
       "main": "parts/cape/cape.png"
+     }
+    },
+    "paladin_cape": {
+     "layers": {
+      "main": "parts/cape/paladin_cape.png"
+     }
+    },
+    "archer_cape": {
+     "layers": {
+      "main": "parts/cape/archer_cape.png"
+     }
+    },
+    "sorc_cape": {
+     "layers": {
+      "main": "parts/cape/sorc_cape.png"
+     }
+    },
+    "priest_cape": {
+     "layers": {
+      "main": "parts/cape/priest_cape.png"
+     }
+    },
+    "berserk_cape": {
+     "layers": {
+      "main": "parts/cape/berserk_cape.png"
+     }
+    },
+    "assn_scarf": {
+     "layers": {
+      "main": "parts/cape/assn_scarf.png"
      }
     }
    }
@@ -203,6 +238,32 @@
       "back": "parts/hair/long.back.png",
       "under": "parts/hair/long.under.png"
      }
+    },
+    "anime_short": {
+     "layers": {
+      "main": "parts/hair/anime_short.png",
+      "under": "parts/hair/anime_short.under.png"
+     }
+    },
+    "anime_long": {
+     "layers": {
+      "main": "parts/hair/anime_long.png",
+      "back": "parts/hair/anime_long.back.png",
+      "under": "parts/hair/anime_long.under.png"
+     }
+    },
+    "anime_spiky": {
+     "layers": {
+      "main": "parts/hair/anime_spiky.png",
+      "under": "parts/hair/anime_spiky.under.png"
+     }
+    },
+    "anime_ponytail": {
+     "layers": {
+      "main": "parts/hair/anime_ponytail.png",
+      "back": "parts/hair/anime_ponytail.back.png",
+      "under": "parts/hair/anime_ponytail.under.png"
+     }
     }
    }
   },
@@ -228,6 +289,55 @@
       "main": "parts/hat/band.png",
       "back": "parts/hat/band.back.png"
      }
+    },
+    "craft_helm": {
+     "layers": {
+      "main": "parts/hat/craft_helm.png",
+      "back": "parts/hat/craft_helm.back.png"
+     },
+     "coversHair": true
+    },
+    "paladin_helm": {
+     "layers": {
+      "main": "parts/hat/paladin_helm.png",
+      "back": "parts/hat/paladin_helm.back.png"
+     },
+     "coversHair": true
+    },
+    "archer_hood": {
+     "layers": {
+      "main": "parts/hat/archer_hood.png",
+      "back": "parts/hat/archer_hood.back.png"
+     },
+     "coversHair": true
+    },
+    "sorc_hat": {
+     "layers": {
+      "main": "parts/hat/sorc_hat.png",
+      "back": "parts/hat/sorc_hat.back.png"
+     },
+     "coversHair": true
+    },
+    "priest_veil": {
+     "layers": {
+      "main": "parts/hat/priest_veil.png",
+      "back": "parts/hat/priest_veil.back.png"
+     },
+     "coversHair": false
+    },
+    "berserk_helm": {
+     "layers": {
+      "main": "parts/hat/berserk_helm.png",
+      "back": "parts/hat/berserk_helm.back.png"
+     },
+     "coversHair": false
+    },
+    "assn_mask": {
+     "layers": {
+      "main": "parts/hat/assn_mask.png",
+      "back": "parts/hat/assn_mask.back.png"
+     },
+     "coversHair": false
     }
    }
   },
@@ -269,6 +379,55 @@
       "back": "parts/top/armor.back.png",
       "front": "parts/top/armor.front.png"
      }
+    },
+    "craft_armor": {
+     "layers": {
+      "main": "parts/top/craft_armor.png",
+      "back": "parts/top/craft_armor.back.png",
+      "front": "parts/top/craft_armor.front.png"
+     }
+    },
+    "paladin_armor": {
+     "layers": {
+      "main": "parts/top/paladin_armor.png",
+      "back": "parts/top/paladin_armor.back.png",
+      "front": "parts/top/paladin_armor.front.png"
+     }
+    },
+    "archer_vest": {
+     "layers": {
+      "main": "parts/top/archer_vest.png",
+      "back": "parts/top/archer_vest.back.png",
+      "front": "parts/top/archer_vest.front.png"
+     }
+    },
+    "sorc_robe": {
+     "layers": {
+      "main": "parts/top/sorc_robe.png",
+      "back": "parts/top/sorc_robe.back.png",
+      "front": "parts/top/sorc_robe.front.png"
+     }
+    },
+    "priest_robe": {
+     "layers": {
+      "main": "parts/top/priest_robe.png",
+      "back": "parts/top/priest_robe.back.png",
+      "front": "parts/top/priest_robe.front.png"
+     }
+    },
+    "berserk_armor": {
+     "layers": {
+      "main": "parts/top/berserk_armor.png",
+      "back": "parts/top/berserk_armor.back.png",
+      "front": "parts/top/berserk_armor.front.png"
+     }
+    },
+    "assn_garb": {
+     "layers": {
+      "main": "parts/top/assn_garb.png",
+      "back": "parts/top/assn_garb.back.png",
+      "front": "parts/top/assn_garb.front.png"
+     }
     }
    }
   },
@@ -279,6 +438,11 @@
     "buckler": {
      "layers": {
       "main": "parts/shield/buckler.png"
+     }
+    },
+    "paladin_shield": {
+     "layers": {
+      "main": "parts/shield/paladin_shield.png"
      }
     }
    }
@@ -296,6 +460,31 @@
      "layers": {
       "main": "parts/bottom/skirt.png"
      }
+    },
+    "craft_greaves": {
+     "layers": {
+      "main": "parts/bottom/craft_greaves.png"
+     }
+    },
+    "paladin_greaves": {
+     "layers": {
+      "main": "parts/bottom/paladin_greaves.png"
+     }
+    },
+    "archer_legs": {
+     "layers": {
+      "main": "parts/bottom/archer_legs.png"
+     }
+    },
+    "berserk_legs": {
+     "layers": {
+      "main": "parts/bottom/berserk_legs.png"
+     }
+    },
+    "assn_legs": {
+     "layers": {
+      "main": "parts/bottom/assn_legs.png"
+     }
     }
    }
   },
@@ -311,6 +500,41 @@
     "sandals": {
      "layers": {
       "main": "parts/shoes/sandals.png"
+     }
+    },
+    "craft_boots": {
+     "layers": {
+      "main": "parts/shoes/craft_boots.png"
+     }
+    },
+    "paladin_boots": {
+     "layers": {
+      "main": "parts/shoes/paladin_boots.png"
+     }
+    },
+    "archer_boots": {
+     "layers": {
+      "main": "parts/shoes/archer_boots.png"
+     }
+    },
+    "sorc_boots": {
+     "layers": {
+      "main": "parts/shoes/sorc_boots.png"
+     }
+    },
+    "priest_boots": {
+     "layers": {
+      "main": "parts/shoes/priest_boots.png"
+     }
+    },
+    "berserk_boots": {
+     "layers": {
+      "main": "parts/shoes/berserk_boots.png"
+     }
+    },
+    "assn_boots": {
+     "layers": {
+      "main": "parts/shoes/assn_boots.png"
      }
     }
    }
@@ -348,6 +572,66 @@
       "main": "parts/weapon/hammer.png",
       "back": "parts/weapon/hammer.back.png"
      }
+    },
+    "craft_sword": {
+     "layers": {
+      "main": "parts/weapon/craft_sword.png",
+      "back": "parts/weapon/craft_sword.back.png"
+     }
+    },
+    "craft_hammer": {
+     "layers": {
+      "main": "parts/weapon/craft_hammer.png",
+      "back": "parts/weapon/craft_hammer.back.png"
+     }
+    },
+    "craft_dagger": {
+     "layers": {
+      "main": "parts/weapon/craft_dagger.png",
+      "back": "parts/weapon/craft_dagger.back.png"
+     }
+    },
+    "craft_staff": {
+     "layers": {
+      "main": "parts/weapon/craft_staff.png",
+      "back": "parts/weapon/craft_staff.back.png"
+     }
+    },
+    "craft_bow": {
+     "layers": {
+      "main": "parts/weapon/craft_bow.png",
+      "back": "parts/weapon/craft_bow.back.png"
+     }
+    },
+    "archer_bow": {
+     "layers": {
+      "main": "parts/weapon/archer_bow.png",
+      "back": "parts/weapon/archer_bow.back.png"
+     }
+    },
+    "sorc_staff": {
+     "layers": {
+      "main": "parts/weapon/sorc_staff.png",
+      "back": "parts/weapon/sorc_staff.back.png"
+     }
+    },
+    "priest_staff": {
+     "layers": {
+      "main": "parts/weapon/priest_staff.png",
+      "back": "parts/weapon/priest_staff.back.png"
+     }
+    },
+    "berserk_sword": {
+     "layers": {
+      "main": "parts/weapon/berserk_sword.png",
+      "back": "parts/weapon/berserk_sword.back.png"
+     }
+    },
+    "assn_dagger": {
+     "layers": {
+      "main": "parts/weapon/assn_dagger.png",
+      "back": "parts/weapon/assn_dagger.back.png"
+     }
     }
    }
   },
@@ -358,6 +642,11 @@
     "eyes": {
      "layers": {
       "main": "parts/face/eyes.png"
+     }
+    },
+    "anime": {
+     "layers": {
+      "main": "parts/face/anime.png"
      }
     }
    }

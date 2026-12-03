@@ -3291,7 +3291,7 @@ console.log(`PASS: ${CLASSES.length} hunters / ${CLASSES.length} classes, wander
     const g = createGame(); g.state.spawnTimer = -999; g.state.regionSpawn = {}; g.state.wanderers = [];
     const bz = g.state.hunters.find(h => h.classId === 'berserker'); g.state.hunters = [bz];
     Object.assign(bz, { x: C.x, z: C.z, hp: bz.maxHp, satiety: 100, stamina: 100, mood: 100, task: null, route: [], inTown: false, skillLevel: 5, spec: 'berserker_quake', statuses: {}, buffs: {} });
-    assert.equal(heroSkills(bz)[0].name, '弧光斬'); assert.equal(weaponItemOf(bz), 'berserk_axe'); assert.equal(EQUIPMENT[weaponItemOf(bz)].look.weapon, 'sword', 'berserker still holds a sword');
+    assert.equal(heroSkills(bz)[0].name, '弧光斬'); assert.equal(weaponItemOf(bz), 'berserk_axe'); assert.equal(EQUIPMENT[weaponItemOf(bz)].look.weapon, 'berserk_sword', 'berserker still holds a sword');
     // 目標在右邊(1 隻),左邊擠了 3 隻 → AI 朝左揮,右邊那隻打不到
     const lone = mkFoe('r1', C.x + 1.6, C.z), l1 = mkFoe('l1', C.x - 1.6, C.z), l2 = mkFoe('l2', C.x - 1.4, C.z + 0.8), l3 = mkFoe('l3', C.x - 1.4, C.z - 0.8);
     g.state.enemies = [lone, l1, l2, l3];

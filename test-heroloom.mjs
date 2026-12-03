@@ -117,7 +117,10 @@ test('every class recipe is valid: part ids exist, palette variants exist', () =
 });
 
 test('weapon part matches the weapon type; the unarmed traveler has none', () => {
-  const want = { bow: 'bow', staff: 'staff', holystaff: 'staff', sword: 'sword', axe: 'sword', dagger: 'dagger', hammer: 'hammer' };   // hammer: 2026-11-24 聖騎士戰錘
+  const want = {
+    archer: 'archer_bow', sorcerer: 'sorc_staff', priest: 'priest_staff', paladin: 'hammer',
+    berserker: 'berserk_sword', assassin: 'assn_dagger', darkknight: 'sword', warrior: 'sword',
+  };
   for (const classId of HEROLOOM_CLASSES) {
     const look = heroloomLook({ classId });
     if (classId === 'traveler') {
@@ -126,7 +129,7 @@ test('weapon part matches the weapon type; the unarmed traveler has none', () =>
       continue;
     }
     assert.ok(look.weaponType, classId + ' weaponType');
-    assert.equal(look.parts.weapon, want[look.weaponType], `${classId} weapon part`);
+    assert.equal(look.parts.weapon, want[classId], `${classId} weapon part`);
   }
 });
 
@@ -138,16 +141,18 @@ test('gear booleans change the look and the recipe signature', () => {
   assert.equal(geared.parts.cape, 'cape');
   assert.equal(geared.parts.shield, 'buckler');
   assert.notEqual(heroloomRecipeSig(geared), heroloomRecipeSig(plain));
-  // 武器 fine（DV2 equipment.weapon === true）不換武器圖，但會補披風
+  // 武器 fine（DV2 equipment.weapon === true）不換武器圖，但會保留職業披風/忍巾
   const fine = heroloomLook({ classId: 'assassin', equipment: { weapon: true } });
-  assert.equal(fine.parts.weapon, 'dagger');
-  assert.equal(fine.parts.cape, 'cape');
+  assert.equal(fine.parts.weapon, 'assn_dagger');
+  assert.equal(fine.parts.cape, 'assn_scarf');
 });
 
 test('gender f swaps short/spiky hair to the long silhouette', () => {
-  assert.equal(heroloomLook({ classId: 'archer', gender: 'f' }).parts.hair, 'long');
-  assert.equal(heroloomLook({ classId: 'archer', gender: 'm' }).parts.hair, 'short');
+  assert.equal(heroloomLook({ classId: 'archer', gender: 'f' }).parts.hair, 'anime_long');
+  assert.equal(heroloomLook({ classId: 'archer', gender: 'm' }).parts.hair, 'anime_short');
   assert.equal(heroloomLook({ classId: 'archer', gender: 'f' }).gender, 'f');
+  assert.equal(heroloomLook({ classId: 'warrior', gender: 'f' }).parts.hair, 'long');
+  assert.equal(heroloomLook({ classId: 'warrior', gender: 'm' }).parts.hair, 'short');
 });
 
 test('unknown class falls back safely, class ids with @ still resolve', () => {
