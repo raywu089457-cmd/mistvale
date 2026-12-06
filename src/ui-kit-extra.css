@@ -156,13 +156,6 @@
 #topbar .treasury b.res-tick{display:inline-block;animation:resTick .32s ease-out}
 @media(prefers-reduced-motion:reduce){#topbar .treasury b.res-tick{animation:none}}
 
-/* ── 手機直式：村莊名牌左邊新加的盾徽（約 20px）把文字欄擠到剩 43px，
-      「暮影村／村莊 Lv.1」斷成四行、上緣還超出頂欄。窄螢幕不顯示盾徽（旁邊已有大廳圖示），名稱不換行。 ── */
-@media(max-width:760px){
-  #topbar .town-badge::before{display:none}
-  #topbar .town-badge strong,#topbar .town-badge small{white-space:nowrap}
-}
-
 /* ── 橫幅標題與說明並排（委託等面板）：標題在左下、說明浮在右邊，讀起來是倒的。
       標題是橫幅直接子項的版型一律改成上下堆疊：標題在上、說明在下，靠左下對齊。 ── */
 .encounter-banner:has(>h3){flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:5px}
@@ -213,8 +206,6 @@
 /* ── 段落孤字：交易所橫幅的說明斷成「…拿到／材料。」，最後一行只剩兩三個字。
       面板內的說明段落一律用 pretty 斷行（瀏覽器不支援時維持原樣）。 ── */
 #modal p,#inspector p,#left-panel p{text-wrap:pretty}
-/* 橫幅說明最多兩行，pretty 對中文孤字沒作用（實測仍是 414px＋35px），改用 balance 平均分行。 */
-#modal .encounter-banner p{text-wrap:balance}
 
 /* ══ 面板關閉動畫：原本只有開啟有淡入，關閉是瞬間消失。
    純 CSS：display 用 allow-discrete 延後到淡出結束才切成 none；不支援的瀏覽器維持瞬間關閉。
@@ -224,11 +215,4 @@
   #modal-backdrop.hidden{opacity:0;pointer-events:none}
   #modal-backdrop #modal{transition:transform .12s ease-in}
   #modal-backdrop.hidden #modal{transform:translateY(6px) scale(.99)}
-}
-
-/* ══ 獵人詳情的立繪（桌機）：84×96 的像素圖被放大成 121×138（1.44 倍），非整數倍讓像素粗細不一，
-   人物在 180×273 的框裡也顯得小。改成整數 2 倍（168×192）；圖四周本來就有透明留白，用負邊距吃掉。══ */
-@media(min-width:761px){
-  #modal[data-type="hunter"] .detail-avatar>img{width:168px;height:192px;max-width:none;flex:0 0 auto;
-    margin:-16px -6px -10px;image-rendering:pixelated}
 }

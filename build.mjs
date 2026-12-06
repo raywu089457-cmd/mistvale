@@ -133,27 +133,11 @@ try{assetScript+=`window.PIXEL_ASSETS=window.PIXEL_ASSETS||{};window.PIXEL_ASSET
  const ui={};for(const f of uf.filter(f=>f.endsWith('.png')&&f!=='fx-mshots.png')){const id=f.slice(0,-4);
    ui[id]=await media(path.join(ud,f),`ui/${f}`);}
  assetScript+=`window.PIXEL_ASSETS.ui=${JSON.stringify(ui)};`;}
-// 2026-11 使用者:角色只用 HeroLoom → DV2/第 1 期紙娃娃包**不再出貨**(media/paperdoll/ 不再產生)。
-// 原檔留在 assets/paperdoll/,只有實驗面板(src/paperdoll-lab.js)與 ?doll=dv2 會去讀,現在那條路會直接找不到資料包。
-// 2026-11-13 六部位裝備真美術包(docs/PAPERDOLL-EQUIPMENT-6.md §5):assets/paperdoll-classes/ → media/paperdoll-classes/,
-// 同樣原樣複製、不內嵌。兩包格式相同;有這包時紙娃娃英雄優先用它(src/paperdoll-hero.js 的 base 優先序),沒有就退回上面那包。
-// 2026-11-13 使用者:遊戲不再讀這包(改用 assets/paperdoll-dv2)。只有設 DOLL_CLASSES_PACK=1 才照舊複製,給該包自己的工具用;遊戲端 base 永遠不選它。
-{const pdc=path.join(root,'assets/paperdoll-classes');let pcf=[];if(process.env.DOLL_CLASSES_PACK==='1')try{pcf=await fs.readdir(pdc);}catch{}
- pcf=pcf.filter(f=>/\.(png|json)$/.test(f));
- if(pcf.includes('paperdoll.json')){const dest=path.join(mediaDir,'paperdoll-classes');await fs.mkdir(dest,{recursive:true});
-  for(const f of pcf){await fs.copyFile(path.join(pdc,f),path.join(dest,f));external++;externalBytes+=(await fs.stat(path.join(pdc,f))).size;}
-  assetScript+=`window.PIXEL_ASSETS=window.PIXEL_ASSETS||{};window.PIXEL_ASSETS.paperdollClassesBase="media/paperdoll-classes/";`;}}
-// 2026-11 使用者:角色只用 HeroLoom → DV2 原創包 `assets/paperdoll-dv2/` **不再出貨**(media/paperdoll-dv2/ 不再產生)。
-// 原檔留在 repo,給 pipeline 工具、test-paperdoll.mjs 與 docs 比對用;遊戲端 ?doll=dv2 會找不到包、自動退回 HeroLoom。
-// 2026-11-14 騎乘(docs/PAPERDOLL.md §20):坐騎表 assets/mounts.json(pipeline/scripts/dv2fmt/gen_mounts.py 產生,約 3 KB)直接內嵌,
-// 紙娃娃與 ?doll=off 兩條繪製路徑、實驗面板都同步讀得到。
+// 2026-12-05:紙娃娃包(paperdoll / paperdoll-classes / paperdoll-dv2 / monsterdoll)已從 repo 移除,
+// 對應的 ?doll=dv2 / ?dv2lab=1 / ?mdoll=1 實驗路徑一併作廢,所以 build 不再有這幾段。
+// 2026-11-14 騎乘(docs/PAPERDOLL.md §20):坐騎表 assets/mounts.json 直接內嵌,
+// ?doll=off 繪製路徑與規範讀得到。
 {try{assetScript+=`window.PIXEL_ASSETS=window.PIXEL_ASSETS||{};window.PIXEL_ASSETS.mounts=${JSON.stringify(JSON.parse(await fs.readFile(path.join(root,'assets/mounts.json'),'utf8')))};`;}catch{}}
-// 2026-11-14 單層怪物紙娃娃(DV2 C2,docs/PAPERDOLL.md §21;pipeline/scripts/dv2fmt/build_monster_pack.py 產生):assets/monsterdoll/ → media/monsterdoll/,
-// 原樣複製、不內嵌。只有 ?mdoll=1 才會載(預設魔物仍畫 assets/monsters3)。
-{const mdd=path.join(root,'assets/monsterdoll');let mdf=[];try{mdf=(await fs.readdir(mdd)).filter(f=>/\.(png|json)$/.test(f));}catch{}
- if(mdf.includes('monsterdoll.json')){const dest=path.join(mediaDir,'monsterdoll');await fs.mkdir(dest,{recursive:true});
-  for(const f of mdf){await fs.copyFile(path.join(mdd,f),path.join(dest,f));external++;externalBytes+=(await fs.stat(path.join(mdd,f))).size;}
-  assetScript+=`window.PIXEL_ASSETS=window.PIXEL_ASSETS||{};window.PIXEL_ASSETS.monsterDollBase="media/monsterdoll/";`;}}
 // 2026-11-14 Heroloom 紙娃娃引擎(docs/HEROLOOM.md):assets/heroloom/(74 檔:character.json + parts/ 46 張 512×448 分層圖
 // + icons/ 23 張 32×32 + runtime/js/paperdoll.js + 授權檔)→ media/heroloom/,原樣複製不內嵌、不轉 webp:
 // 分層圖必須保留原始像素色,執行期才能做「6 色精確 RGB 對調」的調色盤換色(src/heroloom.js)。

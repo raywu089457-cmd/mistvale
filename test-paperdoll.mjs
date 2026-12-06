@@ -1259,12 +1259,13 @@ if (!fs.existsSync(kitData) || !fs.existsSync(kitJs)) {
       });
     }
     /* ---------------------------------------------------------- 單層怪物紙娃娃（docs/PAPERDOLL.md §21） */
-    {
+    // 2026-11-28: assets/monsterdoll/ 移出 repo（遊戲只有 ?mdoll=1 會載，build 也不出貨）。
+    // 這包是 pipeline/scripts/dv2fmt/build_monster_pack.py 產的，要驗就本機重生一份，沒包就整個區塊跳過。
+    if (fs.existsSync(path.join(root2, 'assets/monsterdoll/monsterdoll.json'))) {
       const MDIR = path.join(root2, 'assets/monsterdoll'), MP = path.join(MDIR, 'monsterdoll.json');
-      const M = fs.existsSync(MP) ? JSON.parse(fs.readFileSync(MP, 'utf8')) : null;
+      const M = JSON.parse(fs.readFileSync(MP, 'utf8'));
       const MON3 = fs.readdirSync(path.join(root2, 'assets/monsters3')).filter(f => f.endsWith('.json')).map(f => f.slice(0, -5)).sort();
       test('monster paperdoll: every species x 8 SEB_M actions x 4 dirs x every frame resolves to a non-empty cell', () => {
-        assert.ok(M, 'assets/monsterdoll/monsterdoll.json exists (pipeline/scripts/dv2fmt/build_monster_pack.py)');
         assert.deepEqual([...M.meta.species].sort(), MON3, 'one entry per assets/monsters3 species');
         let n = 0;
         for (const sp of MON3) {

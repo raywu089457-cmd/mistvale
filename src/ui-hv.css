@@ -26,9 +26,6 @@
   --hv-lock:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 12' shape-rendering='crispEdges'%3E%3Cpath fill='%23a79f90' d='M3 0h4v1h1v1h1v3H8V2H7V1H3v1H2v3H1V2h1V1h1zM0 5h10v7H0z'/%3E%3Cpath fill='%23231d18' d='M4 7h2v3H4z'/%3E%3C/svg%3E");
 }
 @media(max-width:760px),(max-height:520px){:root{--hv-tab-h:60px;--hv-hit:44px}}
-
-/* 工具類：描邊字、讀屏專用字 */
-.hv-outline{color:var(--hv-text);text-shadow:var(--hv-outline)}
 .hv-sr,#scroll-hint>span{position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;white-space:nowrap!important;padding:0!important;margin:-1px!important;border:0!important}
 
 /* 介面縮放：HUD 跟頂欄、面板一樣只往上放大，不縮小（縮到 75% 時 12px 的字只剩 9px，違反正文 ≥ 12px） */
@@ -395,14 +392,6 @@ html body #modal-content *{border-image:none!important}
 html body #modal-content :is(h2,h3,h4,strong){color:var(--hv-text);text-shadow:none!important}
 html body #modal-content :is(p,small,li){text-shadow:none!important}
 html body #modal-content :is(.modal-note,.wm-map-note,.tf-note,.stock-note){color:var(--hv-text-dim)!important}
-/* 標題橫幅插畫 → 一行標題＋說明，無插畫 */
-html body #modal-content .encounter-banner{background:none!important;border:0!important;border-bottom:1px solid var(--hv-line)!important;box-shadow:none!important;border-radius:0!important;
-  min-height:0!important;height:auto!important;max-height:none!important;padding:0 2px 10px!important;margin:0 0 12px!important;display:block!important;overflow:visible!important}
-html body #modal-content .encounter-banner::before,html body #modal-content .encounter-banner::after{content:none!important;display:none!important}
-html body #modal-content .encounter-banner>i{display:none!important}
-html body #modal-content .encounter-banner>*{position:static!important}
-html body #modal-content .encounter-banner h3{font:700 13px/1.4 var(--font-ui)!important;color:var(--hv-quest)!important;margin:0 0 4px!important;text-shadow:none!important}
-html body #modal-content .encounter-banner p{font:600 12px/1.55 var(--font-ui)!important;color:var(--hv-text-dim)!important;margin:0!important;max-width:none!important;text-shadow:none!important}
 html body #modal-content .encounter-banner :is(.pill,.chip,b,em){text-shadow:none!important}
 html body #modal[data-type=build] .encounter-banner{display:none!important}
 /* 通用卡：panel 底、1px 外邊、內縮 2px 再一圈低透明度亮線 */
@@ -449,14 +438,9 @@ html body #modal-content .bf-side.boss{border-color:#7c281c!important}
 html body #modal-content .bf-side b{color:#fff!important;text-shadow:none!important}
 html body #modal-content .bf-side.boss b{color:var(--hv-warn)!important}
 html body #modal-content .bf-vs{color:var(--hv-text-dim)!important;text-shadow:none!important}
-html body #modal-content .region-card{border-top:3px solid var(--biome,var(--hv-line))!important}
-/* 委託章節：時間軸連線與章節編號改成細線＋任務色，不用金漸層 */
-html body #modal-content .quest-step::after{background:var(--hv-line)!important;width:1px!important}
 html body #modal-content .quest-step.done::after{background:var(--hv-ok)!important}
-html body #modal-content .qs-num{background:var(--hv-ink-deep)!important;border:1px solid var(--hv-line-hi)!important;color:var(--hv-text-dim)!important;box-shadow:none!important;text-shadow:none!important}
 html body #modal-content .quest-step.current .qs-num{background:var(--hv-quest)!important;border-color:#000!important;color:#231d18!important}
 html body #modal-content .quest-step.done .qs-num{background:var(--hv-ok)!important;border-color:#000!important;color:#14200c!important}
-html body #modal-content .qs-tag{background:var(--hv-panel-2)!important;border:1px solid var(--hv-line)!important;color:var(--hv-text-dim)!important;border-radius:2px!important;box-shadow:none!important}
 html body #modal-content .qs-tag.current{border-color:var(--hv-quest)!important;color:var(--hv-quest)!important}
 html body #modal-content .qs-tag.done{border-color:var(--hv-ok)!important;color:var(--hv-ok)!important}
 html body #modal-content .qs-ready{background:var(--hv-btn-primary)!important;border:1px solid #000!important;color:#fff!important;border-radius:2px!important;box-shadow:none!important}
@@ -687,9 +671,6 @@ html body #modal .modal-title .hv-tool[data-badge]::after{content:attr(data-badg
   html body #modal .modal-title h2{padding-right:10px!important}
 }
 @media(max-width:400px){html body #modal .modal-title h2{padding-left:34px!important;padding-right:8px!important;letter-spacing:0}}
-
-/* ── 共通:一行摘要、一行次要說明、小標題(無金色豎線) ── */
-html body #modal-content .encounter-banner{display:none!important}
 html body #modal-content .hv-note{margin:0 2px 10px!important;font:600 12px/1.5 var(--font-ui)!important;color:var(--hv-text-dim)!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 html body #modal-content .hv-sumline{display:flex!important;flex-wrap:wrap;align-items:center;gap:4px 16px!important;padding:6px 10px!important;margin:0 0 10px!important;
   background:var(--hv-ink-deep)!important;border:1px solid var(--hv-line)!important;border-radius:2px!important;box-shadow:none!important;font:600 12px/1.4 var(--font-ui)!important;color:var(--hv-text-dim)!important}
@@ -749,9 +730,6 @@ html body #modal-content .hv-hcard .hc-hp{height:6px!important;margin:0 1px!impo
 html body #modal-content .hv-hcard .hc-btns{display:flex;gap:4px;margin-top:2px}
 html body #modal-content .hv-hcard .hc-btns .hv-btn{min-height:32px!important;padding:0 6px!important;font-size:13px!important}
 html body #modal-content .hv-hcard .hc-loc{flex:0 0 32px;width:32px;padding:0!important;display:grid!important;place-items:center}
-html body .hv-loc{display:block;width:16px;height:16px}
-html body .hv-loc::before{content:"";display:block;width:16px;height:16px;image-rendering:pixelated;
-  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath fill='%23000' d='M7 0h2v3h2v1h1v1h1v2h3v2h-3v2h-1v1h-1v1H9v3H7v-3H5v-1H4v-1H3V9H0V7h3V5h1V4h1V3h2z'/%3E%3Cpath fill='%23fff' d='M7 1h2v3h1v1h1v1h1v1h2v2h-2v1h-1v1h-1v1H9v2H7v-2H6v-1H5v-1H4V9H2V7h2V6h1V5h1V4h1zm0 5v1H6v2h1v1h2V9h1V7H9V6z'/%3E%3C/svg%3E") center/16px 16px no-repeat}
 @media(max-width:760px),(max-height:520px){
   html body #modal-content .hv-hcard .hc-btns .hv-btn{min-height:44px!important}
   html body #modal-content .hv-hcard .hc-loc{flex-basis:44px;width:44px}
@@ -813,7 +791,6 @@ html body #modal-content .hv-dlg-face .hv-face{width:84px;height:96px;image-rend
 html body #modal-content .hv-dlg-body{min-width:0;display:flex;flex-direction:column;gap:10px}
 html body #modal-content .hv-dlg-say{margin:0!important;font:600 15px/1.6 var(--font-ui)!important;color:#2a2622!important}
 html body #modal-content .hv-dlg-more{font:600 13px/1.5 var(--font-ui)!important;color:#5a5048!important}
-html body #modal-content .hv-dlg-steps{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px!important;margin:0!important;padding:0!important}
 html body #modal[data-kind=dialog] #modal-content .welcome-step{display:grid!important;grid-template-columns:24px 1fr;gap:8px;align-items:start;padding:8px!important;margin:0!important;
   background:#f4f2ea!important;border:1px solid #a9a493!important;border-radius:2px!important;box-shadow:none!important;color:#3a332c!important}
 html body #modal[data-kind=dialog] #modal-content .welcome-step .ws-num{display:grid;place-items:center;width:24px;height:24px;background:var(--hv-ink)!important;color:#fff!important;border:0!important;border-radius:2px;font:700 13px/1 var(--font-num)!important;box-shadow:none!important}
@@ -844,13 +821,7 @@ html body #modal[data-kind=dialog] #modal-content .hv-btn.cancel{background:#5a5
   html body #modal-content .hv-dlg-steps{grid-template-columns:1fr!important;grid-column:1/-1}
   html body #modal-content .hv-dlg .welcome-tips,html body #modal-content .hv-dlg .hv-dlg-acts{grid-column:1/-1}
 }
-/* 離線戰報開場句:同一種亮色說話框(炭黑面板裡只有這一句是「故事」) */
-html body #modal-content .hv-say{display:grid;grid-template-columns:64px 1fr;gap:10px;align-items:end;margin:8px 0 14px}
-html body #modal-content .hv-say-face{width:64px;height:72px;display:grid;place-items:end center;background:linear-gradient(180deg,#cfcabb,#b8b2a0)!important;border:2px solid #000;border-radius:2px;overflow:hidden}
 html body #modal-content .hv-say-face .hv-face{width:63px;height:72px;image-rendering:pixelated}
-html body #modal-content .hv-say-box{position:relative;padding:14px 12px 10px;background:var(--hv-dialog)!important;border:2px solid #000;border-radius:2px;box-shadow:inset 0 -2px 0 #c9c6b9}
-html body #modal-content .hv-say-name{position:absolute;left:10px;top:-12px;padding:2px 10px;background:var(--hv-ink)!important;border:2px solid #000;border-radius:2px;color:#fff!important;font:700 12px/16px var(--font-ui)!important;letter-spacing:.1em}
-html body #modal-content .hv-say-box p{margin:0!important;font:600 13px/1.6 var(--font-ui)!important;color:var(--hv-dialog-text)!important}
 /* 顧問頭像(HUD 左側)用同一張村長立繪 */
 html body #hv-advisor .next-step .ns-ic{overflow:hidden;place-items:end center!important;background:linear-gradient(180deg,#4a4038,#231d18)!important}
 html body #hv-advisor .next-step .ns-ic .hv-face{width:42px!important;height:48px!important;image-rendering:pixelated;margin-bottom:-6px;filter:none!important}
@@ -918,17 +889,8 @@ html body #modal-content .stock-sec{margin:0 0 6px!important;padding:0!important
 html body #modal-content .craft-grid{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important}
 @media(min-width:1100px){html body #modal-content .craft-grid{grid-template-columns:repeat(4,minmax(0,1fr))!important}}
 @media(max-width:760px){html body #modal-content .craft-grid{grid-template-columns:1fr!important}}
-html body #modal-content .craft-card{display:flex!important;flex-direction:column;gap:8px!important;padding:10px!important}
-html body #modal-content .craft-card .craft-heading{display:flex!important;align-items:center;gap:10px;margin:0!important}
-html body #modal-content .craft-card .craft-heading>i{display:grid!important;place-items:center;width:48px!important;height:48px!important;flex:0 0 48px;background:var(--hv-ink-deep)!important;border:1px solid #000!important;border-radius:2px;box-shadow:inset 0 0 0 1px var(--hv-line-hi)!important}
 html body #modal-content .craft-card .craft-heading>i [data-icon],html body #modal-content .craft-card .craft-heading>i [data-icon] :is(canvas,img){width:32px!important;height:32px!important}
-html body #modal-content .craft-card h3{font:700 14px/1.3 var(--font-ui)!important;color:#fff!important;margin:0!important}
-html body #modal-content .craft-card .craft-heading small{font:600 12px/1.4 var(--font-ui)!important;color:var(--hv-text-dim)!important}
-html body #modal-content .craft-card>p{margin:0!important;font:600 12px/1.5 var(--font-ui)!important;color:var(--hv-text-dim)!important}
 html body #modal-content .craft-card .cost{display:flex!important;flex-wrap:wrap;gap:4px 10px!important;background:none!important;border:0!important;padding:0!important;margin:0!important}
-html body #modal-content .craft-card .craft-meta{font:600 12px/1.4 var(--font-ui)!important;color:var(--hv-text-dim)!important;background:none!important;border:0!important;padding:0!important;margin:0!important}
-html body #modal-content .craft-card .craft-meta b{color:var(--hv-ok)!important}
-html body #modal-content .craft-card .craft-buttons{display:flex!important;gap:6px;margin-top:auto!important}
 html body #modal-content .craft-card .pixel-button{min-height:36px}
 html body #modal-content .craft-card>.pixel-button{margin-top:auto!important}
 html body #modal-content .craft-card .craft-buttons .pixel-button:first-child{flex:1 1 auto}
@@ -967,19 +929,7 @@ html body #modal-content .cheat-grid .pixel-button small{font:600 12px/1.3 var(-
 
 /* ── E 委託:時間軸卡片,目前章節用任務色細框(不用金色左豎線) ── */
 html body #modal-content .quest-step{border-left-width:1px!important}
-html body #modal-content .quest-step::before{content:none!important}
 html body #modal-content .quest-step.current{border-color:var(--hv-quest)!important}
-html body #modal-content .quest-step h3{font:700 14px/1.3 var(--font-ui)!important;color:#fff!important}
-html body #modal-content .quest-step p{font:600 12px/1.5 var(--font-ui)!important;color:var(--hv-text-dim)!important}
-html body #modal-content .qs-reward{background:none!important;border:0!important;padding:0!important}
-html body #modal-content .qs-reward small{color:var(--hv-text-dim)!important}
-html body #modal-content .qs-reward>span{color:var(--hv-gold)!important;background:none!important;border:0!important}
-
-/* ── E 世界地圖／地區詳情 ── */
-html body #modal-content .world-map-header{display:flex!important;align-items:center;gap:6px;margin:0 0 10px!important;padding:0!important;font:700 13px/1 var(--font-ui);color:#fff}
-html body #modal-content .world-map-header>span{margin-right:auto}
-html body #modal-content .region-card h3{font:700 14px/1.3 var(--font-ui)!important;color:#fff!important}
-html body #modal-content .region-card small{font:600 12px/1.4 var(--font-ui)!important;color:var(--hv-text-dim)!important}
 html body #modal-content :is(.region-card .rg-risk,.rd-risk){color:var(--hv-gold)!important;font-style:normal}
 html body #modal-content .region-detail .rd-head h3{font:700 16px/1.3 var(--font-ui)!important;color:#fff!important}
 html body #modal-content .region-detail .rd-desc{font:600 13px/1.6 var(--font-ui)!important;color:var(--hv-text-dim)!important}
@@ -994,10 +944,6 @@ html body #modal-content .rd-loot b{color:var(--hv-gold)!important}
 html body #modal-content .hunter-detail .detail-avatar{background:linear-gradient(180deg,#3a3430,#1a1714)!important;border:1px solid #000!important;border-radius:2px!important;box-shadow:inset 0 0 0 1px var(--rarity,var(--hv-line))!important}
 html body #modal-content .hunter-detail .detail-avatar img{image-rendering:pixelated}
 html body #modal-content .hunter-detail .detail-avatar h3{font:700 15px/1.3 var(--font-ui)!important;color:#fff!important}
-html body #modal-content .detail-header strong{font:700 14px/1.3 var(--font-ui)!important;color:#fff!important}
-html body #modal-content .detail-header span{color:var(--hv-quest)!important;font:600 12px/1.4 var(--font-ui)!important}
-html body #modal-content .need-row label{font:600 12px/1.4 var(--font-ui)!important;color:var(--hv-text-dim)!important}
-html body #modal-content .equipment-row>span{background:var(--hv-panel)!important;border:1px solid var(--hv-line)!important;border-radius:2px!important;color:var(--hv-text)!important;box-shadow:none!important}
 html body #modal-content .equipment-row>span.no{color:var(--hv-text-dim)!important}
 /* 一張卡一顆主按鈕:修煉(最常用,隨時可做)＝整排主色鈕;學習技能／強化裝備／轉世＝下方一排小的次要鈕 */
 html body #modal-content .hunter-actions{display:flex!important;flex-direction:column!important;gap:8px!important;margin-top:12px!important}
@@ -1005,14 +951,7 @@ html body #modal-content .hunter-actions .pixel-button{display:flex!important;fl
 html body #modal-content .hunter-actions .pixel-button>[data-icon]{width:20px!important;height:20px!important;min-width:20px!important;flex:none}
 html body #modal-content .hunter-actions .pixel-button>span{display:flex;flex-direction:column;min-width:0;font:700 13px/1.25 var(--font-ui)!important}
 html body #modal-content .hunter-actions .pixel-button small{display:block;font:600 12px/1.3 var(--font-ui)!important;color:rgba(255,255,255,.75)!important}
-html body #modal-content .hunter-actions .hv-act-main{width:100%;min-height:48px!important;justify-content:center;padding:6px 16px!important}
-html body #modal-content .hunter-actions .hv-act-main>span{align-items:flex-start}
-html body #modal-content .hunter-actions .hv-act-sub{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-html body #modal-content .hunter-actions .hv-act-s{min-height:44px!important;padding:4px 8px!important;gap:6px}
-html body #modal-content .hunter-actions .hv-act-s small{display:flex!important;flex-wrap:nowrap;align-items:baseline;white-space:nowrap;overflow:hidden;min-width:0}
 html body #modal-content .hunter-actions .hv-act-s small :is(.hv-w,.hv-k){font-style:normal}
-html body #modal-content .hunter-actions .hv-act-s small .hv-w{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;margin-right:.35em}
-html body #modal-content .hunter-actions .hv-act-s small .hv-k{flex:none;color:#fff}
 html body #modal-content .hunter-actions .hv-act-s.ready{outline:2px solid var(--hv-ok);outline-offset:-3px}
 
 /* ── E 說明 ── */
@@ -1035,7 +974,6 @@ html body #modal-content .offline-actions .pixel-button{min-width:200px;min-heig
 /* ── E 地下城／競技場:狀態列與控制列 ── */
 html body #modal-content .encounter-status{font:700 13px/1.4 var(--font-ui)!important;color:var(--hv-quest)!important;padding:8px 10px!important;margin:0 0 8px!important}
 html body #modal-content .encounter-facts{font:600 12px/1.5 var(--font-ui)!important;color:var(--hv-text-dim)!important;margin:0 0 10px!important;background:none!important;border:0!important;padding:0 2px!important;box-shadow:none!important}
-html body #modal-content .dungeon-controls{display:flex!important;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px!important;padding:8px 10px!important;background:var(--hv-ink-deep)!important;border:1px solid var(--hv-line)!important;border-radius:2px!important;box-shadow:none!important}
 html body #modal-content .floor-pick{display:flex!important;align-items:center;gap:6px;font:600 12px/1 var(--font-ui);color:var(--hv-text-dim)}
 html body #modal-content .floor-pick b{color:#fff;font:700 13px/1 var(--font-ui)}
 html body #modal-content .encounter-actions{background:none!important;border:0!important;box-shadow:none!important}
@@ -1162,13 +1100,7 @@ html body #modal-content .visitor-card .pixel-button.gold:disabled{background:va
 /* 4 世界地圖區域卡:風景圖是卡片內一塊 2:1 內容圖(1px 邊線、置中、不出血),順序＝標題 → 圖 → 資訊 → 按鈕 */
 html body #modal-content .region-card .region-art{display:block!important;position:relative;width:min(100%,200px)!important;height:auto!important;aspect-ratio:2/1;margin:2px auto!important;
   background-size:cover;background-position:center;background-repeat:no-repeat;image-rendering:pixelated;border:1px solid var(--hv-line)!important;border-radius:0!important;box-shadow:none!important;opacity:1;filter:none}
-html body #modal-content .region-card .region-art::after{content:none!important;display:none!important}
-html body #modal-content .region-card:hover .region-art{filter:none}
-html body #modal-content .region-card .rg-head{order:1;justify-content:flex-start!important}
-html body #modal-content .region-card .region-art{order:2}
-html body #modal-content .region-card .rg-meta{order:3;justify-content:space-between!important}
 html body #modal-content .region-card .rg-exp{order:4}
-html body #modal-content .region-card>div:last-child{order:5}
 @media(max-width:760px){html body #modal-content .region-card .region-art{width:min(100%,160px)!important}}
 /* 4 地區詳情:風景圖縮成標題左側的一塊 2:1 內容圖(桌機 200x100;手機 144x72),與標題並排,不佔整列高度 */
 html body #modal-content .region-detail:has(.region-detail-art){display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:14px;align-items:center}
@@ -1396,9 +1328,6 @@ html body #inspector .inspect-actions .inspect-done{flex:1 1 140px}
 }
 @media(max-width:340px){html body #modal-content .hv-hgrid{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
 @media(min-width:761px) and (max-height:520px){html body #modal-content .hv-hgrid{grid-template-columns:repeat(6,minmax(0,1fr))!important}}
-
-/* ── 缺口 11：對比 ≥ 4.5:1 ── */
-:root{--hv-btn-disabled-text:#a79f90}
 html body #modal-content .hunter-actions .pixel-button small,html body #modal-content .hunter-actions .hv-act-s small :is(.hv-w,.hv-k){color:#fff!important;opacity:1!important}
 html body #modal-content .cx-card.unknown :is(.cx-nm,.cx-stats,.cx-stats span,.cx-lore,.cx-drop.unknown-drop){color:#a89c82!important}
 html body #modal-content .diff-gate.short,html body #modal-content small.diff-gate.short{color:#ff8a76!important}
@@ -1456,11 +1385,8 @@ html body #modal-content :is(.region-card .hv-i>span,.craft-card .hv-max>span:fi
   box-shadow:inset 0 1px 0 #ffe7a3,inset 0 -2px 0 #a5781c;color:#231d18;font:700 14px/1 var(--font-num);text-shadow:none}
 html body #modal-content :is(.region-card .hv-i:hover>span,.craft-card .hv-max:hover:not(:disabled)>span:first-child){background:#f2c95a}
 html body #modal-content .craft-card .pixel-button.hv-max:not(:disabled),html body #modal-content .craft-card .pixel-button.hv-max:not(:disabled):hover,html body #modal-content .craft-card .pixel-button.hv-max:not(:disabled):active{background:none!important;border:0!important;box-shadow:none!important;transform:none!important;filter:none!important}
-html body #modal-content .region-card .rg-head{padding-right:34px}
 html body #modal-content .craft-card:has(.hv-max) .craft-heading{padding-right:34px}
-html body #modal-content .region-card .rg-act{display:flex}
 html body #modal-content .region-card .rg-act>.pixel-button{flex:1 1 auto;width:100%;min-height:36px}
-html body #modal-content .craft-card .craft-buttons{display:flex!important}
 html body #modal-content .craft-card .craft-buttons>.pixel-button:not(.hv-max){flex:1 1 auto;width:100%}
 /* 交易列：− 鈕群（−10／−1／＋1）＝小方鈕，收購 +10 是唯一滿寬主按鈕 */
 html body #modal-content .trade-row.hv-item .tr-step{gap:4px}
@@ -1685,8 +1611,6 @@ html body .z1-subtabs[hidden]{display:none!important}
 html body #modal[data-mode=C] .z1-subtabs{margin:0 10px;background:#49413e}
 html body #modal[data-mode=C] .z1-subtabs .z1-subtab{flex:1 1 0;min-height:30px;background:#49413e;color:#cfc6c1;border:0;font:700 14px/1 var(--font-ui);padding:0 4px}
 html body #modal[data-mode=C] .z1-subtabs .z1-subtab.on{background:#ab9892;color:#241d1b}
-/* D 滿寬暗帶(新獵人到訪)：先給外殼，內容之後由別的代理做 */
-html body .z1-band{position:fixed;left:0;right:0;top:50%;transform:translateY(-50%);z-index:41;background:#1c1a19;border-top:1px solid #6c675f;border-bottom:1px solid #6c675f;box-shadow:0 -3px 0 #1c1a19,0 -4px 0 #4b4741,0 3px 0 #1c1a19,0 4px 0 #4b4741;padding:16px calc(12px + var(--z1-sar)) 16px calc(12px + var(--z1-sal))}
 html body #modal-backdrop[data-mode=D]{z-index:40!important;background:rgba(0,0,0,.56)!important;align-items:center!important;padding:0!important}
 html body #modal-backdrop[data-mode=D] #modal{width:100%!important;max-width:none!important;height:auto!important;max-height:none!important;background:#1c1a19!important;border:0!important;border-top:1px solid #6c675f!important;border-bottom:1px solid #6c675f!important;border-radius:0!important;box-shadow:0 -3px 0 #1c1a19,0 -4px 0 #4b4741,0 3px 0 #1c1a19,0 4px 0 #4b4741!important}
 html body #modal-backdrop[data-mode=D] .modal-title{display:none!important}
@@ -2008,23 +1932,9 @@ html body #modal[data-mode=A] .z1-subtab[data-badge]::after{content:attr(data-ba
 /* ═══ Z2A-3 新獵人到訪(D 暗帶 #modal[data-type=visitors]；規格 j) ═══ */
 html body #modal-backdrop[data-mode=D] #modal #modal-content{background:none!important;border:0!important;margin:0!important;padding:14px 12px 16px!important;overflow:visible!important;max-height:none!important}
 html body #modal-backdrop[data-mode=D] #modal :is(#modal-foot,#scroll-hint,#scroll-hint-up){display:none!important}
-html body .z2-band{display:flex;flex-direction:column;align-items:center;gap:8px;max-width:520px;margin:0 auto;color:var(--hv-text)}
-html body .z2-band-t{margin:0!important;font:700 22px/1.2 var(--font-ui)!important;letter-spacing:0;color:var(--hv-text)!important;text-shadow:0 2px 0 #000!important}
-html body .z2-vcards{display:flex;align-items:flex-end;justify-content:center;gap:12px;min-height:158px}
-html body .z2-vcard{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;width:84px;padding:0 0 4px;overflow:hidden;isolation:isolate;cursor:pointer;color:#fff;
-  background:#1b1714;border:2px solid color-mix(in srgb,var(--rarity) 70%,#000);border-radius:2px;font:inherit}
-html body .z2-vcard::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(180deg,color-mix(in srgb,var(--rarity) 42%,#1b1714) 0,#1b1714 70%)}
 html body .z2-vcard.on{width:118px;border-color:var(--rarity);box-shadow:0 0 0 1px #000,0 0 12px color-mix(in srgb,var(--rarity) 55%,transparent)}
-html body .z2-vcard .z2-vr{align-self:flex-start;padding:3px 0 0 5px;font:italic 700 12px/1.3 var(--font-ui);color:var(--rarity);text-shadow:0 1px 0 #000}
-html body .z2-vcard img{width:100%;max-width:72px;height:84px;object-fit:contain;image-rendering:pixelated}
-html body .z2-vcard.on img{max-width:100px;height:118px}
-html body .z2-vcard .z2-vn{padding:0 3px;font:700 13px/1.3 var(--font-ui);color:#fff;text-shadow:0 1px 0 #000;white-space:nowrap}
-html body .z2-vcard:hover{filter:brightness(1.12)}
-html body .z2-band-p{margin:0;text-align:center;font:600 13px/1.6 var(--font-ui);color:var(--hv-text)}
-html body .z2-band-s{font-size:12px;color:var(--hv-text-dim)}html body .z2-band-s .no{color:#d08080}
-html body .z2-band-btns{display:flex;gap:14px;justify-content:center;width:100%}
+html body .z2-vcard.on img{max-width:100px;height:118px}html body .z2-band-s .no{color:#d08080}
 html body .z2-band-btns .pixel-button{flex:0 1 130px;min-width:110px;height:44px;min-height:44px!important;font:700 18px/1 var(--font-ui)!important;letter-spacing:.06em;display:inline-flex;align-items:center;justify-content:center}
-html body .z2-band-all{background:none!important;border:0!important;box-shadow:none!important;min-height:44px;padding:0 12px;color:var(--hv-gold)!important;font:600 13px/1 var(--font-ui);text-decoration:underline;cursor:pointer}
 @media(max-height:520px){
   html body #modal-backdrop[data-mode=D] #modal #modal-content{padding:8px 12px 10px!important}
   html body .z2-band{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:16px;row-gap:4px;max-width:none;align-items:center}
@@ -2583,8 +2493,6 @@ html body #modal[data-type=hunter] .gear-hint{margin:2px 2px 4px;font:600 12px/1
 html body #modal-content .gear-store-row{z-index:0}
 html body #modal-content .gear-store-row .z2b-act{flex-direction:row!important;flex-wrap:wrap;align-items:center}
 html body #modal-content .gear-store-row .z2b-act .pixel-button{min-height:36px!important;min-width:0!important;padding:0 10px!important;font:700 13px/1 var(--font-ui)!important}
-html body #modal-content .gear-store-who{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-html body #modal-content .gear-store-who select{min-height:36px;max-width:100%;background:#1e1b17;color:var(--hv-text);border:1px solid #4a4540;font:700 13px/1 var(--font-ui);padding:0 6px}
 html body #modal-content .gear-store-empty{opacity:.85}
 /* 2026-11-16 裝備經濟:手機上倉庫列的說明(售價/分解)不要被壓成一行一個字 → 說明獨占一列,按鈕換到下一列 */
 @media(max-width:560px){
@@ -2639,11 +2547,6 @@ html body #modal-content .z2c-foe-stat small.no{color:#ec8a7a}
 /* 2026-11-17 交易所:多的材料賣給行商 */
 .trade-row .tr-sell{display:flex;flex-direction:column;align-items:center;gap:1px;line-height:1.2}
 .trade-row .tr-sell small{display:block;font-size:var(--fs-tiny);color:#e5c47f}
-/* 2026-11-19：每張交易卡在 390px 手機只有 113px 寬，三顆步進鈕擠一列時每顆只剩 29–36px（<44 觸控下限）。
-   改成兩列：−10／− 一列，＋ 獨占第二列滿寬。按鈕高仍是 44，寬度 49.5／103 都 ≥44。 */
-/* 2026-11-19：390px 手機每張交易卡只有 113px 寬，三顆步進鈕擠一列時每顆只剩 29–36px（<44 觸控下限）。
-   拆成兩列：−10／− 一列、＋ 自己一列，三顆都約 54px 寬（≥44）而「＋」不會變成滿寬主鈕（滿寬只有「收購 +10」與「持續收購」）。 */
-@media(max-width:760px){html body #modal-content .trade-row.z2b-cell .tr-step{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .gear-store-row .gs-n{font-style:normal;margin-left:6px;color:#e5c47f;font-family:var(--font-num)}   /* 2026-11-17 倉庫同樣的裝備疊成一列 */
 @media(max-width:760px){html body #modal[data-type=difficulty] .difficulty-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}html body #modal[data-type=difficulty] .difficulty-card{padding:12px 6px!important}html body #modal[data-type=difficulty] .difficulty-card .diff-stats{font-size:var(--fs-tiny)}}   /* 2026-11-17 手機難度卡兩欄(原本一欄一張 293px,五張要滑很久) */
 @media(max-width:760px){html body #modal[data-type=hunter] .z2-row{grid-template-columns:40px minmax(0,1fr)}html body #modal[data-type=hunter] .z2-row>:is(button,.pixel-button){grid-column:1/-1;width:100%}}   /* 2026-11-18 手機:技能/強化列的按鈕換到下一行,說明欄才不會窄到「費/用」直排 */
@@ -2660,10 +2563,7 @@ html body .z2-id-l .z2-promo-chip{display:inline-flex!important;align-items:cent
 html body .z2-id-l .z2-promo-chip:hover{background:#4c8239}
 /* 2026-11-19：觸控裝置上這顆 chip 只有 26px 高（<44 熱區下限），放大到 44 但維持膠囊外觀 */
 @media(pointer:coarse){html body .z2-id-l .z2-promo-chip{height:44px!important;min-height:44px!important;padding:0 12px!important}}
-html body .z2-id-l .z2-promo-chip .inline-icon{width:14px;height:14px;min-width:14px;min-height:14px}
-
-/* 2026-11-18 世界地圖區域列:主要掉落 */
-html body .z2c-r-name .z2c-drops{display:flex;align-items:center;flex-wrap:nowrap;gap:8px;white-space:nowrap;overflow:hidden}html body .z2c-r-name .z2c-drops .zd{display:inline-flex;align-items:center;gap:2px}html body .z2c-r-name .z2c-drops .inline-icon{width:14px;height:14px;min-width:14px;min-height:14px;flex:0 0 14px}
+html body .z2-id-l .z2-promo-chip .inline-icon{width:14px;height:14px;min-width:14px;min-height:14px}html body .z2c-r-name .z2c-drops .zd{display:inline-flex;align-items:center;gap:2px}html body .z2c-r-name .z2c-drops .inline-icon{width:14px;height:14px;min-width:14px;min-height:14px;flex:0 0 14px}
 @media(max-width:420px){html body .z2c-r-name .z2c-drops .zd:nth-child(3){display:none}}
 
 /* 2026-11-18 隊伍挑選列:攻/防圖示框原本被撐成 32px,「攻 ␣␣ 🗡 210 防」標籤離數字遠、離前一個數字近 */
@@ -3168,11 +3068,9 @@ html body #modal-content .eq-row.cant{opacity:.62;border-style:dashed!important}
 html body #modal-content .eq-row .eq-tag{font:700 12px/1.2 var(--font-ui);font-style:normal;padding:1px 6px;border:1px solid}
 html body #modal-content .eq-row .eq-tag.ok{color:#b8f08c;background:#243c1b;border-color:#4f8a3a}
 html body #modal-content .eq-row .eq-tag.no{color:#ff9c8a;background:#4a1c16;border-color:#9a3a2c}
-html body #modal-content .eq-cmps{display:flex;flex-wrap:wrap;gap:4px}
 html body #modal-content .eq-cmp{font:700 12px/1.3 var(--font-num);font-style:normal;padding:0 6px;border:1px solid #4a4138;background:#1d1815;color:var(--hv-text-dim)}
 html body #modal-content .eq-cmp.up{color:#b8f08c;border-color:#4f8a3a}
 html body #modal-content .eq-cmp.down{color:#ff9c8a;border-color:#9a3a2c}
-html body #modal-content .eq-val{opacity:.8}
 html body #modal-content .eq-empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:22px 14px;margin:0 0 10px;text-align:center;background:#161211;border:1px dashed #4a4138;color:var(--hv-text)}
 html body #modal-content .eq-empty .inline-icon{width:40px;height:40px;opacity:.8}
 html body #modal-content .eq-empty b{font:700 16px/1.3 var(--font-ui)}

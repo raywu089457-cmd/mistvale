@@ -6,9 +6,6 @@ import {sfx,sfxMuted,ambientSet,ambientRain} from './sfx.js';
 import {UI_ICONS} from './ui-icons.js';   // T-ui: PixelLab 產的圖示（存在才覆蓋）
 import {REGION_MONSTERS,MONSTER_NAME,MONSTER_LORE} from './lore.js';
 import {createPixelWorld,drawPortrait,buildingDataURL,MAP_PALETTE,MAP_ACCENT,monsterPortrait} from './pixel-world.js';
-import {mountTmwPuppet} from './tmw-puppet.js';
-import {mountHeroLoomLab} from './heroloom-lab.js';  // ?loom=1 HeroLoom 紙娃娃實驗面板(docs/HEROLOOM.md)
-import {mountPaperdollLab} from './paperdoll-lab.js';  // ?dv2lab=1 DV2 紙娃娃詳細面板(32 組動作姿勢、性別、石化、帽子、新武器;docs/DV2-PHASE6.md)
 import {academySkillMult,AFFINITY,BUILDINGS,CLASSES,RARITIES,TRAITS,MATERIALS,PRODUCTS,RECIPES,GEAR_TIERS,gearAt,DIFFICULTIES,PILOT_ATTACK,SKILLS,SAVE_KEY,MERCHANT,EQUIPMENT,EQUIP_SLOTS,gearItemView,recipeItemId,canWield,WEAPON_TYPES,CLASS_WEAPON_TYPES,REALTIME} from './pixel-data.js';
 import {isRealNight,agoText,waitText,playTimeText} from './real-clock.js';   // 2026-11-26 拿掉遊戲內日夜:需要白天黑夜/「天」的地方改看真實時間
 import {tipAttr,initTips} from './ui-tip.js';   // Z2A:迷你視窗 tooltip(給任何面板用:元素加 ${tipAttr({name,grade,icon,stars,level,stats,lines})},說明見 ui-tip.js 開頭)
