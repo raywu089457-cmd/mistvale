@@ -285,9 +285,7 @@ def build_rotated_weapon(ref_name, grid, u0, v0, smear_cfg, ramp_steps, spark_co
         hand, ang = an["hand"], an["weaponAngle"]
         cm = np.zeros((CH, CW, 4), np.uint8)
         cb = np.zeros((CH, CW, 4), np.uint8)
-        if an["smear"] and (act, i) in smear_cfg:
-            smear_target = cb if back_n > main_n else cm
-            draw_smear(smear_target, hand, smear_cfg[(act, i)], ramp_steps, spark_col)
+        # Attack slash smears removed (runtime VFX handles attack effects).
         body_target = cm if main_n > 0 else cb
         stamp_rotated(body_target, tmpl, tu0, tv0, hand, ang)
         if extra_fn:
@@ -404,10 +402,22 @@ def make_archer():
     bow_str_map = {"#e0b874": PAL["W"], "#b88248": PAL["Z"], "#3e1a1c": PAL["O"]}
     bow_m = np.zeros((SH, SW, 4), np.uint8)
     bow_b = np.zeros((SH, SW, 4), np.uint8)
+    # Replace vendor bow's smear frames (attack[2..3]) with clean bow frames shifted to the same hand anchor.
+    atk_row = spec["actions"]["attack"]["row"] * CH
+    bow_clean_src = {
+        ("attack", 2): ((slice(atk_row, atk_row + CH), slice(5 * CW, 6 * CW)), 5, -3),
+        ("attack", 3): ((slice(atk_row, atk_row + CH), slice(4 * CW, 5 * CW)), 0, 1),
+    }
     for act, i, y0, x0 in for_each_frame():
         sl = (slice(y0, y0 + CH), slice(x0, x0 + CW))
-        cm = remap_cell(bm[sl], bow_limb_map)
-        cb = remap_cell(bb[sl], bow_str_map)
+        if (act, i) in bow_clean_src:
+            src_sl, dx, dy = bow_clean_src[(act, i)]
+            src_m = translate_cell(bm[src_sl], dx, dy)
+            src_b = translate_cell(bb[src_sl], dx, dy)
+        else:
+            src_m, src_b = bm[sl], bb[sl]
+        cm = remap_cell(src_m, bow_limb_map)
+        cb = remap_cell(src_b, bow_str_map)
         # Sculpt flared golden-leaf recurve wingtips on top/bottom bow tips
         ys, xs = np.nonzero(cm[..., 3])
         if len(xs):
@@ -850,7 +860,7 @@ def make_assassin():
 
     shadow_ramp = [(1.4, "M"), (2.8, "V"), (4.8, "n"), (6.8, "k"), (8.2, "F")]
     dg_m, dg_b = build_rotated_weapon(
-        "dagger", T.ASSN_DAGGER_GRID, 4, 4, SMEAR_DAGGER, shadow_ramp, "F", extra_fn=assn_thrust_flash
+        "dagger", T.ASSN_DAGGER_GRID, 4, 4, SMEAR_DAGGER, shadow_ramp, "F"
     )
 
     return {
@@ -875,7 +885,7 @@ def build(dest):
         p = dest / "parts" / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         assert a.shape == (SH, SW, 4), f"{rel}: bad shape {a.shape}"
-        assert (a[..., 3] > 0).any(), f"{rel}: empty sheet"
+        assert (a[..., 3] > 0).any() or (rel.startswith("weapon/") and rel.endswith(".back.png")), f"{rel}: empty sheet"
         Image.fromarray(a, "RGBA").save(p, optimize=True)
     print(f"wrote {len(parts)} original anime starter sheets under {dest.relative_to(ROOT) if dest.is_relative_to(ROOT) else dest}/parts")
     return parts

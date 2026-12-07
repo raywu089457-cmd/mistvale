@@ -280,13 +280,78 @@ export function hasLiveFx(id) {
   return !!LIVE_FX_MODS[id];
 }
 
+// Per-class basic-attack blade/arc VFX replacing the removed static sprite smears.
+// Rendered via live 60 FPS 3D-terrain-aware pixelfx modules (melee/sword-slash-iso & melee/thrust-iso),
+// with craft-tier (精鐵) cyan aether palettes and class-specific starter palettes.
+const CRAFT_CYAN_PAL = Object.freeze(['#10306e', '#1478d4', '#2ee0ff', '#62e8ff', '#8ff4ff', '#e0fdff', '#ffffff']);
+const CRAFT_CYAN_SPARKS = Object.freeze(['#ffffff', '#e0fdff', '#8ff4ff', '#2ee0ff']);
+const CRAFT_CYAN_ORB_PAL = Object.freeze(['#081632', '#10306e', '#145ea8', '#1c9ae0', '#2ee0ff', '#8ff4ff', '#e0fdff', '#ffffff']);
+const CRAFT_SILVER_ORB_PAL = Object.freeze(['#10203a', '#1e3c68', '#3c6ca8', '#6ca8dc', '#9cd4f4', '#ccf0ff', '#eefaff', '#ffffff']);
+
+const BASIC_ATTACK_FX = Object.freeze({
+  berserker: Object.freeze({
+    fxId: 'melee/sword-slash-iso',
+    scale: 0.92,
+    critScale: 1.08,
+    palette: Object.freeze(['#2a1014', '#6b1c1e', '#b83024', '#e85a3c', '#ff9a6a', '#ffe4d0', '#ffffff']),
+    sparks: Object.freeze(['#fff6c0', '#ffd462', '#ff7630', '#c8281c']),
+    craftPalette: CRAFT_CYAN_PAL,
+    craftSparks: CRAFT_CYAN_SPARKS,
+  }),
+  paladin: Object.freeze({
+    fxId: 'melee/sword-slash-iso',
+    scale: 0.92,
+    critScale: 1.08,
+    palette: Object.freeze(['#4a2408', '#8c4e12', '#d08a22', '#f2be44', '#ffe480', '#fff7d4', '#ffffff']),
+    sparks: Object.freeze(['#ffffff', '#fff6b8', '#f6cf54', '#dc9620']),
+    craftPalette: CRAFT_CYAN_PAL,
+    craftSparks: CRAFT_CYAN_SPARKS,
+  }),
+  assassin: Object.freeze({
+    fxId: 'melee/thrust-iso',
+    scale: 0.8,
+    critScale: 0.94,
+    palette: Object.freeze(['#141028', '#2a1c54', '#1f6452', '#38b880', '#84ebb6', '#dcfff2', '#ffffff']),
+    craftPalette: CRAFT_CYAN_PAL,
+  }),
+  sorcerer: Object.freeze({
+    fxId: 'projectiles/magic-missile-iso',
+    projectile: true,
+    scale: 0.92,
+    critScale: 1.08,
+    palette: Object.freeze(['#140a26', '#2b1252', '#481c88', '#6b2cc0', '#9a48ec', '#c684ff', '#ecc8ff', '#ffffff']),
+    craftPalette: CRAFT_CYAN_ORB_PAL,
+  }),
+  priest: Object.freeze({
+    fxId: 'projectiles/magic-missile-iso',
+    projectile: true,
+    scale: 0.92,
+    critScale: 1.08,
+    palette: Object.freeze(['#2c1406', '#5c2e0c', '#985816', '#d08a22', '#f2be44', '#ffe480', '#fff7d4', '#ffffff']),
+    craftPalette: CRAFT_SILVER_ORB_PAL,
+  }),
+  warrior: Object.freeze({ fxId: 'melee/sword-slash-iso', scale: 0.9, critScale: 1.05 }),
+  darkknight: Object.freeze({ fxId: 'melee/sword-slash-iso', scale: 0.92, critScale: 1.08 }),
+});
+
+export function basicAttackFxSpec(cls, { craft = false, crit = false } = {}) {
+  const cfg = BASIC_ATTACK_FX[cls];
+  if (!cfg || !LIVE_FX_MODS[cfg.fxId]) return null;
+  const fxOpts = {};
+  const pal = craft && cfg.craftPalette ? cfg.craftPalette : cfg.palette;
+  const spk = craft && cfg.craftSparks ? cfg.craftSparks : cfg.sparks;
+  if (pal) fxOpts.palette = pal;
+  if (spk) fxOpts.sparks = spk;
+  return { fxId: cfg.fxId, projectile: !!cfg.projectile, fxScale: crit ? cfg.critScale : cfg.scale, fxOpts };
+}
+
 export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = null, terrain = null } = {}) {
   const blasts = [];
   const statusAnchors = new Map();   // unitKey -> { b, fxId, seenTick, stamp, doneOnce }
   const buffAnchors = new Map();     // unitKey:buff -> { b, fxId, seenTick, stamp }  (effects that follow a unit for a buff's life)
   const BUFF_CAP = mobile ? 4 : 8;   // rank 3: never trimmed by the other caps; a new one is simply not spawned past this
   const BLAST_CAP = mobile ? 8 : 12;
-  const SPARK_CAP = mobile ? 3 : 5;
+  const SPARK_CAP = mobile ? 5 : 8;
   const STATUS_CAP = mobile ? 6 : 10;
   const MAIN_CAP = mobile ? 6 : 10;
 

@@ -17,7 +17,7 @@ import {createHD2DRenderer} from './hd2d-webgl2.js';
 import {createHD2DFullRenderer} from './hd2d-full/index.js';
 import {layoutMapLabels} from './map-labels.js';
 import {vdir4,DIR_ACT,dirSuffix,leftRow,facingOk,VDIR_TO_DIR4} from './dir4.js';   // 4 方向(2026-11-13,docs/DV2-ADOPTION-PLAN.md Phase 2)
-import {createLiveFxPool,worldToFxRel,liveTuneOf,worldToFxPx} from './pixelfx-runtime.js';
+import {createLiveFxPool,worldToFxRel,liveTuneOf,worldToFxPx,basicAttackFxSpec} from './pixelfx-runtime.js';
 
 // All artwork is rendered to a small integer pixel buffer and enlarged without
 // interpolation. World coordinates are shared with the village simulation.
@@ -878,11 +878,66 @@ export function createWorld(canvas,{onSelect=()=>{},onPlace=()=>{},getState=()=>
       casterAnchored:!!e.casterAnchored,actor,fxOpts,tune:e.fxScale||1,
     });
   }
+  // 2026-12-07 各職業普攻特效改由實時 PIXELFX 補上：近戰刀光 (sword-slash-iso / thrust-iso) 與法師／祭司飛行魔法球 (magic-missile-iso)，
+  // 只對畫面內的新出手觸發，走 rank 0 (spark) 不擠掉技能/增益特效。
+  const BASIC_ATTACK_TYPES=new Set(['slash','hit','spell','holy']);
+  function attackerHasCraftWeapon(cls,sx,sz){
+    let best=null,bestD=1.44;
+    for(const list of [state.hunters,state.wanderers]){
+      for(const u of list||[]){
+        if(u.classId!==cls)continue;
+        const d2=(u.x-sx)*(u.x-sx)+(u.z-sz)*(u.z-sz);
+        if(d2<bestD){bestD=d2;best=u;}
+      }
+    }
+    return !!best?.gear?.weapon?.itemId?.startsWith('craft_');
+  }
+  function spawnBasicAttackFx(e){
+    if(!e||e._attackFxSpawned||!e.cls||!BASIC_ATTACK_TYPES.has(e.type))return;
+    e._attackFxSpawned=true;
+    if((e.age||0)>0.15||!Number.isFinite(e.sourceX)||!Number.isFinite(e.sourceZ))return;
+    const tx=e.x??e.sourceX,tz=e.z??e.sourceZ,dx=tx-e.sourceX,dz=tz-e.sourceZ;
+    if(dx*dx+dz*dz<0.0025)return;
+    const sp=screenPoint(e.sourceX,e.sourceZ),tp=screenPoint(tx,tz);
+    const onSrc=!(sp.x<-140||sp.x>width+140||sp.y<-140||sp.y>height+140);
+    const onDst=!(tp.x<-140||tp.x>width+140||tp.y<-140||tp.y>height+140);
+    if(!onSrc&&!onDst)return;
+    const spec=basicAttackFxSpec(e.cls,{craft:attackerHasCraftWeapon(e.cls,e.sourceX,e.sourceZ),crit:!!e.crit});
+    if(!spec)return;
+    const dAim=camDirVec(dx,dz);
+    let fxScale=spec.fxScale,tune=liveTuneOf(spec.fxId)*fxScale;
+    let rel=worldToFxRel(dAim.x,dAim.z,tune);
+    const fxOpts={aim:rel.aim,dir:rel.dir,...spec.fxOpts};
+    let life=0;
+    if(spec.projectile){
+      const fitMult=Math.max(1,Math.abs(rel.x)/185,(Math.abs(rel.z)*0.5)/110);
+      if(fitMult>1){
+        fxScale=Math.min(1.5,fxScale*fitMult);
+        tune=liveTuneOf(spec.fxId)*fxScale;
+        rel=worldToFxRel(dAim.x,dAim.z,tune);
+        fxOpts.aim=rel.aim;fxOpts.dir=rel.dir;
+      }
+      const distPx=Math.hypot(rel.x,rel.z);
+      fxOpts.targets=[{x:rel.x,z:rel.z,h:18}];
+      fxOpts.range=Math.max(280,Math.ceil(distPx+40));
+      fxOpts.speed=Math.max(360,Math.min(720,Math.round(distPx/0.28)));
+      fxOpts.height=20;
+      life=1.25;
+    }
+    const seed=1+(Math.abs(Math.round((state.time||0)*37+e.sourceX*13+e.sourceZ*7))%11);
+    liveFx.spawn(spec.fxId,e.sourceX,e.sourceZ,{
+      delay:0,life,spark:true,rank:0,casterAnchored:true,seed,
+      fxOpts,tune:fxScale,
+    });
+  }
   // 2026-11-23 跟著單位走的增益特效:buff 還在就每格同步位置,buff 結束/倒下/離開畫面 → 特效自己破掉收尾(pixelfx-runtime syncUnitBuff)。
   //   聖盾祈禱 buffs.shield → 聖盾光罩;荊棘聖甲 buffs.thorns → 聖盾為底的荊棘甲。stamp = buff.at(再次施放時光罩閃一下,不重生)。
   const BUFF_FX=[['shield','holy/divine-shield-aura-iso'],['thorns','nature/thorn-aegis-iso']];
   function syncLiveFx(dt){
-    for(const e of state.effects||[])if(e.type==='livefx'&&!e._liveSpawned)spawnLiveEffect(e);
+    for(const e of state.effects||[]){
+      if(e.type==='livefx'&&!e._liveSpawned)spawnLiveEffect(e);
+      else if(e.cls&&!e._attackFxSpawned)spawnBasicAttackFx(e);
+    }
     liveFx.beginStatusSync();
     const syncList=(list,prefix)=>{
       for(const u of list||[]){
@@ -2639,27 +2694,40 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
   const ARROW_VFX_K=0.19;   // pixelfx arrow 表:普攻的箭放大(原本 0.12)
   let arrowLast=null;
   globalThis.__mistvaleArrow=()=>({last:arrowLast});   // 驗收用:弓箭手箭矢的螢幕位置
-  // 弓箭手的箭是 state.shots 裡的實體:畫在它真正的位置,碰到魔物才消失(命中/扣血由 stepShots 判定)
-  function drawShotArrows(){const shots=state?.shots;if(!shots?.length)return;
-    for(const sh of shots){if(sh.kind!=='arrow'||sh.wait>0)continue;   // 箭雨:還沒到放出格的箭不畫
-      // 箭雨的大箭:從高處斜落(高度隨飛行遞減,飛到瞄準點 span 時落到地面高度),箭身角度跟著下墜的斜率
-      const seen=drawShotArrows._seen??(drawShotArrows._seen=new WeakMap()), launchLeft=seen.has(sh)?seen.get(sh):(seen.set(sh,sh.left),sh.left);
-      const span=sh.span||7, travel=sh.range0?Math.max(0,sh.range0-sh.left):Math.max(0,launchLeft-sh.left), drop=(sh.drop||0)*Math.max(0,1-travel/span), fall=drop>0?(sh.drop||0)*.6/span:0;
-      const p=hd2d?hd2d.setEntity3D(sh.x,sh.z,0,1.2):screenPoint(sh.x,sh.z);if(p.behind)continue;
-      const s=p.s||scale,q=screenPoint(sh.x+sh.dx*.6,sh.z+sh.dz*.6);
+  // 弓箭手的箭：招募獵人／手動操控走 state.shots 實體；流浪弓箭手走延遲 effect('arrow')，飛行期間用同一張 arrow-bare 表補畫箭矢飛過去。
+  function drawShotArrows(){
+    const drawArrowAt=(x,z,ux,uz,travel,drop0,span,sid,age,ghosts,fxTag)=>{
+      const drop=drop0*Math.max(0,1-travel/span),fall=drop>0?drop0*.6/span:0;
+      const p=hd2d?hd2d.setEntity3D(x,z,0,1.2):screenPoint(x,z);if(p.behind)return;
+      const s=p.s||scale,q=screenPoint(x+ux*.6,z+uz*.6);
       const ang=Math.atan2(q.y-p.y+fall*s,q.x-p.x);
-      // 整段飛行只用 pixelfx 的箭表,大小 2.7×;疾風箭雨的箭用綠色 gale-arrow 表
-      // 2026-11-23 使用者:「箭體飛行特效去掉空氣特效」→ 用 *-bare 表(只剩箭身,風切線/亮點/暗暈已剝掉)
-      const sid=sh.fx==='gale'?'gale-arrow-bare':'arrow-bare';
-      const dl=Math.hypot(sh.dx,sh.dz)||1,ux=sh.dx/dl,uz=sh.dz/dl;
-      const ghosts=sh.fx==='gale'?{n:3,gap:.35,a:[.45,.28,.14]}:{n:2,gap:.3,a:[.3,.15]};
-      const hx=p.x, hy=p.y-12*s-drop*s, age=state.time+(sh.big?.15:0), k=ARROW_VFX_K*2.7*s;
-      // 殘影:沿飛行方向往後取早先的點(越遠越淡),高度用該點的 travel 算;還沒離弦(<0)的不畫
+      const hx=p.x,hy=p.y-12*s-drop*s,k=ARROW_VFX_K*2.7*s;
       for(let i=ghosts.n;i>=1;i--){const back=i*ghosts.gap,earlier=travel-back;if(earlier<0)continue;
-        const gp=screenPoint(sh.x-ux*back,sh.z-uz*back),gs=gp.s||s,gdrop=(sh.drop||0)*Math.max(0,1-earlier/span),gx=gp.x,gy=gp.y-12*gs-gdrop*gs,a=ghosts.a[i-1];
+        const gp=screenPoint(x-ux*back,z-uz*back),gs=gp.s||s,gdrop=drop0*Math.max(0,1-earlier/span),gx=gp.x,gy=gp.y-12*gs-gdrop*gs,a=ghosts.a[i-1];
         if(!drawVfxSheet(sid,age,gx,gy,k,{rot:ang,alpha:a})&&sid==='gale-arrow-bare')drawVfxSheet('arrow-bare',age,gx,gy,k,{rot:ang,alpha:a});}
       if(drawVfxSheet(sid,age,hx,hy,k,{rot:ang})||(sid==='gale-arrow-bare'&&drawVfxSheet('arrow-bare',age,hx,hy,k,{rot:ang})))
-        arrowLast={x:Math.round(hx),y:Math.round(hy),fx:sh.fx||null,t:+state.time.toFixed(2)};
+        arrowLast={x:Math.round(hx),y:Math.round(hy),fx:fxTag||null,t:+state.time.toFixed(2)};
+    };
+    const shots=state?.shots;
+    if(shots?.length){
+      const seen=drawShotArrows._seen??(drawShotArrows._seen=new WeakMap());
+      for(const sh of shots){if(sh.kind!=='arrow'||sh.wait>0)continue;   // 箭雨:還沒到放出格的箭不畫
+        // 箭雨的大箭:從高處斜落(高度隨飛行遞減,飛到瞄準點 span 時落到地面高度),箭身角度跟著下墜的斜率
+        const launchLeft=seen.has(sh)?seen.get(sh):(seen.set(sh,sh.left),sh.left);
+        const span=sh.span||7,travel=sh.range0?Math.max(0,sh.range0-sh.left):Math.max(0,launchLeft-sh.left);
+        const sid=sh.fx==='gale'?'gale-arrow-bare':'arrow-bare';
+        const dl=Math.hypot(sh.dx,sh.dz)||1,ux=sh.dx/dl,uz=sh.dz/dl;
+        const ghosts=sh.fx==='gale'?{n:3,gap:.35,a:[.45,.28,.14]}:{n:2,gap:.3,a:[.3,.15]};
+        drawArrowAt(sh.x,sh.z,ux,uz,travel,sh.drop||0,span,sid,state.time+(sh.big?.15:0),ghosts,sh.fx);
+      }
+    }
+    for(const e of state?.effects||[]){
+      if(e.type!=='arrow'||!(e.delay>0)||!Number.isFinite(e.sourceX)||!Number.isFinite(e.sourceZ))continue;
+      const age0=e.age||0;if(age0<0||age0>=e.delay)continue;
+      const dx=(e.x??e.sourceX)-e.sourceX,dz=(e.z??e.sourceZ)-e.sourceZ,dist=Math.hypot(dx,dz);
+      if(dist<0.05)continue;
+      const u=age0/e.delay,ux=dx/dist,uz=dz/dist;
+      drawArrowAt(e.sourceX+dx*u,e.sourceZ+dz*u,ux,uz,dist*u,0,7,'arrow-bare',state.time,{n:2,gap:.3,a:[.3,.15]},null);
     }}
   // 實時 CQ pixelfx (livefx)、魔物倒下動畫(death)、技能名與浮動數值;箭矢命中另外畫原本的 hit-spark(見上)。
   function drawEffect(e){const age0=e.age||0,delay=e.delay||0,age=age0-delay,p=hd2d?hd2d.setEntity3D(e.x||0,e.z||0,0,1.2):screenPoint(e.x||0,e.z||0);

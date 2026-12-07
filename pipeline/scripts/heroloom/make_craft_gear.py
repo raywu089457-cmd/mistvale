@@ -603,9 +603,7 @@ def build_rotated_weapon(ref_name, grid, u0, v0, smear_cfg, extra_fn=None):
         hand, ang = an["hand"], an["weaponAngle"]
         cm = np.zeros((CH, CW, 4), np.uint8)
         cb = np.zeros((CH, CW, 4), np.uint8)
-        if an["smear"] and (act, i) in smear_cfg:
-            smear_target = cb if back_n > main_n else cm
-            draw_cyan_smear(smear_target, hand, smear_cfg[(act, i)])
+        # Attack slash smears removed (runtime VFX handles attack effects).
         body_target = cm if main_n > 0 else cb
         stamp_rotated(body_target, tmpl, tu0, tv0, hand, ang)
         if extra_fn:
@@ -681,10 +679,31 @@ def build_craft_bow():
     out_m = np.zeros((SH, SW, 4), np.uint8)
     out_b = np.zeros((SH, SW, 4), np.uint8)
 
+    def shift_cell(src, dx, dy):
+        out = np.zeros_like(src)
+        ys, xs = np.nonzero(src[..., 3])
+        nx, ny = xs + dx, ys + dy
+        ok = (nx >= 0) & (nx < CW) & (ny >= 0) & (ny < CH)
+        out[ny[ok], nx[ok]] = src[ys[ok], xs[ok]]
+        return out
+
+    # Replace vendor bow's smear frames (attack[2..3]) with clean bow frames shifted to the same hand anchor.
+    atk_row = spec["actions"]["attack"]["row"] * CH
+    bow_clean_src = {
+        ("attack", 2): ((slice(atk_row, atk_row + CH), slice(5 * CW, 6 * CW)), 5, -3),
+        ("attack", 3): ((slice(atk_row, atk_row + CH), slice(4 * CW, 5 * CW)), 0, 1),
+    }
+
     for act, i, y0, x0 in for_each_frame():
         sl = (slice(y0, y0 + CH), slice(x0, x0 + CW))
-        cm = remap_cell(bm[sl], limb_map)
-        cb = remap_cell(bb[sl], string_map)
+        if (act, i) in bow_clean_src:
+            src_sl, dx, dy = bow_clean_src[(act, i)]
+            src_m = shift_cell(bm[src_sl], dx, dy)
+            src_b = shift_cell(bb[src_sl], dx, dy)
+        else:
+            src_m, src_b = bm[sl], bb[sl]
+        cm = remap_cell(src_m, limb_map)
+        cb = remap_cell(src_b, string_map)
 
         # Add luminous cyan energy accent on the gold recurve tips & grip
         ys, xs = np.nonzero(cm[..., 3])
@@ -736,7 +755,7 @@ def make_weapons():
         "staff", CRAFT_STAFF_GRID, 6, 6, SMEAR_STAFF, extra_fn=staff_cast_aura
     )
     out["weapon/craft_dagger.png"], out["weapon/craft_dagger.back.png"] = build_rotated_weapon(
-        "dagger", CRAFT_DAGGER_GRID, 3, 4, SMEAR_DAGGER, extra_fn=dagger_thrust_flash
+        "dagger", CRAFT_DAGGER_GRID, 3, 4, SMEAR_DAGGER
     )
     out["weapon/craft_bow.png"], out["weapon/craft_bow.back.png"] = build_craft_bow()
     return out
@@ -751,7 +770,7 @@ def build(dest):
         p.parent.mkdir(parents=True, exist_ok=True)
         if a.shape != (SH, SW, 4):
             raise SystemExit(f"{rel}: bad sheet size {a.shape}")
-        if not (a[..., 3] > 0).any():
+        if not (a[..., 3] > 0).any() and not (rel.startswith("weapon/") and rel.endswith(".back.png")):
             raise SystemExit(f"{rel}: empty sheet")
         Image.fromarray(a, "RGBA").save(p, optimize=True)
     print(f"wrote {len(parts)} craft sheets under {dest.relative_to(ROOT) if dest.is_relative_to(ROOT) else dest}/parts")

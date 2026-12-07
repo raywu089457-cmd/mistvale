@@ -7,7 +7,7 @@ from scratch as crisp anime pixel art:
     glowing sky-gold holy cross crystal core, pointed golden apex finial, royal-blue wrapped shaft
     with gold rings and diamond pommel;
   - Rotated per frame around character.json anchors (hand + weaponAngle), nearest-neighbour only;
-  - Radiant golden-white holy light slash crescent + sparkles on smear:true attack frames.
+  - Clean weapon-only attack frames (attack slash smear removed so runtime VFX handles combat effects).
 
 Usage:  python pipeline/scripts/heroloom/make_hammer.py        (needs Pillow + numpy)
 """
@@ -240,10 +240,7 @@ def main():
             cm = np.zeros((ch, cw, 4), np.uint8)
             cb = np.zeros((ch, cw, 4), np.uint8)
             hand, ang = an["hand"], an["weaponAngle"]
-            if an["smear"]:
-                p = SMEAR[(act, i)]
-                smear_target = cb if back_n > main_n else cm
-                draw_smear(smear_target, hand, p)
+            # Attack slash smears removed (runtime VFX handles attack effects).
             body_target = cm if main_n > 0 else cb
             clipped_total += stamp(body_target, tmpl, hand, ang)
             out_main[sl] = cm
