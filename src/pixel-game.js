@@ -271,7 +271,7 @@ function sanitizeAffLast(v, now, oldDay) {
 }
 
 // 2026-11-26 拿掉日夜:「夜晚變暗」(night)設定一起拿掉;舊存檔的 settings.night 讀檔時直接丟掉
-const DEFAULT_SETTINGS = { quality: 'high', dpr: 'auto', fps: 30, shadows: true, shake: true, dither: false, cwMode: true, camPitch: 32.1, dof: 100, uiScale: 'auto' };   // camPitch = 3D 鏡頭俯仰(度,13~68;預設 32.1° = 0.56 rad);dof = 景深強度 %(0 關,100 = 原本強度,最多 125);cwMode = Cinderwatch 實驗渲染管線
+const DEFAULT_SETTINGS = { quality: 'high', dpr: 'auto', fps: 30, shadows: true, shake: true, dither: false, cwMode: true, camPitch: 32.1, dof: 100, uiScale: 'auto', pilotNoCd: false };   // camPitch = 3D 鏡頭俯仰(度,13~68;預設 32.1° = 0.56 rad);dof = 景深強度 %(0 關,100 = 原本強度,最多 125);cwMode = Cinderwatch 實驗渲染管線
 // Additional dynamic counter keys written during gameplay that are not initialized in fresh().
 const EXTRA_COUNT_KEYS = ['autoJunk', 'autoJunkGold', 'gemsBought', 'gemsBoughtGold', 'matSold', 'matSoldGold', 'merchantBuys', 'promoted', 'skills', 'tradeGold', 'wandererPurchases', 'recruitDeclined'];
 // Legacy class IDs removed on 2026-10-24 (ranger/witchhunter -> archer) and 2026-11-22 (traveler -> berserker).
@@ -353,6 +353,7 @@ function normalizeSettings(raw) {
     if (typeof raw.shake === 'boolean') s.shake = raw.shake;
     if (typeof raw.dither === 'boolean') s.dither = raw.dither;
     if (typeof raw.cwMode === 'boolean') s.cwMode = raw.cwMode;
+    if (typeof raw.pilotNoCd === 'boolean') s.pilotNoCd = raw.pilotNoCd;
     if (Number.isFinite(raw.camPitch)) s.camPitch = Math.round(Math.max(13, Math.min(68, raw.camPitch)) * 10) / 10;
     if (Number.isFinite(raw.dof)) s.dof = Math.round(Math.max(0, Math.min(125, raw.dof)));
     if (raw.uiScale === 'auto') s.uiScale = 'auto'; else if (Number.isFinite(raw.uiScale)) s.uiScale = [1, 1.15, 1.3, 1.5].reduce((a, b) => Math.abs(b - raw.uiScale) < Math.abs(a - raw.uiScale) ? b : a);   /* 2026-11-11:介面只放大不縮小,舊的 0.75/0.85 落到 1 */   // '自動' 或級距(0.75/0.85/1/1.15/1.3/1.5)；舊存檔的數字(0.95、1.4…)夾到最近級距，其他一律 'auto'
@@ -2893,8 +2894,9 @@ export function createGame(saved = null, opts = {}) {
     if (pilot.atk) {
       pilot.atk = false;
       if (state.time >= (pilot.readyAt ?? 0)) {
-        pilot.readyAt = state.time + PILOT_ATTACK.cd;
-        pilot.lockUntil = state.time + PILOT_ATTACK.anim + PILOT_ATTACK.recover;
+        const noCd = !!state.settings?.pilotNoCd;
+        pilot.readyAt = state.time + (noCd ? 0.14 : PILOT_ATTACK.cd);
+        pilot.lockUntil = state.time + (noCd ? 0.06 : (PILOT_ATTACK.anim + PILOT_ATTACK.recover));
         h.attackTimer = Math.max(h.attackTimer || 0, 0);
         const foes = (state.enemies || []).filter(e => e.hp > 0 && e.type !== 'boss').sort((a, b) => distance(h, a) - distance(h, b));
         const target = foes[0], inRange = !!target && distance(h, target) <= 3.2;
@@ -4571,7 +4573,7 @@ export function createGame(saved = null, opts = {}) {
       if (h.hp <= 0) return result(false, '這位獵人倒下了。');
       h.mount = species; return { ...result(true, `${h.name} 騎上了${ENEMY_NAME[species] || species}。`), mount: species };
     },
-    pilotStart(hunterId) { const h = state.hunters.find(q => q.id === hunterId); if (!h) return result(false, '找不到這位獵人。'); if (h.hp <= 0) return result(false, '這位獵人倒下了。'); state.pilot = { id: h.id, dx: 0, dz: 0, atk: false, readyAt: 0, lockUntil: 0, faceX: 1, faceZ: 0 }; h.task = 'pilot'; h.status = '手動操控'; h.route = []; return result(true, `開始操控 ${h.name}。`); },
+    pilotStart(hunterId) { const h = state.hunters.find(q => q.id === hunterId); if (!h) return result(false, '找不到這位獵人。'); if (h.hp <= 0) return result(false, '這位獵人倒下了。'); state.pilot = { id: h.id, dx: 0, dz: 0, atk: false, readyAt: 0, lockUntil: 0, faceX: 1, faceZ: 0 }; h.task = 'pilot'; h.status = '手動操控'; h.route = []; if (state.settings?.pilotNoCd) { h.skillCds = [0, 0, 0, 0]; h.skillCd = 0; h._skillCdShadow = 0; h.skillLock = 0; } return result(true, `開始操控 ${h.name}。`); },
     pilotInput(dx, dz) { if (state.pilot) { state.pilot.dx = dx || 0; state.pilot.dz = dz || 0; } },
     pilotAttack() { if (state.pilot) state.pilot.atk = true; },
     // 手動操控四格技能狀態(給 HUD 快捷列繪製冷卻、鎖定、射程內提示)
@@ -4580,10 +4582,11 @@ export function createGame(saved = null, opts = {}) {
       const h = state.hunters.find(q => q.id === p.id); if (!h) return null;
       const sp = specOf(h), cds = ensureCds(h), lv = h.skillLevel || 0, skList = heroSkills(h);
       const alive = state.enemies.filter(e => e.hp > 0 && !e.rewarded);
+      const noCd = !!state.settings?.pilotNoCd;
       return {
-        hunterId: h.id, classId: h.classId, specId: sp.id, specName: sp.name, specColor: sp.color,
+        hunterId: h.id, classId: h.classId, specId: sp.id, specName: sp.name, specColor: sp.color, noCd,
         slots: skList.map(sk => {
-          const maxCd = skillSlotCd(h, sk), cd = Math.max(0, cds[sk.slot] || 0);
+          const maxCd = skillSlotCd(h, sk), cd = noCd ? 0 : Math.max(0, cds[sk.slot] || 0);
           const selfKind = sk.kind === 'selfAoe' || sk.kind === 'selfBuff' || sk.kind === 'allyShield' || sk.kind === 'allyHeal' || sk.kind === 'revive';
           const reach = (h.range || 1.75) + (sk.radius || 0) + 2;
           const inRange = selfKind || alive.some(e => distance(h, e) <= reach);
@@ -4599,35 +4602,35 @@ export function createGame(saved = null, opts = {}) {
       if (!sk) return result(false, '找不到這個技能格。');
       const lv = h.skillLevel || 0;
       if (lv < sk.unlockLv) return result(false, `${sk.name} 需於學院升至 Lv.${sk.unlockLv} 解鎖。`);
-      const cds = ensureCds(h), curCd = cds[sk.slot] || 0;
-      state.lastPilotSkill = { cls: h.classId, spec: sp.id, slot: sk.slot, id: sk.id, fx: sk.fxId, cd: curCd, t: +state.time.toFixed(2) };
-      if (curCd > 0) return result(false, `${sk.name} 冷卻中 ${Math.ceil(curCd)} 秒。`);
+      const cds = ensureCds(h), noCd = !!state.settings?.pilotNoCd, curCd = noCd ? 0 : (cds[sk.slot] || 0);
+      state.lastPilotSkill = { cls: h.classId, spec: sp.id, slot: sk.slot, id: sk.id, fx: sk.fxId, cd: curCd, noCd, t: +state.time.toFixed(2) };
+      if (!noCd && curCd > 0) return result(false, `${sk.name} 冷卻中 ${Math.ceil(curCd)} 秒。`);
       const dx = p.faceX ?? 1, dz = p.faceZ ?? 0;
       const aimAhead = { x: h.x + dx * 4, z: h.z + dz * 4 };
       // 支援類技能(補血/群盾/復活/增益)直接施放
       if (sk.kind === 'allyHeal' || sk.kind === 'revive') {
         const deb = sk.cleanse && state.hunters.find(u => u.hp > 0 && u.task !== 'dungeon' && u.task !== 'arena' && distance(h, u) <= healReach(h) && hasDebuff(u));
         const tgt = (sk.kind === 'revive' && downedAllyNear(h, sk.radius || 4.5)) || deb || healTarget(h, { below: 1 }) || h;
-        castSkill(h, tgt, sk); p.lockUntil = state.time + (sk.lock || .6);
+        castSkill(h, tgt, sk); p.lockUntil = state.time + (noCd ? 0.08 : (sk.lock || .6));
         return result(true, `${sk.name}！`);
       }
       if (sk.kind === 'allyShield' || sk.kind === 'heal' || sk.kind === 'selfBuff') {
-        castSkill(h, h, sk); p.lockUntil = state.time + (sk.lock || .6);
+        castSkill(h, h, sk); p.lockUntil = state.time + (noCd ? 0.08 : (sk.lock || .6));
         return result(true, `${sk.name}！`);
       }
       const alive = state.enemies.filter(e => e.hp > 0 && !e.rewarded);
       const reach = (h.range || 1.75) + (sk.radius || 0) + 2;
       const tgt = alive.filter(e => distance(h, e) <= reach).sort((a, b) => distance(h, a) - distance(h, b))[0];
       if (tgt) {
-        castSkill(h, tgt, sk); p.lockUntil = state.time + (sk.lock || .6);
+        castSkill(h, tgt, sk); p.lockUntil = state.time + (noCd ? 0.08 : (sk.lock || .6));
         return result(true, `${sk.name}！`);
       }
       // 空放展示:朝面向 4 格處施展特效,方便在無怪區直接賞玩每個流派的實時特效
-      castSkill(h, aimAhead, sk, { empty: true }); p.lockUntil = state.time + (sk.lock || .6);
+      castSkill(h, aimAhead, sk, { empty: true }); p.lockUntil = state.time + (noCd ? 0.08 : (sk.lock || .6));
       return { ...result(true, `${sk.name}！（射程內無目標，展示演出）`), empty: true };
     },
     pilotSkill() { return this.pilotCastSlot(0); },
-    pilotSkillCooldown() { const p = state.pilot; if (!p) return 0; const h = state.hunters.find(q => q.id === p.id); return h ? Math.max(0, ensureCds(h)[0] || 0) : 0; },
+    pilotSkillCooldown() { if (state.settings?.pilotNoCd) return 0; const p = state.pilot; if (!p) return 0; const h = state.hunters.find(q => q.id === p.id); return h ? Math.max(0, ensureCds(h)[0] || 0) : 0; },
     pilotTestFx() {
       return result(false, '已移除舊版預烘測試特效，請改用技能欄施放實時特效。');
     },
@@ -4635,7 +4638,15 @@ export function createGame(saved = null, opts = {}) {
     pilotLockLeft() { const p = state.pilot; return p ? Math.max(0, (p.lockUntil ?? 0) - state.time) : 0; },   // 僵直還剩幾秒(不能走)
     pilotStop() { const p = state.pilot; if (!p) return result(false, '目前沒有在操控角色。'); state.pilot = null; const h = state.hunters.find(q => q.id === p.id); if (h) { h.task = null; h.status = '待命'; idleInTown(h); } return result(true, '結束手動操控。'); },
     pilotState() { const p = state.pilot; if (!p) return null; const h = state.hunters.find(q => q.id === p.id); return h ? { id: h.id, x: h.x, z: h.z, hp: h.hp, faceX: p.faceX, faceZ: p.faceZ, atkAt: h.atkAt, atkX: h.atkX, atkZ: h.atkZ } : null; },
-    setSetting(key, value) { state.settings = normalizeSettings({ ...state.settings, [key]: value }); return { ...state.settings }; },
+    setSetting(key, value) {
+      state.settings = normalizeSettings({ ...state.settings, [key]: value });
+      if (key === 'pilotNoCd' && state.settings.pilotNoCd && state.pilot) {
+        const h = state.hunters.find(q => q.id === state.pilot.id);
+        if (h) { h.skillCds = [0, 0, 0, 0]; h.skillCd = 0; h._skillCdShadow = 0; h.skillLock = 0; }
+        state.pilot.readyAt = 0; state.pilot.lockUntil = 0;
+      }
+      return { ...state.settings };
+    },
     reset() { fresh(); return result(true, '新村莊已建立，各職業獵人準備出發。'); },
     // ── 開發者作弊（設定頁的「開發者作弊」區塊呼叫；只動玩家存檔，不影響模擬規則） ──
     cheat(name) {

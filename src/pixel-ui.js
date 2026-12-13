@@ -577,7 +577,7 @@ function mountFoot(type,mode){const f=$('#modal-foot'),c=$('#modal-content');if(
 function setModalMode(type){const mode=modalModeOf(type),m=$('#modal'),bd=$('#modal-backdrop');m.dataset.mode=mode;bd.dataset.mode=mode;document.body.dataset.modalMode=mode;return mode;}
 // 2026-10-30:彈窗開著時上方資源列與下方分頁列留在最上層、照常可點(看得到金幣變化、直接切換分頁),彈窗放在兩條列之間。
 // 兩條列的實際高度每種版面不同(桌機/直式/橫式) → 開窗與縮放視窗時量一次,寫進 --hud-top / --hud-bottom。
-function measureHud(){const top=$('#topbar'),bot=$('#bottom-bar'),vis=e=>e&&!e.classList.contains('hidden')&&getComputedStyle(e).display!=='none'&&getComputedStyle(e).visibility!=='hidden';
+function measureHud(){const top=$('#topbar'),bot=$('#bottom-bar'),/* vis 不看 visibility:橫向 A 抽屜靠 visibility 藏頂欄,看了會自我毒殺(fix-c land/craft 紅) */vis=e=>e&&!e.classList.contains('hidden')&&getComputedStyle(e).display!=='none'&&e.getBoundingClientRect().height>0;
  const on=!document.body.classList.contains('piloting')&&vis(top)&&vis(bot);document.body.classList.toggle('hud-modal',on&&!!modal);if(!on)return;
  // 讀取畫面還在時 #game-ui 是隱藏的，底欄量到 0×0 → --hud-bottom 會變成整個視窗高，彈窗被壓成 5px。量不到就不寫。
  const tr=top.getBoundingClientRect(),br=bot.getBoundingClientRect();if(!tr.height||!br.height)return;
@@ -1021,7 +1021,8 @@ function modalHTML(type){const s=game.state;
     <div class="setting-row"><div><strong>音效</strong><small>命中、暴擊、技能、金幣、升級都由程式即時合成（沒有音檔）；背景風聲會跟著區域換，晚上（照你裝置的時間）多些蟲鳴；鐵匠鋪、酒館、交易所、大廳也各有自己的聲音。關掉就完全靜音。</small></div>${seg('sound',[[1,'開'],[0,'關']],sfxMuted()?0:1)}</div></section>
     <section class="set-sec" data-sec="control"><h4 class="set-sec-h"><span>操控與教學</span><small>自己下去玩</small></h4>
     <div class="setting-row"><div><strong>玩法說明</strong><small>窄螢幕與手機上，右上角的「?」收進這裡。</small></div><button class="pixel-button" data-action="help">打開說明</button></div>
-    <div class="setting-row"><div><strong>手動操控</strong><small>自己下去玩：手機是左下搖桿走路、右下大顆按鈕出手，鏡頭一直把角色固定在畫面中央；電腦用 WASD／方向鍵移動、空白鍵或 J 出手。</small></div><button class="pixel-button" data-action="pilotLab">選擇角色</button></div></section><section class="set-sec" data-sec="data"><h4 class="set-sec-h"><span>存檔與資料</span><small>備份、匯入、重置、開發者工具</small></h4>
+    <div class="setting-row"><div><strong>手動操控</strong><small>自己下去玩：手機是左下搖桿走路、右下大顆按鈕出手，鏡頭一直把角色固定在畫面中央；電腦用 WASD／方向鍵移動、空白鍵或 J 出手。</small></div><button class="pixel-button" data-action="pilotLab">選擇角色</button></div>
+    <div class="setting-row"><div><strong>操控無冷卻</strong><small>手動操控英雄放招時取消技能冷卻限制，可無縫連發所有已解鎖招式（操控面板也能隨時點鈕或按 C 切換）。</small></div>${seg('pilotNoCd',[[1,'開'],[0,'關']],o.pilotNoCd?1:0)}</div></section><section class="set-sec" data-sec="data"><h4 class="set-sec-h"><span>存檔與資料</span><small>備份、匯入、重置、開發者工具</small></h4>
    <div class="setting-row dev-row"><div><strong>開發者作弊</strong><small>只在設定頁出現，直接改存檔（不影響模擬規則）。測試數值、跳過等待、驗收畫面時用。</small></div><button class="pixel-button" data-action="toggleDev" aria-expanded="${devOpen}">${devOpen?'收起':'打開'}</button></div>
    ${devOpen?`<div class="setting-group dev-group"><p class="setting-note">⚠ 會直接改目前存檔。想保留原本進度，先用下面的「匯出存檔」備份。</p>
    <div class="cheat-grid">
@@ -1056,7 +1057,7 @@ function modalHTML(type){const s=game.state;
       +`<section class="help-sec" id="help-sec-loop"><h4 class="help-h">核心循環</h4><ol class="hl-steps">${loop}</ol></section>`
       +`<section class="help-sec" id="help-sec-keys"><h4 class="help-h"><i>${iconHTML('compass')}</i>基本操作</h4>${bullets([
         coarse?'單指拖曳平移、雙指縮放、雙指同向上下滑調整俯仰。':'左鍵拖曳平移、滾輪縮放、R／F 調整俯仰（手機是單指平移、雙指縮放、雙指同向上下滑調整俯仰）。',
-        '點建築、獵人或魔物，腳下會出現六角小鈕：按 i（或 Enter）看資訊，按 ×（或 Esc）取消選取；建築能升級時還有一顆 ▲（或 U）可以直接升級；餐廳、旅館、酒館、治療所還有一顆 ＋ 可以直接補一批貨。青綠色代表會先向行商補料。',
+        '點建築、獵人或魔物，腳下會出現六角小鈕：按 i（或 Enter）看資訊，按 ×（或 Esc）取消選取；獵人還有一顆搖桿鈕（或 P）可以直接操控；建築能升級時還有一顆 ▲（或 U）可以直接升級；餐廳、旅館、酒館、治療所還有一顆 ＋ 可以直接補一批貨。青綠色代表會先向行商補料。',
         '下方五個頁籤是村莊各項功能（建設、地下城、獵人、倉庫、交易）；競技場在地下城裡、倉庫裡分成材料倉庫、裝備倉庫與製作三頁，委託從左上任務追蹤或右上捲軸圖示進入。',
       ])}<dl class="help-keys">${keys}</dl></section>`
       +`<section class="help-sec" id="help-sec-day"><h4 class="help-h"><i>${iconHTML('hunter')}</i>獵人的一天</h4>${bullets([
@@ -1261,7 +1262,8 @@ if(a==='setDifficulty'){r=game.setDifficulty(Number(id));logToast(r.message,r.ok
  if(a==='rosterMenu'){rosterMenu=!rosterMenu;openModal('hunters');if(rosterMenu)$('#roster-menu [aria-pressed=true]')?.focus({preventScroll:true});return;}
  if(a==='locateHunter'){const h=game.state.hunters.find(v=>v.id===id);closeModal();if(h){world?.lookAt(h.x,h.z,Math.max(1.6,world?.getScale?.()||1.6));selectWorld('hunter:'+h.id);}return;}
  if(a==='selInfo'){selInfo();return;}
- if(a==='selCraft'){const id2=selTarget,st=id2&&selCraftState(id2);if(!st){logToast('現在沒辦法補貨。',false);return;}const p=PRODUCTS[st.product];
+ if(a==='selPilot'){const st=selTarget&&selPilotState(selTarget);if(!st){logToast('這位獵人目前沒辦法直接操控。',false);selPilotPaint(selTarget);return;}startPilotById(st.id);return;}
+    if(a==='selCraft'){const id2=selTarget,st=id2&&selCraftState(id2);if(!st){logToast('現在沒辦法補貨。',false);return;}const p=PRODUCTS[st.product];
    if(st.merchant){const buy=game.buyMaterials(p.cost);if(!buy.ok){logToast(buy.message,false);selCraftPaint(id2);return;}r=game.craft(st.product,1);logToast(r.ok?`${buy.message} ${r.message}`:r.message,r.ok);}
    else{r=game.craft(st.product,1);logToast(r.message,r.ok);}
    paint();save();selUpgradePaint(id2);return;}
@@ -1295,7 +1297,7 @@ if(a==='setDifficulty'){r=game.setDifficulty(Number(id));logToast(r.message,r.ok
  if(a==='cheat'){const r2=game.cheat(id);logToast(r2.message,r2.ok);save();paint();openModal('settings');return;}
  if(a==='setUiScale'){const v=el.dataset.id==='auto'?'auto':Number(el.dataset.id);game.setSetting('uiScale',v);applySettings();save();openModal('settings');paint();logToast('介面大小：'+(v==='auto'?'自動':Math.round(v*100)+'%'));return;}
  if(a==='resetUiScale'){game.setSetting('uiScale','auto');applySettings();save();openModal('settings');paint();return;}
-  if(a==='setOpt'&&el.dataset.key==='sound'){const off=el.dataset.value!=='1';sfxMuted(off);try{localStorage.setItem('mistvale-sfx',off?'0':'1');}catch{}sfx('tick');openModal('settings');logToast(off?'音效已關閉（存檔不會記，換裝置要重設）':'音效已開啟');return;}if(a==='setOpt'&&(el.dataset.key==='hd2dTier'||el.dataset.key==='hd2dFocus')){const k=el.dataset.key,v=el.dataset.value;try{localStorage.setItem(k==='hd2dTier'?HD2D_TIER_KEY:HD2D_FOCUS_KEY,k==='hd2dTier'?v:(v==='1'?'1':'0'));}catch{}applySettings();openModal('settings');logToast('已套用：'+(k==='hd2dTier'?'HD-2D 渲染品質':'鏡頭對焦演出'));return;}if(a==='setOpt'){const key=el.dataset.key,raw=el.dataset.value,val=key==='fps'?Number(raw):['shadows','shake','dither','cwMode'].includes(key)?raw==='1':raw;game.setSetting(key,val);applySettings({cwUser:key==='cwMode'});save();openModal('settings');paint();logToast('已套用：'+({quality:'畫質',dpr:'解析度',fps:'幀率',shadows:'動態影子',cwMode:'Cinderwatch 渲染',dither:'像素顆粒',shake:'鏡頭震動'}[key]||key));return;}if(a==='welcomeNext'){welcomeStep=Math.min(WELCOME_STEPS.length-1,welcomeStep+1);openModal('welcome');return;}if(a==='welcomeStart'){closeModal();save();paint();return;}   /* Z2D:不再多丟一則「先派去地下城」的 toast(跟顧問重複、是第三條引導) */if(a==='welcomeHelp'){openModal('help');return;}if(a==='reset'){askConfirm('目前的進度會全部清除，無法復原。','確認',()=>{game.reset();resetUiTransientState();applySettings();started=true;world?.update(0,game.state);world?.focus('home');save();lastSave=performance.now();paint(true);logToast(`${cnNum(game.state.hunters.length)}位獵人重新抵達暮影村。`);},'settings','確定要重置村莊嗎？');return;}
+  if(a==='setOpt'&&el.dataset.key==='sound'){const off=el.dataset.value!=='1';sfxMuted(off);try{localStorage.setItem('mistvale-sfx',off?'0':'1');}catch{}sfx('tick');openModal('settings');logToast(off?'音效已關閉（存檔不會記，換裝置要重設）':'音效已開啟');return;}if(a==='setOpt'&&(el.dataset.key==='hd2dTier'||el.dataset.key==='hd2dFocus')){const k=el.dataset.key,v=el.dataset.value;try{localStorage.setItem(k==='hd2dTier'?HD2D_TIER_KEY:HD2D_FOCUS_KEY,k==='hd2dTier'?v:(v==='1'?'1':'0'));}catch{}applySettings();openModal('settings');logToast('已套用：'+(k==='hd2dTier'?'HD-2D 渲染品質':'鏡頭對焦演出'));return;}if(a==='setOpt'){const key=el.dataset.key,raw=el.dataset.value,val=key==='fps'?Number(raw):['shadows','shake','dither','cwMode','pilotNoCd'].includes(key)?raw==='1':raw;game.setSetting(key,val);applySettings({cwUser:key==='cwMode'});save();openModal('settings');paint();logToast('已套用：'+({quality:'畫質',dpr:'解析度',fps:'幀率',shadows:'動態影子',cwMode:'Cinderwatch 渲染',dither:'像素顆粒',shake:'鏡頭震動',pilotNoCd:'操控無冷卻'}[key]||key));return;}if(a==='welcomeNext'){welcomeStep=Math.min(WELCOME_STEPS.length-1,welcomeStep+1);openModal('welcome');return;}if(a==='welcomeStart'){closeModal();save();paint();return;}   /* Z2D:不再多丟一則「先派去地下城」的 toast(跟顧問重複、是第三條引導) */if(a==='welcomeHelp'){openModal('help');return;}if(a==='reset'){askConfirm('目前的進度會全部清除，無法復原。','確認',()=>{game.reset();resetUiTransientState();applySettings();started=true;world?.update(0,game.state);world?.focus('home');save();lastSave=performance.now();paint(true);logToast(`${cnNum(game.state.hunters.length)}位獵人重新抵達暮影村。`);},'settings','確定要重置村莊嗎？');return;}
  if(a==='confirmYes'||a==='confirmNo'){const req=confirmReq;confirmReq=null;if(a==='confirmYes'){closeModal();req?.onYes?.();}else if(typeof req?.back==='function')req.back();else if(req?.back)openModal(req.back);else closeModal();return;}   // back:面板名稱,或回到非 openModal 面板(例如獵人詳情)的函式
  if(a==='export'){exportSaveFile();return;}
  if(a==='importSave'){openImportPicker();return;}
@@ -1413,7 +1415,7 @@ function modalTools(type){
 let devOpen=false;   // 設定頁「開發者作弊」是否展開
 // 動作實驗室的面板 2026-10-29 移除（使用者）；pixel-world.js 的 __mistvalePoseLab 留著給 paladin-anchor-lab 的檢查腳本用
 // ── 手動操控:手機遊戲式。左下類比搖桿走路、右下大顆攻擊鈕出手,鏡頭把角色本體釘在畫面正中央 ──
-let pilotEl=null,pilotHud=null,stickEl=null,knobEl=null,cdEl=null,skillCdEl=null,skillCooling=false,stickId=null,atkHold=0,pilotOpen=false,pickOpen=false,pilotShownId=null,pilotShownSpec='',pilotShownLv=-1;
+let pilotEl=null,pilotHud=null,stickEl=null,knobEl=null,cdEl=null,skillCdEl=null,skillCooling=false,stickId=null,atkHold=0,pilotOpen=false,pickOpen=false,pilotShownId=null,pilotShownSpec='',pilotShownLv=-1,pilotShownNoCd=false;
 let elLv=null,elStatus=null,elHp=null,elFill=null,cdCooling=false;
 const pilotKeys=new Set();
 const STICK_R=46,STICK_DEAD=5,ATK_POLL=90;   // 搖桿半徑/死區(px)、按住攻擊鈕時多久檢查一次 CD(ms)
@@ -1441,8 +1443,8 @@ function pilotStopAttack(){if(atkHold){clearInterval(atkHold);atkHold=0;}}
 // 攻擊鈕的 CD 遮罩:從下往上収(剩越多遮越高)。每隔一幀更新一次,按住時才看得出什麼時候可以再打。
 function pilotHudTick(){
   if(!cdEl)return;
-  const cd=game?.pilotCooldown?.()||0;
-  cdEl.style.height=`${Math.round(Math.min(1,cd/PILOT_ATTACK.cd)*100)}%`;
+  const cd=game?.pilotCooldown?.()||0,atkMax=game?.state?.settings?.pilotNoCd?0.14:PILOT_ATTACK.cd;
+  cdEl.style.height=`${Math.round(Math.min(1,cd/atkMax)*100)}%`;
   if(cdEl.parentElement&&cdCooling!==(cd>0)){cdCooling=cd>0;cdEl.parentElement.classList.toggle('cool',cdCooling);}
   if(skillCdEl){
     const scd=game?.pilotSkillCooldown?.()||0, info=game?.pilotSkills?.(), max=info?.slots?.[0]?.maxCd||1;
@@ -1536,21 +1538,22 @@ function pilotPaint(){
       return `<button type="button" class="ph-sk s${sk.slot}${sk.unlocked?'':' locked'}${cool?' cool':''}${sk.unlocked&&!sk.inRange?' far':''}" data-pilot-slot="${sk.slot}" style="--sk:${sk.color}"${sk.unlocked?'':' aria-disabled="true"'} aria-label="技能 S${sk.slot+1}：${esc(sk.name)}"><span class="ph-sk-cd" style="height:${pct}%"></span><b class="ph-sk-k">S${sk.slot+1}</b><small class="ph-sk-s">${sub}</small></button>`;
     }).join('');
   }
+  const noCd=!!game?.state?.settings?.pilotNoCd;
   pilotEl.innerHTML=`<div class="pl-head"><b id="pilot-name">${esc(cur.name)}</b><span id="pilot-lv">Lv.${cur.level}${skInfo?` · ${esc(skInfo.specName)}`:''}</span>
     <div class="pl-hp progress"><span id="pilot-fill" style="width:${Math.max(0,Math.min(100,cur.hp/cur.maxHp*100))}%"></span><b id="pilot-hp">${Math.round(cur.hp)}/${Math.round(cur.maxHp)}</b></div>
     <span id="pilot-status">${esc(cur.status)}</span>
-    <button class="pixel-button" data-pilot="pick">換角色</button><button class="pixel-button danger" data-pilot="stop">離開</button></div>
+    <button class="pixel-button${noCd?' gold':''}" data-pilot="nocd" aria-pressed="${noCd}" title="開啟後手動放招免冷卻連發（快捷鍵 C）">${noCd?'無冷卻：開':'無冷卻：關'}</button><button class="pixel-button" data-pilot="pick">換角色</button><button class="pixel-button danger" data-pilot="stop">離開</button></div>
     ${pickOpen?`<div class="pl-pick">${pilotPickList()}</div>`:''}
     ${skBar}
-    <small class="pl-tip">左下搖桿移動 · 右下攻擊鈕出手 · 數字 1–4 或 Q／E 施放流派技能（無目標也可空放展示）</small>`;
-  elLv=$('#pilot-lv');elStatus=$('#pilot-status');elHp=$('#pilot-hp');elFill=$('#pilot-fill');pilotShownId=cur.id;pilotShownSpec=cur.spec||'';pilotShownLv=cur.skillLevel||0;
+    <small class="pl-tip">左下搖桿移動 · 右下攻擊鈕出手 · 數字 1–4 或 Q／E 施放流派技能 · 按 C 切換無冷卻連發</small>`;
+  elLv=$('#pilot-lv');elStatus=$('#pilot-status');elHp=$('#pilot-hp');elFill=$('#pilot-fill');pilotShownId=cur.id;pilotShownSpec=cur.spec||'';pilotShownLv=cur.skillLevel||0;pilotShownNoCd=noCd;
 }
 // 每 400ms 跟著 paint() 更新血條與狀態(只改文字,不重畫整塊,才不會打斷按住螢幕的手指;換人/換流派/技能升級才重畫)
 function pilotStatus(){
   if(!pilotEl)return;
   const cur=pilotCur();
   if(!cur){if(pilotShownId!==null)pilotPaint();return;}   // 角色倒下/被收回:立刻把搖桿收起來(不要留一個沒人可控的介面)
-  if(cur.id!==pilotShownId||(cur.spec||'')!==pilotShownSpec||(cur.skillLevel||0)!==pilotShownLv){pilotPaint();return;}
+  if(cur.id!==pilotShownId||(cur.spec||'')!==pilotShownSpec||(cur.skillLevel||0)!==pilotShownLv||!!game?.state?.settings?.pilotNoCd!==pilotShownNoCd){pilotPaint();return;}
   if(elLv){const info=game?.pilotSkills?.();elLv.textContent=`Lv.${cur.level}${info?` · ${info.specName}`:''}`;}
   if(elStatus)elStatus.textContent=cur.status;
   if(elHp)elHp.textContent=`${Math.round(cur.hp)}/${Math.round(cur.maxHp)}`;
@@ -1561,11 +1564,19 @@ function pilotStatus(){
 function pilotInputFromKeys(){const k=pilotKeys;const sx=(k.has('right')?1:0)-(k.has('left')?1:0),sy=(k.has('down')?1:0)-(k.has('up')?1:0);
   if(!sx&&!sy){game.pilotInput(0,0);return;}const d=world?.dirFromScreen?.(sx,sy)||{x:(sx+2*sy)/2,z:(2*sy-sx)/2};game.pilotInput(d.x,d.z);}
 const PILOT_KEYS={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',w:'up',s:'down',a:'left',d:'right',W:'up',S:'down',A:'left',D:'right'};
+function togglePilotNoCd(){
+  if(!game)return;
+  const next=!game.state?.settings?.pilotNoCd;
+  game.setSetting('pilotNoCd',next);save();
+  logToast(next?'已開啟操控無冷卻（技能免冷卻連發）':'已恢復正常技能冷卻',true);
+  pilotPaint();pilotHudTick();
+}
 document.addEventListener('keydown',e=>{
   if(!game?.state?.pilot)return;
   if(e.target.matches?.('input,textarea,select'))return;
   if(e.key===' '||e.key==='j'||e.key==='J'){e.preventDefault();game.pilotAttack();return;}
   if(e.key==='q'||e.key==='Q'||e.key==='e'||e.key==='E'){e.preventDefault();pilotCastAction(0);return;}
+  if(e.key==='c'||e.key==='C'){e.preventDefault();togglePilotNoCd();return;}
   if(e.key==='1'||e.key==='2'||e.key==='3'||e.key==='4'){e.preventDefault();e.stopImmediatePropagation();pilotCastAction(Number(e.key)-1);return;}
   const d=PILOT_KEYS[e.key];if(d){e.preventDefault();pilotKeys.add(d);pilotInputFromKeys();}
 });
@@ -1577,6 +1588,7 @@ document.addEventListener('click',e=>{
   const a=b.dataset.pilot;
   if(a==='close'){pilotOpen=false;pickOpen=false;pilotPaint();return;}
   if(a==='pick'){pickOpen=!pickOpen;pilotPaint();return;}
+  if(a==='nocd'){togglePilotNoCd();return;}
   if(a==='stop'){pilotStopAttack();pilotKeys.clear();game.pilotStop();pilotOpen=false;pickOpen=false;world?.setFollow(null);pilotPaint();return;}
   if(a==='go'){const r=game.pilotStart(b.dataset.id);logToast(r.message,r.ok);
     if(r.ok){pilotOpen=true;pickOpen=false;pilotKeys.clear();const h=pilotCur();
@@ -1656,12 +1668,14 @@ function selUpgradeState(id){const b=BUILDINGS.find(x=>x.id===id);if(!b)return n
   if(!miss.length)return {merchant:false,label:`${b.name}：${verb}（${Object.entries(cost).map(([k,v])=>costName(k)+' '+fmt(v)).join('、')}）`};
   const q=game.merchantQuote?.(cost);return q?.ok?{merchant:true,label:`${b.name}：補料${verb}（共 ${fmt(q.total)} 金）`}:null;}
 function selUpgradePaint(id){const up=$('#hv-sel .hv-hex-up');if(!up)return;const st=BUILDINGS.some(b=>b.id===id)?selUpgradeState(id):null;
-  up.hidden=!st;up.classList.toggle('merchant',!!st?.merchant);if(st){up.title=st.label;up.setAttribute('aria-label',st.label);}selCraftPaint(id);}
+  up.hidden=!st;up.classList.toggle('merchant',!!st?.merchant);if(st){up.title=st.label;up.setAttribute('aria-label',st.label);}selCraftPaint(id);selPilotPaint(id);}
 // 2026-11-16 地圖上直接補貨:餐廳／旅館／酒館／治療所選取時多一顆 ＋,做一批商品(缺料而金幣夠 → 青綠,先向行商補料)
 function selCraftState(id){const b=BUILDINGS.find(x=>x.id===id),s=game.state;if(!b?.product||!(s.buildings[id]>0))return null;const p=PRODUCTS[b.product];if(!p)return null;
   const stock=s.stocks[b.product]||0;if(!costMissing(p.cost).length)return {merchant:false,product:b.product,label:`${b.name}：製作 ${p.amount} 份${p.name}（庫存 ${stock}）`};
   const q=game.merchantQuote?.(p.cost);return q?.ok?{merchant:true,product:b.product,label:`${b.name}：補料製作 ${p.amount} 份${p.name}（${fmt(q.gold)} 金，庫存 ${stock}）`}:null;}
 function selCraftPaint(id){const c=$('#hv-sel .hv-hex-craft');if(!c)return;const st=selCraftState(id);c.hidden=!st;c.classList.toggle('merchant',!!st?.merchant);if(st){c.title=st.label;c.setAttribute('aria-label',st.label);}}
+function selPilotState(id){if(!id||!id.startsWith('hunter:'))return null;const h=game.state.hunters.find(v=>v.id===id.slice(7));if(!h||!(h.hp>0))return null;return {id:h.id,label:`直接操控 ${h.name}（P）`};}
+function selPilotPaint(id){const p=$('#hv-sel .hv-hex-pilot');if(!p)return;const st=selPilotState(id);p.hidden=!st;if(st){p.title=st.label;p.setAttribute('aria-label',st.label);}}
 function selName(id){if(id.startsWith('hunter:')){const h=game.state.hunters.find(v=>v.id===id.slice(7));return h?h.name:'獵人';}if(id.startsWith('foe:')){const e=(game.state.enemies||[]).find(v=>v.id===id.slice(4));return e?(MONSTER_NAME[e.type]||e.type):'魔物';}return BUILDINGS.find(b=>b.id===id)?.name||id;}
 function selCancel(){if(!selTarget)return;const t=selTarget;selTarget=null;selShownKey='';const el=$('#hv-sel');if(el){el.hidden=true;delete el.dataset.target;}if(!selected||selected!==t)world?.setSelected(selected||null);}
 function selInfo(){const t=selTarget;if(!t)return;selTarget=null;selShownKey='';const el=$('#hv-sel');if(el){el.hidden=true;delete el.dataset.target;}
@@ -1676,6 +1690,7 @@ function selPaint(){const el=$('#hv-sel');if(!el)return;
   // 目標消失(魔物被打倒、獵人離開)就取消選取
   if(selTarget.startsWith('foe:')&&!(game.state.enemies||[]).some(v=>v.id===selTarget.slice(4)&&v.hp>0)){selCancel();return;}
   if(selTarget.startsWith('hunter:')&&!game.state.hunters.some(v=>v.id===selTarget.slice(7))){selCancel();return;}
+  if(selTarget.startsWith('hunter:'))selPilotPaint(selTarget);
   const busy=modal||placing||document.body.classList.contains('piloting');
   const r=busy?null:selRect(selTarget);
   if(!r){if(!el.hidden)el.hidden=true;return;}
@@ -1745,7 +1760,7 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('change',e=>{const sel=e.target.closest('[data-gear-set-who]');if(!sel)return;const h=game&&game.state.hunters.find(v=>v.id===sel.value),set=sel.closest('[data-gear-set]');if(!set)return;const strip=set.querySelector('[data-gear-set-strip]');if(strip)strip.innerHTML=gearSetStripHTML(h);const n=set.querySelector('[data-gear-set-n]');if(n){const c=h&&h.gear?gearSetSlots().filter(sl=>h.gear[sl]).length:0;n.textContent=`已穿 ${c}／7`;}});
 // Z2D:左上資源疊的「＋」框(金幣→交易所、星晶→地下城,星晶是通關層數與首領的掉落)。整個資源疊還是同一顆 44px 以上的鈕,只有點在 ＋ 上才改道,點別處照常開倉庫。
 document.querySelector('#topbar .treasury')?.addEventListener('click',e=>{const p=e.target.closest('.res-plus');if(!p)return;e.stopPropagation();sfx('ui');openModal(p.dataset.plus==='gems'?'dungeon':'trade');});
-document.addEventListener('keydown',e=>{if(e.target.matches?.('input,textarea,select'))return;if(modal==='hunter-detail'&&(e.key==='ArrowLeft'||e.key==='ArrowRight')&&!document.querySelector('#ui-tip:not([hidden])')){e.preventDefault();cycleHunter(e.key==='ArrowLeft'?-1:1);return;}if(e.key==='Escape'&&unitCardEl&&!modal){hideUnitCard();return;}if(e.key==='Escape'&&!modal&&selected&&!$('#inspector').classList.contains('hidden')&&!selTarget){closeInspector();return;}if(selTarget&&!modal){if(e.key==='Escape'){selCancel();return;}if(e.key==='Enter'&&!e.target.closest?.('button,a,[tabindex]:not(#modal)')){e.preventDefault();selInfo();return;}if(e.key.toLowerCase()==='u'&&!$('#hv-sel .hv-hex-up')?.hidden){e.preventDefault();$('#hv-sel .hv-hex-up').click();return;}}if(e.code==='Space'&&!modal&&started){e.preventDefault();if(game.state.pilot){game.pilotAttack();return;}game.state.paused=!game.state.paused;paint();}const map={'1':'build','2':'dungeon','3':'hunters','4':'inventory','5':'trade','6':'arena','7':'quests','8':'craft'};if(!modal&&!game?.state?.pilot&&map[e.key])openModal(map[e.key]);});
+document.addEventListener('keydown',e=>{if(e.target.matches?.('input,textarea,select'))return;if(modal==='hunter-detail'&&(e.key==='ArrowLeft'||e.key==='ArrowRight')&&!document.querySelector('#ui-tip:not([hidden])')){e.preventDefault();cycleHunter(e.key==='ArrowLeft'?-1:1);return;}if(e.key==='Escape'&&unitCardEl&&!modal){hideUnitCard();return;}if(e.key==='Escape'&&!modal&&selected&&!$('#inspector').classList.contains('hidden')&&!selTarget){closeInspector();return;}if(selTarget&&!modal){if(e.key==='Escape'){selCancel();return;}if(e.key==='Enter'&&!e.target.closest?.('button,a,[tabindex]:not(#modal)')){e.preventDefault();selInfo();return;}if(e.key.toLowerCase()==='p'&&!$('#hv-sel .hv-hex-pilot')?.hidden){e.preventDefault();$('#hv-sel .hv-hex-pilot').click();return;}if(e.key.toLowerCase()==='u'&&!$('#hv-sel .hv-hex-up')?.hidden){e.preventDefault();$('#hv-sel .hv-hex-up').click();return;}}if(e.code==='Space'&&!modal&&started){e.preventDefault();if(game.state.pilot){game.pilotAttack();return;}game.state.paused=!game.state.paused;paint();}const map={'1':'build','2':'dungeon','3':'hunters','4':'inventory','5':'trade','6':'arena','7':'quests','8':'craft'};if(!modal&&!game?.state?.pilot&&map[e.key])openModal(map[e.key]);});
 $('#modal-backdrop').addEventListener('click',e=>{if(e.target.id==='modal-backdrop'&&modalDismissible())closeModal(true);});
 $('#inspector-scrim')?.addEventListener('click',()=>closeInspector());   // Z1:建築詳情的遮罩點一下就關
 try{const saved=(()=>{try{return previewMode?null:JSON.parse(localStorage.getItem(SAVE_KEY)||'null');}catch{return null;}})();firstRun=!previewMode&&!saved;bootHadSave=!!saved;game=createGame(saved);bootOffline=saved&&saved.paused!==true&&Number.isFinite(saved.savedAt)?Math.max(0,(Date.now()-saved.savedAt)/1000):0;game.state.paused=true;document.querySelector('#title-art')?.style.setProperty('background-image',`url(${AS().title||''})`);if(AS().woodui)document.documentElement.style.setProperty('--wood-tex',`url(${AS().woodui})`);/* 2026-10-28:把 PixelLab 的 UI 零件掛成 CSS 變數(--ui-panel / --ui-btn-primary …),CSS 用 border-image 九宮格拉伸 */{const uiMap=AS().ui||{};for(const [k,v] of Object.entries(uiMap)){const u=`url(${v})`;document.documentElement.style.setProperty('--ui-'+k,u);if(!uiMap['px-'+k])document.documentElement.style.setProperty('--ui-px-'+k,u);}/* 手機一套 UI 零件(2026-10-30):有 assets/ui/m-px-<名字>.png 的,手機尺寸改用它;<html class="ui-m"> 讓 CSS 換切片與框寬(make_mobile_ui.py) */const mUi=Object.keys(uiMap).filter(k=>k.startsWith('m-px-'));if(mUi.length){const mq=matchMedia('(max-width:760px),(max-height:520px)'),setM=()=>{for(const k of mUi){const base=k.slice(2);if(uiMap[base])document.documentElement.style.setProperty('--ui-'+base,`url(${mq.matches?uiMap[k]:uiMap[base]})`);}document.documentElement.classList.toggle('ui-m',mq.matches);};setM();mq.addEventListener('change',setM);}/* 另一套 CSS 用 --ui-px-<名字>（window/card/btn-wood/…）→ 對到同一批零件，兩套命名都吃得動；assets/ui/px-*.png 在的話就用真正的零件，別名只在缺檔時補位 */const UI_ALIAS={'px-window':'panel','px-card':'panel-sm','px-btn-wood':'btn-secondary','px-btn-gold':'btn-primary','px-btn-red':'btn-danger','px-btn-x':'btn-close','px-tile':'tab','px-tile-on':'tab-on','px-trough':'bar','px-toast':'toast-ok','px-toast-err':'toast-err'};for(const [alias,src] of Object.entries(UI_ALIAS))if(!uiMap[alias]&&uiMap[src])document.documentElement.style.setProperty('--ui-'+alias,`url(${uiMap[src]})`);}setIcons();world=createPixelWorld($('#world'),{getState:()=>game.state,onSelect:handleWorldSelect,onPlace:(id,x,z)=>{const r=game.moveBuilding(id,x,z);logToast(r.message,r.ok);if(r.ok){placing=null;$('#placement').classList.add('hidden');world.placeMode(null);}paint();}});applySettings();applyNightSlot();if(!world.isHD2D?.())$('#hd2d-cam')?.classList.add('hidden');if(matchMedia('(pointer:coarse)').matches)$('.map-hint').textContent='拖曳平移 · 雙指縮放與旋轉 3D 視角 · 點選建築／獵人';  /* 觸控裝置沒有滾輪 */globalThis.__mistvaleView=world;globalThis.__mistvaleGame=game;if(new URLSearchParams(location.search).has('tmw')){try{mountTmwPuppet(world);}catch(e){console.warn('tmw puppet failed',e);}}if(new URLSearchParams(location.search).get('loom')==='1'){try{mountHeroLoomLab();}catch(e){console.warn('heroloom lab failed',e);}}if(new URLSearchParams(location.search).get('dv2lab')==='1'){try{mountPaperdollLab();}catch(e){console.warn('dv2 paperdoll lab failed',e);}}  // 驗收腳本用(pipeline/scripts/l0veyou/verify_all_regions.js)

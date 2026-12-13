@@ -770,6 +770,10 @@ html body #hv-sel .hv-hex[hidden]{display:none!important}
 html body #hv-sel .hv-hex-craft{color:#ffd77a}
 html body #hv-sel .hv-hex-craft.merchant{color:#7fe0cf}
 html body #hv-sel .hv-hex-craft.merchant::after{background:linear-gradient(180deg,#2f7a6e 0%,#1d4f47 100%)}
+/* 2026-12-12 直接操控六角鈕:選取活著的獵人時多一顆（像素拖桿圖示），點一下（或 P）就開始手動操控 */
+html body #hv-sel .hv-hex-pilot::after{background:linear-gradient(180deg,#2d6282 0%,#1c3f58 55%,#142c3f 100%)}
+html body #hv-sel .hv-hex-pilot:hover::after{background:linear-gradient(180deg,#3a789d 0%,#24506f 100%)}
+html body #hv-sel .hv-hex-pilot>span{width:24px;height:20px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' shape-rendering='crispEdges'%3E%3Cpath fill='%238ce8ff' d='M2 1h8v1h1v4h-1v1H9V6H3v1H2V6H1V2h1z'/%3E%3Cpath fill='%23102636' d='M3 2h1v1h1v1H4v1H3V4H2V3h1z'/%3E%3Cpath fill='%23ffd866' d='M8 2h1v1H8zm1 2h1v1H9z'/%3E%3C/svg%3E") center/22px 15px no-repeat;image-rendering:pixelated;filter:drop-shadow(0 2px 0 #000)}
 body.piloting #hv-sel{display:none!important}
 
 /* ── D 亮色對話框(開場導覽、顧問提示展開):底部亮色框、說話者名字掛在上緣、頭像在左 ── */
