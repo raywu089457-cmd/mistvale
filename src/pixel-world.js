@@ -18,6 +18,7 @@ import {createHD2DFullRenderer} from './hd2d-full/index.js';
 import {layoutMapLabels} from './map-labels.js';
 import {vdir4,DIR_ACT,dirSuffix,leftRow,facingOk,VDIR_TO_DIR4} from './dir4.js';   // 4 方向(2026-11-13,docs/DV2-ADOPTION-PLAN.md Phase 2)
 import {createLiveFxPool,worldToFxRel,liveTuneOf,worldToFxPx,basicAttackFxSpec} from './pixelfx-runtime.js';
+import {fireFxKey} from './pixelfx-local/fire-spells.js';
 
 // All artwork is rendered to a small integer pixel buffer and enlarged without
 // interpolation. World coordinates are shared with the village simulation.
@@ -848,6 +849,17 @@ export function createWorld(canvas,{onSelect=()=>{},onPlace=()=>{},getState=()=>
     const tune=liveTuneOf(e.fxId)*(e.fxScale||1);
     const sx=e.sourceX??e.x??0,sz=e.sourceZ??e.z??0,tx=e.tx??e.x??sx,tz=e.tz??e.z??sz;
     const ax=e.x??sx,az=e.z??sz;
+    if(e.school==='fire'){
+      const fireKey=fireFxKey(e,findUnitById(e.casterId));
+      if(fireKey==='skip')return;
+      if(fireKey){
+        const d=camDirVec(sx-ax,sz-az);
+        const delay=Math.max(0,(e.delay||0)-(e.age||0))/Math.max(1,state.speed||1);
+        liveFx.spawn(e.fxId,ax,az,{delay,fireKey,fxOpts:{source:worldToFxRel(d.x,d.z)}});
+        if(fireKey==='cinder_cyclone')shake(4.8,540);
+        return;
+      }
+    }
     const dAim=camDirVec(tx-sx,tz-sz);
     const rel=worldToFxRel(dAim.x,dAim.z,tune),fxOpts={aim:rel.aim,dir:rel.dir};
     if(e.impact)fxOpts.kind=e.impact;

@@ -1,3 +1,4 @@
+import { startFirePreview } from './fire-preview.js';
 import {WORLD,REGIONS,BIOME_PALETTE,biomeAt} from './overworld.js';
 import {iconCanvas,iconsReady} from './pixel-icons.js';
 import {assetProgress,markPhase} from './asset-loading.js';
@@ -107,6 +108,7 @@ const $=s=>document.querySelector(s);
 const AS=()=>window.PIXEL_ASSETS||{};
 const icon=iconCanvas;
 const previewMode=new URLSearchParams(location.search).has('preview');
+let firePreview;
 const artReviewMode=new URLSearchParams(location.search).get('preview')==='art-complete';
 document.body.dataset.artReview=artReviewMode?'1':'0';
 document.body.classList.toggle('art-review',artReviewMode);
@@ -2011,6 +2013,7 @@ function nextStepPaint(){
 
 let lastStormCount=-1;   // T137:閃電次數(變了才叫雷聲)
 function frame(now){requestAnimationFrame(frame);if(document.hidden){previous=now;return;}const frameMsNow=started&&game.state.paused?PAUSED_MS:(fpsTarget===60||world?.hasHighFpsFx?.()?1000/60:FRAME_MS);if(now<nextFrame-2)return;nextFrame=Math.max(nextFrame+frameMsNow,now);
+ if(firePreview){firePreview(Math.min(.1,(now-previous)/1000));previous=now;return;}
  // 每幀實際花了多少時間(給效能檢查用:手機上這個值決定會不會發燙)
  const t0=performance.now();try{frames++;if(now-fpsStart>2000){document.body.dataset.fps=Math.round(frames*1000/(now-fpsStart));fpsStart=now;frames=0;}const dt=Math.min(.1,(now-previous)/1000);previous=now;if(started)game.tick(dt);pilotHudTick();{
     // T113：村莊環境音（打鐵、酒館、交易所、鐘聲）只在相機看得到村莊時響
@@ -2057,6 +2060,10 @@ function bootWhenReady(){
     if(!ready||performance.now()-shownAt<MIN_SHOW_MS){requestAnimationFrame(step);return;}
     if(!world.warmupAssets()){requestAnimationFrame(step);return;}
     start();
+    if(['fire-tornado','fire'].includes(new URLSearchParams(location.search).get('preview'))){
+      fpsTarget=60;
+      firePreview=startFirePreview(game,world);
+    }
     tipStop();
     loader.classList.add('done');setTimeout(()=>loader.remove(),500);
   };

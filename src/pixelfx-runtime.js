@@ -3,6 +3,7 @@
 // dirty-rect blitBox rendering, dual back/front layering, real unit actor silhouettes,
 // directional ahead-offset compensation, and 3-tier priority capping.
 import { core, CQ_LOOK, compositeCq, LIVE_FX_MODS } from './pixelfx/registry.js';
+import { PIXEL_FIRE } from './pixelfx-local/fire-spells.js';
 
 export const ISO_PX = 21 / 67;   // 1 pixelfx art px = 21/67 Mistvale world units (67px hero = 21u)
 export const LIVE_FX_IDS = Object.freeze(Object.keys(LIVE_FX_MODS));
@@ -384,7 +385,7 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
   };
 
   function blit(fr, data) {
-    if (!lookOn || quality >= 3) return compositeCq(fr, data, LOOK_RAW);
+    if (fr.keepPalette || !lookOn || quality >= 3) return compositeCq(fr, data, LOOK_RAW);
     return compositeCq(fr, data, quality === 0 ? LOOK_FULL : LOOK_FAST);
   }
 
@@ -413,7 +414,9 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
 
   function spawn(fxId, x, z, opts = {}) {
     if (typeof document === 'undefined') return null;
-    const mod = LIVE_FX_MODS[fxId];
+    const fire = PIXEL_FIRE[opts.fireKey];
+    const mod = fire?.mod ?? LIVE_FX_MODS[fxId];
+    const tune = fire ? FX_PX_PER_WORLD / fire.ppw : (LIVE_TUNE[fxId] || 1) * (opts.tune || 1);
     if (!mod?.meta) return null;
     const [w, h] = mod.meta.size, [ox, oy] = mod.meta.origin;
     const terrainCfg = TERRAIN_3D_FX[fxId] || null;
@@ -437,10 +440,18 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
       ...(opts.fxOpts || {}),
     };
     let fx;
+    if (fire) {
+      fxOpts.ppw = fire.ppw;
+      fxOpts.light = fire.light ?? .4;
+      const source = fxOpts.source;
+      if (source) fxOpts.source = { x: source.x / tune, z: source.z / tune };
+    }
     try { fx = core.createFx(mod, fxOpts); } catch { return null; }
 
     const frameF = core.createFrame(wF, hF);
     const frameB = core.createFrame(wB, hB);
+    // Keep the fire ramp intact through the HD-2D bloom pass.
+    if (fire) frameF.keepPalette = frameB.keepPalette = true;
     if (terrainCfg) {
       frameF.depth = new Uint8Array(wF * hF);
       frameF.tracked = true; frameF.dx0 = wF; frameF.dy0 = hF; frameF.dx1 = -1; frameF.dy1 = -1;
@@ -463,7 +474,7 @@ export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = n
       fx, delay: Math.max(0, opts.delay || 0), until: life || Infinity,
       spark: !!opts.spark, isStatus, loop: !!mod.meta.loop,
       rank: opts.rank ?? (opts.spark ? 0 : isStatus ? 1 : 2),
-      tune: (LIVE_TUNE[fxId] || 1) * (opts.tune || 1),
+      tune,
       dy: opts.dy || 0, over: !!mod.meta.over,
       aim, aheadPx, flipX,
       terrainCfg,
