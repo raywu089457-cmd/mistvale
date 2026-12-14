@@ -413,8 +413,10 @@ function main() {
   console.log(`heroloom-monsters3 check — root ${ROOT}`);
 
   if (!fs.existsSync(SRC)) {
-    console.log(`FAIL  missing source dir ${rel(SRC)} (this checkout should always have it)`);
-    process.exit(1);
+    // 2026-12 使用者「全刪」：assets/monsters3/（原版 sheet）已移除，heroloom-monsters3 是唯一出貨版本。
+    // 這個關卡是「重繪版 vs 原版」的逐項比對，沒有原版就無從比對 → 明確跳過而不是假裝 PASS。
+    console.log(`SKIP  source dir ${rel(SRC)} is gone (assets/monsters3 removed 2026-12); heroloom-monsters3 is the only shipped pack now`);
+    process.exit(0);
   }
   const ids = fs.readdirSync(SRC)
     .filter((f) => f.endsWith('.png') && !f.endsWith('.webp'))

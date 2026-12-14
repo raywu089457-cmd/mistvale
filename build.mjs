@@ -120,8 +120,11 @@ try{assetScript+=`window.PIXEL_ASSETS=window.PIXEL_ASSETS||{};window.PIXEL_ASSET
  // 新規格魔物(assets/monsters3/<魔物>.png/.json)——執行時用到哪一種才載(見 pixel-world.js ensureMonsterSheet)
  // 2026-11-15:HeroLoom 風格重繪版放 assets/heroloom-monsters3/<魔物>.png+json,同 id 優先(有就用,沒有就用原本),
  // 只換圖/像素資料,meta 幾何(heroHeight/footFromBottom/artSize/cell/frames/frameTime/head)必須保持相容。
- {const md=path.join(root,'assets/monsters3'),hd=path.join(root,'assets/heroloom-monsters3');let mf=[];try{mf=await fs.readdir(md);}catch{}const ms={};
-  for(const f of mf.filter(f=>f.endsWith('.json'))){const id=f.slice(0,-5);
+ {const md=path.join(root,'assets/monsters3'),hd=path.join(root,'assets/heroloom-monsters3');
+  const ids=new Set();
+  for(const d of [hd,md]){let fsList=[];try{fsList=await fs.readdir(d);}catch{}for(const f of fsList)if(f.endsWith('.json'))ids.add(f.slice(0,-5));}
+  const ms={};
+  for(const id of [...ids].sort()){
     const hpng=path.join(hd,id+'.png'),hjson=path.join(hd,id+'.json');
     const useLoom=(await existsFile(hpng))&&(await existsFile(hjson));
     const src=useLoom?hd:md,dest=useLoom?`heroloom-monsters3/${id}.png`:`monsters3/${id}.png`;
@@ -164,14 +167,9 @@ try{assetScript+=`window.PIXEL_ASSETS=window.PIXEL_ASSETS||{};window.PIXEL_ASSET
     await fs.copyFile(src,dst);external++;externalBytes+=(await fs.stat(src)).size;}return files.length;};
  const outfitFiles=await cpTree(path.join(root,'assets/heroloom-outfits'),'heroloom-outfits');
  if(outfitFiles){assetScript+=`window.PIXEL_ASSETS=window.PIXEL_ASSETS||{};window.PIXEL_ASSETS.heroloomOutfitsBase="media/heroloom-outfits/";`;}
- const monFiles=await cpTree(path.join(root,'assets/heroloom-monsters'),'heroloom-monsters');
- if(monFiles){
-   const monBase=path.join(root,'assets/heroloom-monsters');let metas={};
-   try{const ids=(await fs.readdir(monBase,{withFileTypes:true})).filter(e=>e.isDirectory()).map(e=>e.name);
-     for(const id of ids){try{metas[id]=JSON.parse(await fs.readFile(path.join(monBase,id,'meta.json'),'utf8'));}catch{}}}catch{}
-   assetScript+=`window.PIXEL_ASSETS=window.PIXEL_ASSETS||{};window.PIXEL_ASSETS.heroloomMonstersBase="media/heroloom-monsters/";`
-     +`window.PIXEL_ASSETS.loomMonsters=${JSON.stringify(metas)};`;
- }}
+ // 2026-12 使用者「全刪」:assets/heroloom-monsters/ 已刪(被 heroloom-monsters3 全面取代,只有 ?lmob=1 會載)。
+ // 出貨不再產生 heroloomMonstersBase / loomMonsters 這兩個 key;要收掉 ?lmob=1 得改 src/pixel-world.js 的 loomMonsterOn 分支。
+}
 // 2026-11-16 裝備縮圖(docs/EQUIPMENT-ITEMS.md §縮圖):assets/gear-icons/<itemId>.png 32×32 由
 // pipeline/scripts/heroloom/gear-icons.mjs 產生。小檔(<16 KB)照 media() 規則內嵌成 data URI,
 // PIXEL_ASSETS.gearIcons[itemId] = 圖片來源;UI 沒拿到 key 時自己 fallback 成文字/slot 圖示。

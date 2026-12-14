@@ -944,7 +944,10 @@ if (!fs.existsSync(kitData) || !fs.existsSync(kitJs)) {
 /* ------------------------------------------------------------ DV2 fidelity（docs/DV2-PARITY.md「已對齊」每一列一個檢查） */
 {
   const root2 = path.dirname(fileURLToPath(import.meta.url));
-  const parityDoc = fs.readFileSync(path.join(root2, 'docs/DV2-PARITY.md'), 'utf8');
+  const parityDocPath = path.join(root2, 'docs/DV2-PARITY.md');
+  // 2026-12 使用者「全刪」：DV2 系列的 docs 已移除（DV2 美術包早已不在 repo）。
+  // 文件在就交叉比對「文件列出的 ID == 測試的 ID」；不在就只跑檢查本體（P1–P12/P17 等仍是現役邏輯）。
+  const parityDoc = fs.existsSync(parityDocPath) ? fs.readFileSync(parityDocPath, 'utf8') : '';
   const alignedSec = parityDoc.split(/^## /m).find(t => t.startsWith('已對齊')) || '';
   const docIds = [...alignedSec.matchAll(/^\| (P\d+) \|/gm)].map(m => m[1]);
   const dvPath = path.join(root2, 'assets/paperdoll-dv2/paperdoll.json');
@@ -1052,9 +1055,11 @@ if (!fs.existsSync(kitData) || !fs.existsSync(kitJs)) {
     },
   };
   test('DV2 fidelity: every "aligned" row of docs/DV2-PARITY.md has a check, and every check is documented', () => {
-    assert.ok(docIds.length >= 10, `aligned rows found in the doc (${docIds.join(',')})`);
-    assert.deepEqual([...docIds].sort(), Object.keys(CHECKS).sort(), 'doc IDs = test checks');
-    for (const id of docIds) { try { CHECKS[id](); } catch (e) { e.message = `${id}: ${e.message}`; throw e; } }
+    if (parityDoc) {
+      assert.ok(docIds.length >= 10, `aligned rows found in the doc (${docIds.join(',')})`);
+      assert.deepEqual([...docIds].sort(), Object.keys(CHECKS).sort(), 'doc IDs = test checks');
+    }
+    for (const id of (parityDoc ? docIds : Object.keys(CHECKS))) { try { CHECKS[id](); } catch (e) { e.message = `${id}: ${e.message}`; throw e; } }
   });
 
   // ---- pixel-level checks on the shipped DV2 pack (tiny PNG decoder: 8-bit RGBA / RGB, non-interlaced = what PIL writes)
@@ -1196,6 +1201,9 @@ if (!fs.existsSync(kitData) || !fs.existsSync(kitJs)) {
     {
       const MJ = path.join(root2, 'assets/mounts.json');
       const MT = fs.existsSync(MJ) ? JSON.parse(fs.readFileSync(MJ, 'utf8')) : null;
+      // 2026-12: assets/monsters3/ 移除(全部被 heroloom-monsters3 同名同 id 蓋掉,build 只取 heroloom 版)。
+      // 騎乘/坐騎幾何測試改讀實際出貨的那份美術;舊路徑留作退路。
+      const MON_ART = ['assets/heroloom-monsters3', 'assets/monsters3'].find(d => fs.existsSync(path.join(root2, d, 'boar.png'))) || 'assets/heroloom-monsters3';
       test('mount table (assets/mounts.json): every rideable species has a seat + 4 saddle points on its own art', () => {
         assert.ok(MT, 'assets/mounts.json exists (pipeline/scripts/dv2fmt/gen_mounts.py)');
         assert.deepEqual(MT.dirs, ['up', 'right', 'down', 'left']);
@@ -1207,7 +1215,7 @@ if (!fs.existsSync(kitData) || !fs.existsSync(kitJs)) {
           const m = MT.mounts[sp]; assert.ok(m, `${sp} in the mount table`);
           assert.ok(['sit', 'stand'].includes(m.seat), `${sp} seat`);
           assert.equal(m.saddle.length, 4);
-          const meta = JSON.parse(fs.readFileSync(path.join(root2, `assets/monsters3/${sp}.json`), 'utf8')), im = readPng(path.join(root2, `assets/monsters3/${sp}.png`));
+          const meta = JSON.parse(fs.readFileSync(path.join(root2, MON_ART, `${sp}.json`), 'utf8')), im = readPng(path.join(root2, MON_ART, `${sp}.png`));
           ['idleUp', 'idle', 'idleDown', 'idleLeft'].forEach((rowName, d) => {
             const row = meta.actions[rowName], C = row.cell, fx = C / 2, fy = C - meta.footFromBottom, [sx, sy] = m.saddle[d];
             // the rider's foot sits on the mount: inside its opaque box (x within the box, y between its top and the foot line)
@@ -1226,8 +1234,8 @@ if (!fs.existsSync(kitData) || !fs.existsSync(kitJs)) {
       // hip line (torso, arms, head). Every rideable species x 4 directions x the smallest and the tallest rider (paladin 29, sorcerer 33).
       test('riding: the mount never buries the rider (<= 40% of rider pixels covered, torso/head above the back line) in every direction', () => {
         const coverOf = (sp, cls, d) => {
-          const m = MT.mounts[sp], meta = JSON.parse(fs.readFileSync(path.join(root2, `assets/monsters3/${sp}.json`), 'utf8'));
-          const mon = readPng(path.join(root2, `assets/monsters3/${sp}.png`)), row = meta.actions[['idleUp', 'idle', 'idleDown', 'idleLeft'][d]];
+          const m = MT.mounts[sp], meta = JSON.parse(fs.readFileSync(path.join(root2, MON_ART, `${sp}.json`), 'utf8'));
+          const mon = readPng(path.join(root2, MON_ART, `${sp}.png`)), row = meta.actions[['idleUp', 'idle', 'idleDown', 'idleLeft'][d]];
           const C = row.cell, fx = C / 2, fy = C - meta.footFromBottom, [sx, sy] = m.saddle[d], hip = MT.hip[m.seat], f = 72 / DVf.meta.heroHeights[cls];
           const look = lookFromHunter({ classId: cls, equipment: { weapon: true, chest: true, helm: true, cape: true } }, DVf);
           const px = new Set();
@@ -1256,63 +1264,6 @@ if (!fs.existsSync(kitData) || !fs.existsSync(kitJs)) {
           if (r.cover > worst.cover) worst = { ...r, sp, cls, d };
         }
         if (process.env.RIDE_COVER_REPORT) console.log('worst rider coverage', JSON.stringify(worst));
-      });
-    }
-    /* ---------------------------------------------------------- 單層怪物紙娃娃（docs/PAPERDOLL.md §21） */
-    // 2026-11-28: assets/monsterdoll/ 移出 repo（遊戲只有 ?mdoll=1 會載，build 也不出貨）。
-    // 這包是 pipeline/scripts/dv2fmt/build_monster_pack.py 產的，要驗就本機重生一份，沒包就整個區塊跳過。
-    if (fs.existsSync(path.join(root2, 'assets/monsterdoll/monsterdoll.json'))) {
-      const MDIR = path.join(root2, 'assets/monsterdoll'), MP = path.join(MDIR, 'monsterdoll.json');
-      const M = JSON.parse(fs.readFileSync(MP, 'utf8'));
-      const MON3 = fs.readdirSync(path.join(root2, 'assets/monsters3')).filter(f => f.endsWith('.json')).map(f => f.slice(0, -5)).sort();
-      test('monster paperdoll: every species x 8 SEB_M actions x 4 dirs x every frame resolves to a non-empty cell', () => {
-        assert.deepEqual([...M.meta.species].sort(), MON3, 'one entry per assets/monsters3 species');
-        let n = 0;
-        for (const sp of MON3) {
-          const im = readPng(path.join(MDIR, M.images[sp]));
-          for (const seb of SEB_M) {
-            const A = M.actions[`${sp}/${seb}`]; assert.ok(A, `${sp}/${seb}`);
-            for (let d = 0; d < 4; d++) for (let f = 0; f < A.af.length; f++) {
-              const ps = computeMonsterParts(M, sp, { action: seb, dir: d, tick: monsterFrameTick(M, sp, seb, f) });
-              assert.equal(ps.length, 1, `${sp} ${seb} d${d} f${f}`); assert.equal(ps.dir, d); assert.equal(ps.slot, f);
-              const [u, v, w, h] = ps[0].sprite; assert.ok(w > 0 && h > 0, `${sp} ${seb} d${d} f${f} has a sprite`);
-              let any = false; for (let y = v; y < v + h && !any; y++) for (let x = u; x < u + w; x++) if (im.alpha(x, y)) { any = true; break; }
-              assert.ok(any, `${sp} ${seb} d${d} f${f}: opaque pixels`); n++;
-            }
-          }
-        }
-        assert.ok(n > 2000, `${n} cells`);
-      });
-      test('monster paperdoll: re-assembled cells are pixel-identical to the assets/monsters3 cells they map to (every species)', () => {
-        let n = 0;
-        for (const sp of MON3) {
-          const meta = JSON.parse(fs.readFileSync(path.join(root2, `assets/monsters3/${sp}.json`), 'utf8'));
-          const sheet = readPng(path.join(root2, `assets/monsters3/${sp}.png`)), atl = readPng(path.join(MDIR, M.images[sp]));
-          for (const seb of SEB_M) {
-            const A = M.actions[`${sp}/${seb}`];
-            for (let d = 0; d < 4; d++) {
-              const src = A.src[d], row = meta.actions[src.row], C = row.cell, fx = C / 2, fy = C - meta.footFromBottom;
-              for (let f = 0; f < src.n; f++) {
-                const [p] = computeMonsterParts(M, sp, { action: seb, dir: d, tick: monsterFrameTick(M, sp, seb, f) });
-                const [u, v, w, h, tx, ty, ru] = p.sprite, cell = new Uint8Array(C * C * 4);
-                for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {   // drawParts semantics: dest (fx+tx, fy+ty), ru flips inside the sprite box
-                  const sxx = u + (ru ? w - 1 - i : i), s0 = ((v + j) * atl.w + sxx) * 4, X = fx + tx + i, Y = fy + ty + j;
-                  if (X < 0 || Y < 0 || X >= C || Y >= C) { assert.equal(atl.px[s0 + 3], 0, 'nothing drawn outside the cell'); continue; }
-                  cell.set(atl.px.subarray(s0, s0 + 4), (Y * C + X) * 4);
-                }
-                const col = src.from + f;
-                for (let Y = 0; Y < C; Y++) for (let X = 0; X < C; X++) {
-                  const sx2 = col * C + (src.mirror ? C - 1 - X : X), k = ((row.y + Y) * sheet.w + sx2) * 4, q = (Y * C + X) * 4;
-                  const a = sheet.px[k + 3], b = cell[q + 3];
-                  if (a !== b || (a && (sheet.px[k] !== cell[q] || sheet.px[k + 1] !== cell[q + 1] || sheet.px[k + 2] !== cell[q + 2])))
-                    assert.fail(`${sp} ${seb} d${d} f${f} (${src.row}[${col}]${src.mirror ? ' mirrored' : ''}) differs at ${X},${Y}`);
-                }
-                n++;
-              }
-            }
-          }
-        }
-        assert.ok(n > 2000, `${n} cells compared`);
       });
     }
   }

@@ -1,9 +1,0 @@
-{
- "character": "MONSTER_WOLF_001",
- "animation": "walkUp",
- "result": "PASS",
- "failed": [],
- "checks": {
-  "frame_count/alpha/ground/palette_shared/height_vs_side/outline/continuity/inside_cell": "make_dir.qa"
- }
-}
