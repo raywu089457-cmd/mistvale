@@ -165,6 +165,16 @@
      "layers": {
       "main": "parts/back/archer_quiver.png"
      }
+    },
+    "craft_archer_quiver": {
+     "layers": {
+      "main": "parts/back/craft_archer_quiver.png"
+     }
+    },
+    "novice_archer_quiver": {
+     "layers": {
+      "main": "parts/back/novice_archer_quiver.png"
+     }
     }
    }
   },
@@ -205,6 +215,16 @@
     "assn_scarf": {
      "layers": {
       "main": "parts/cape/assn_scarf.png"
+     }
+    },
+    "craft_assn_scarf": {
+     "layers": {
+      "main": "parts/cape/craft_assn_scarf.png"
+     }
+    },
+    "novice_assn_scarf": {
+     "layers": {
+      "main": "parts/cape/novice_assn_scarf.png"
      }
     }
    }
@@ -338,6 +358,81 @@
       "back": "parts/hat/assn_mask.back.png"
      },
      "coversHair": false
+    },
+    "craft_archer_hood": {
+     "layers": {
+      "main": "parts/hat/craft_archer_hood.png",
+      "back": "parts/hat/craft_archer_hood.back.png"
+     },
+     "coversHair": true
+    },
+    "craft_sorc_hat": {
+     "layers": {
+      "main": "parts/hat/craft_sorc_hat.png",
+      "back": "parts/hat/craft_sorc_hat.back.png"
+     }
+    },
+    "craft_priest_veil": {
+     "layers": {
+      "main": "parts/hat/craft_priest_veil.png",
+      "back": "parts/hat/craft_priest_veil.back.png"
+     },
+     "coversHair": true
+    },
+    "craft_berserk_helm": {
+     "layers": {
+      "main": "parts/hat/craft_berserk_helm.png",
+      "back": "parts/hat/craft_berserk_helm.back.png"
+     },
+     "coversHair": true
+    },
+    "craft_assn_mask": {
+     "layers": {
+      "main": "parts/hat/craft_assn_mask.png",
+      "back": "parts/hat/craft_assn_mask.back.png"
+     },
+     "coversHair": true
+    },
+    "novice_paladin_helm": {
+     "layers": {
+      "main": "parts/hat/novice_paladin_helm.png",
+      "back": "parts/hat/novice_paladin_helm.back.png"
+     },
+     "coversHair": true
+    },
+    "novice_archer_hood": {
+     "layers": {
+      "main": "parts/hat/novice_archer_hood.png",
+      "back": "parts/hat/novice_archer_hood.back.png"
+     },
+     "coversHair": true
+    },
+    "novice_sorc_hat": {
+     "layers": {
+      "main": "parts/hat/novice_sorc_hat.png",
+      "back": "parts/hat/novice_sorc_hat.back.png"
+     }
+    },
+    "novice_priest_veil": {
+     "layers": {
+      "main": "parts/hat/novice_priest_veil.png",
+      "back": "parts/hat/novice_priest_veil.back.png"
+     },
+     "coversHair": true
+    },
+    "novice_berserk_helm": {
+     "layers": {
+      "main": "parts/hat/novice_berserk_helm.png",
+      "back": "parts/hat/novice_berserk_helm.back.png"
+     },
+     "coversHair": true
+    },
+    "novice_assn_mask": {
+     "layers": {
+      "main": "parts/hat/novice_assn_mask.png",
+      "back": "parts/hat/novice_assn_mask.back.png"
+     },
+     "coversHair": true
     }
    }
   },
@@ -428,6 +523,83 @@
       "back": "parts/top/assn_garb.back.png",
       "front": "parts/top/assn_garb.front.png"
      }
+    },
+    "craft_archer_vest": {
+     "layers": {
+      "main": "parts/top/craft_archer_vest.png",
+      "back": "parts/top/craft_archer_vest.back.png",
+      "front": "parts/top/craft_archer_vest.front.png"
+     }
+    },
+    "craft_sorc_robe": {
+     "layers": {
+      "main": "parts/top/craft_sorc_robe.png",
+      "back": "parts/top/craft_sorc_robe.back.png",
+      "front": "parts/top/craft_sorc_robe.front.png"
+     }
+    },
+    "craft_priest_robe": {
+     "layers": {
+      "main": "parts/top/craft_priest_robe.png",
+      "back": "parts/top/craft_priest_robe.back.png",
+      "front": "parts/top/craft_priest_robe.front.png"
+     }
+    },
+    "craft_berserk_armor": {
+     "layers": {
+      "main": "parts/top/craft_berserk_armor.png",
+      "back": "parts/top/craft_berserk_armor.back.png",
+      "front": "parts/top/craft_berserk_armor.front.png"
+     }
+    },
+    "craft_assn_garb": {
+     "layers": {
+      "main": "parts/top/craft_assn_garb.png",
+      "back": "parts/top/craft_assn_garb.back.png",
+      "front": "parts/top/craft_assn_garb.front.png"
+     }
+    },
+    "novice_paladin_armor": {
+     "layers": {
+      "main": "parts/top/novice_paladin_armor.png",
+      "back": "parts/top/novice_paladin_armor.back.png",
+      "front": "parts/top/novice_paladin_armor.front.png"
+     }
+    },
+    "novice_archer_vest": {
+     "layers": {
+      "main": "parts/top/novice_archer_vest.png",
+      "back": "parts/top/novice_archer_vest.back.png",
+      "front": "parts/top/novice_archer_vest.front.png"
+     }
+    },
+    "novice_sorc_robe": {
+     "layers": {
+      "main": "parts/top/novice_sorc_robe.png",
+      "back": "parts/top/novice_sorc_robe.back.png",
+      "front": "parts/top/novice_sorc_robe.front.png"
+     }
+    },
+    "novice_priest_robe": {
+     "layers": {
+      "main": "parts/top/novice_priest_robe.png",
+      "back": "parts/top/novice_priest_robe.back.png",
+      "front": "parts/top/novice_priest_robe.front.png"
+     }
+    },
+    "novice_berserk_armor": {
+     "layers": {
+      "main": "parts/top/novice_berserk_armor.png",
+      "back": "parts/top/novice_berserk_armor.back.png",
+      "front": "parts/top/novice_berserk_armor.front.png"
+     }
+    },
+    "novice_assn_garb": {
+     "layers": {
+      "main": "parts/top/novice_assn_garb.png",
+      "back": "parts/top/novice_assn_garb.back.png",
+      "front": "parts/top/novice_assn_garb.front.png"
+     }
     }
    }
   },
@@ -443,6 +615,11 @@
     "paladin_shield": {
      "layers": {
       "main": "parts/shield/paladin_shield.png"
+     }
+    },
+    "novice_paladin_shield": {
+     "layers": {
+      "main": "parts/shield/novice_paladin_shield.png"
      }
     }
    }
@@ -484,6 +661,41 @@
     "assn_legs": {
      "layers": {
       "main": "parts/bottom/assn_legs.png"
+     }
+    },
+    "craft_archer_legs": {
+     "layers": {
+      "main": "parts/bottom/craft_archer_legs.png"
+     }
+    },
+    "craft_berserk_legs": {
+     "layers": {
+      "main": "parts/bottom/craft_berserk_legs.png"
+     }
+    },
+    "craft_assn_legs": {
+     "layers": {
+      "main": "parts/bottom/craft_assn_legs.png"
+     }
+    },
+    "novice_paladin_legs": {
+     "layers": {
+      "main": "parts/bottom/novice_paladin_legs.png"
+     }
+    },
+    "novice_archer_legs": {
+     "layers": {
+      "main": "parts/bottom/novice_archer_legs.png"
+     }
+    },
+    "novice_berserk_legs": {
+     "layers": {
+      "main": "parts/bottom/novice_berserk_legs.png"
+     }
+    },
+    "novice_assn_legs": {
+     "layers": {
+      "main": "parts/bottom/novice_assn_legs.png"
      }
     }
    }
@@ -535,6 +747,61 @@
     "assn_boots": {
      "layers": {
       "main": "parts/shoes/assn_boots.png"
+     }
+    },
+    "craft_archer_boots": {
+     "layers": {
+      "main": "parts/shoes/craft_archer_boots.png"
+     }
+    },
+    "craft_sorc_boots": {
+     "layers": {
+      "main": "parts/shoes/craft_sorc_boots.png"
+     }
+    },
+    "craft_priest_boots": {
+     "layers": {
+      "main": "parts/shoes/craft_priest_boots.png"
+     }
+    },
+    "craft_berserk_boots": {
+     "layers": {
+      "main": "parts/shoes/craft_berserk_boots.png"
+     }
+    },
+    "craft_assn_boots": {
+     "layers": {
+      "main": "parts/shoes/craft_assn_boots.png"
+     }
+    },
+    "novice_paladin_boots": {
+     "layers": {
+      "main": "parts/shoes/novice_paladin_boots.png"
+     }
+    },
+    "novice_archer_boots": {
+     "layers": {
+      "main": "parts/shoes/novice_archer_boots.png"
+     }
+    },
+    "novice_sorc_boots": {
+     "layers": {
+      "main": "parts/shoes/novice_sorc_boots.png"
+     }
+    },
+    "novice_priest_boots": {
+     "layers": {
+      "main": "parts/shoes/novice_priest_boots.png"
+     }
+    },
+    "novice_berserk_boots": {
+     "layers": {
+      "main": "parts/shoes/novice_berserk_boots.png"
+     }
+    },
+    "novice_assn_boots": {
+     "layers": {
+      "main": "parts/shoes/novice_assn_boots.png"
      }
     }
    }
@@ -631,6 +898,48 @@
      "layers": {
       "main": "parts/weapon/assn_dagger.png",
       "back": "parts/weapon/assn_dagger.back.png"
+     }
+    },
+    "craft_priest_staff": {
+     "layers": {
+      "main": "parts/weapon/craft_priest_staff.png",
+      "back": "parts/weapon/craft_priest_staff.back.png"
+     }
+    },
+    "novice_paladin_hammer": {
+     "layers": {
+      "main": "parts/weapon/novice_paladin_hammer.png",
+      "back": "parts/weapon/novice_paladin_hammer.back.png"
+     }
+    },
+    "novice_archer_bow": {
+     "layers": {
+      "main": "parts/weapon/novice_archer_bow.png",
+      "back": "parts/weapon/novice_archer_bow.back.png"
+     }
+    },
+    "novice_sorc_staff": {
+     "layers": {
+      "main": "parts/weapon/novice_sorc_staff.png",
+      "back": "parts/weapon/novice_sorc_staff.back.png"
+     }
+    },
+    "novice_priest_staff": {
+     "layers": {
+      "main": "parts/weapon/novice_priest_staff.png",
+      "back": "parts/weapon/novice_priest_staff.back.png"
+     }
+    },
+    "novice_berserk_sword": {
+     "layers": {
+      "main": "parts/weapon/novice_berserk_sword.png",
+      "back": "parts/weapon/novice_berserk_sword.back.png"
+     }
+    },
+    "novice_assn_dagger": {
+     "layers": {
+      "main": "parts/weapon/novice_assn_dagger.png",
+      "back": "parts/weapon/novice_assn_dagger.back.png"
      }
     }
    }

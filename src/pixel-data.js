@@ -143,55 +143,54 @@ export function gearAt(recipe,tier=1){
 // tier='craft' 是鐵匠鋪可製作的升級件(對應原本 RECIPES 的數值,單件比 starter 強)。
 // 出售價 sell、分解 salvage 都是物品自帶;倉庫(state.gearStorage)只放物品實例 {uid,itemId}。
 export const EQUIPMENT={
-  // 弓箭手(森林遊俠 — 2026-12-03 PixelForge 原創動漫套):斜戴羽飾貝雷帽、白羽箭筒、不對稱皮甲肩帶、精靈葉翼弓
-
-  archer_bow:{id:'archer_bow',name:'獵弓',slot:'weapon',wtype:'bow',classId:'archer',tier:'starter',price:40,sell:16,salvage:{wood:3,leather:1},stats:{atk:0,hp:0,def:0},look:{weapon:'archer_bow'}},
-  archer_hood:{id:'archer_hood',name:'遊俠兜帽',slot:'helm',classId:'archer',tier:'starter',price:22,sell:9,salvage:{cloth:2},stats:{atk:0,hp:0,def:0},look:{hat:'archer_hood'}},
-  archer_vest:{id:'archer_vest',name:'遊俠皮甲',slot:'chest',classId:'archer',tier:'starter',price:34,sell:14,salvage:{leather:2,cloth:1},stats:{atk:0,hp:0,def:0},look:{top:'archer_vest',cape:'archer_cape',back:'archer_quiver'}},
+  // 弓箭手(見習獵人 — 2026-12-04 樸素初始套 make_novice_starter.py):素布獵帽、簡易皮帶布衣、小箭筒、木短弓
+  archer_bow:{id:'archer_bow',name:'獵弓',slot:'weapon',wtype:'bow',classId:'archer',tier:'starter',price:40,sell:16,salvage:{wood:3,leather:1},stats:{atk:0,hp:0,def:0},look:{weapon:'novice_archer_bow'}},
+  archer_hood:{id:'archer_hood',name:'遊俠兜帽',slot:'helm',classId:'archer',tier:'starter',price:22,sell:9,salvage:{cloth:2},stats:{atk:0,hp:0,def:0},look:{hat:'novice_archer_hood'}},
+  archer_vest:{id:'archer_vest',name:'遊俠皮甲',slot:'chest',classId:'archer',tier:'starter',price:34,sell:14,salvage:{leather:2,cloth:1},stats:{atk:0,hp:0,def:0},look:{top:'novice_archer_vest',back:'novice_archer_quiver'}},
   archer_belt:{id:'archer_belt',name:'箭袋腰帶',slot:'belt',classId:'archer',tier:'starter',price:16,sell:6,salvage:{leather:1},stats:{atk:0,hp:0,def:0},look:{}},
-  archer_legs:{id:'archer_legs',name:'遊俠綁腿',slot:'legs',classId:'archer',tier:'starter',price:24,sell:10,salvage:{cloth:2},stats:{atk:0,hp:0,def:0},look:{bottom:'archer_legs'}},
-  archer_boots:{id:'archer_boots',name:'遊俠長靴',slot:'boots',classId:'archer',tier:'starter',price:20,sell:8,salvage:{leather:2},stats:{atk:0,hp:0,def:0},look:{shoes:'archer_boots'}},
+  archer_legs:{id:'archer_legs',name:'遊俠綁腿',slot:'legs',classId:'archer',tier:'starter',price:24,sell:10,salvage:{cloth:2},stats:{atk:0,hp:0,def:0},look:{bottom:'novice_archer_legs'}},
+  archer_boots:{id:'archer_boots',name:'遊俠長靴',slot:'boots',classId:'archer',tier:'starter',price:20,sell:8,salvage:{leather:2},stats:{atk:0,hp:0,def:0},look:{shoes:'novice_archer_boots'}},
   archer_gloves:{id:'archer_gloves',name:'遊俠手套',slot:'gloves',classId:'archer',tier:'starter',price:18,sell:7,salvage:{cloth:1,leather:1},stats:{atk:0,hp:0,def:0},look:{}},
-  // 魔法師(星辰大魔導 — 2026-12-03 PixelForge 原創動漫套):銀長髮、彎尖星飾大巫帽、金邊星袍、星環紫晶杖
-  sorc_staff:{id:'sorc_staff',name:'紫杉法杖',slot:'weapon',wtype:'staff',classId:'sorcerer',tier:'starter',price:45,sell:18,salvage:{wood:4,ore:1},stats:{atk:0,hp:0,def:0},look:{weapon:'sorc_staff'}},
-  sorc_hat:{id:'sorc_hat',name:'尖頂法師帽',slot:'helm',classId:'sorcerer',tier:'starter',price:26,sell:10,salvage:{cloth:3},stats:{atk:0,hp:0,def:0},look:{hat:'sorc_hat'}},
-  sorc_robe:{id:'sorc_robe',name:'秘法長袍',slot:'chest',classId:'sorcerer',tier:'starter',price:40,sell:16,salvage:{cloth:3,leather:1},stats:{atk:0,hp:0,def:0},look:{top:'sorc_robe',cape:'sorc_cape'}},
+  // 魔法師(見習學徒 — 2026-12-04 樸素初始套):樸素尖頂布帽、麻繩素長袍、粗木枝法杖
+  sorc_staff:{id:'sorc_staff',name:'紫杉法杖',slot:'weapon',wtype:'staff',classId:'sorcerer',tier:'starter',price:45,sell:18,salvage:{wood:4,ore:1},stats:{atk:0,hp:0,def:0},look:{weapon:'novice_sorc_staff'}},
+  sorc_hat:{id:'sorc_hat',name:'尖頂法師帽',slot:'helm',classId:'sorcerer',tier:'starter',price:26,sell:10,salvage:{cloth:3},stats:{atk:0,hp:0,def:0},look:{hat:'novice_sorc_hat'}},
+  sorc_robe:{id:'sorc_robe',name:'秘法長袍',slot:'chest',classId:'sorcerer',tier:'starter',price:40,sell:16,salvage:{cloth:3,leather:1},stats:{atk:0,hp:0,def:0},look:{top:'novice_sorc_robe'}},
   sorc_cord:{id:'sorc_cord',name:'秘法腰繩',slot:'belt',classId:'sorcerer',tier:'starter',price:16,sell:6,salvage:{cloth:1},stats:{atk:0,hp:0,def:0},look:{}},
   sorc_wraps:{id:'sorc_wraps',name:'法師護腿',slot:'legs',classId:'sorcerer',tier:'starter',price:24,sell:10,salvage:{cloth:2},stats:{atk:0,hp:0,def:0},look:{}},
-  sorc_boots:{id:'sorc_boots',name:'旅法靴',slot:'boots',classId:'sorcerer',tier:'starter',price:20,sell:8,salvage:{leather:2},stats:{atk:0,hp:0,def:0},look:{shoes:'sorc_boots'}},
+  sorc_boots:{id:'sorc_boots',name:'旅法靴',slot:'boots',classId:'sorcerer',tier:'starter',price:20,sell:8,salvage:{leather:2},stats:{atk:0,hp:0,def:0},look:{shoes:'novice_sorc_boots'}},
   sorc_gloves:{id:'sorc_gloves',name:'秘法手套',slot:'gloves',classId:'sorcerer',tier:'starter',price:18,sell:7,salvage:{cloth:2},stats:{atk:0,hp:0,def:0},look:{}},
-  // 祭司(聖光神官 — 2026-12-03 PixelForge 原創動漫套):天使光環金冠、象牙修女頭紗、藍白金十字法衣、翼日聖十字權杖
-  priest_staff:{id:'priest_staff',name:'聖光杖',slot:'weapon',wtype:'staff',classId:'priest',tier:'starter',price:45,sell:18,salvage:{wood:3,ore:2},stats:{atk:0,hp:0,def:0},look:{weapon:'priest_staff'}},
-  priest_band:{id:'priest_band',name:'祭司髮帶',slot:'helm',classId:'priest',tier:'starter',price:22,sell:9,salvage:{cloth:2},stats:{atk:0,hp:0,def:0},look:{hat:'priest_veil'}},
-  priest_robe:{id:'priest_robe',name:'白袍',slot:'chest',classId:'priest',tier:'starter',price:40,sell:16,salvage:{cloth:3},stats:{atk:0,hp:0,def:0},look:{top:'priest_robe',cape:'priest_cape'}},
+  // 祭司(見習修道士 — 2026-12-04 樸素初始套):素麻布頭巾與短頭紗、素麻布袍、木十字杖
+  priest_staff:{id:'priest_staff',name:'聖光杖',slot:'weapon',wtype:'staff',classId:'priest',tier:'starter',price:45,sell:18,salvage:{wood:3,ore:2},stats:{atk:0,hp:0,def:0},look:{weapon:'novice_priest_staff'}},
+  priest_band:{id:'priest_band',name:'祭司髮帶',slot:'helm',classId:'priest',tier:'starter',price:22,sell:9,salvage:{cloth:2},stats:{atk:0,hp:0,def:0},look:{hat:'novice_priest_veil'}},
+  priest_robe:{id:'priest_robe',name:'白袍',slot:'chest',classId:'priest',tier:'starter',price:40,sell:16,salvage:{cloth:3},stats:{atk:0,hp:0,def:0},look:{top:'novice_priest_robe'}},
   priest_sash:{id:'priest_sash',name:'祈禱腰帶',slot:'belt',classId:'priest',tier:'starter',price:16,sell:6,salvage:{cloth:1},stats:{atk:0,hp:0,def:0},look:{}},
   priest_legs:{id:'priest_legs',name:'素布護腿',slot:'legs',classId:'priest',tier:'starter',price:24,sell:10,salvage:{cloth:2},stats:{atk:0,hp:0,def:0},look:{}},
-  priest_sandals:{id:'priest_sandals',name:'布靴',slot:'boots',classId:'priest',tier:'starter',price:18,sell:7,salvage:{cloth:2},stats:{atk:0,hp:0,def:0},look:{shoes:'priest_boots'}},
+  priest_sandals:{id:'priest_sandals',name:'布靴',slot:'boots',classId:'priest',tier:'starter',price:18,sell:7,salvage:{cloth:2},stats:{atk:0,hp:0,def:0},look:{shoes:'novice_priest_boots'}},
   priest_gloves:{id:'priest_gloves',name:'祝禱手套',slot:'gloves',classId:'priest',tier:'starter',price:18,sell:7,salvage:{cloth:2},stats:{atk:0,hp:0,def:0},look:{}},
-  // 聖騎士(聖輝騎士 — 2026-12-03 動漫白金羽翼套):白金羽翼盔、聖十字鳶盾、聖光翼錘
+  // 聖騎士(見習護衛 — 2026-12-04 樸素初始套):圓鐵盆帽、素布鐵胸甲、小木圓盾、木柄鈍鐵錘
   // 2026-11-24 聖騎士只用錘(使用者:「聖騎士只能裝備錘 劍類是給狂戰士」):聖騎士劍 paladin_sword 退役,舊存檔裡的一律換成這把(LEGACY_GEAR_IDS)。
-  paladin_hammer:{id:'paladin_hammer',name:'戰錘',slot:'weapon',wtype:'blunt',classId:'paladin',tier:'starter',price:55,sell:22,salvage:{ore:3,wood:2},stats:{atk:0,hp:0,def:0},look:{weapon:'hammer'}},
-  paladin_helm:{id:'paladin_helm',name:'騎士頭盔',slot:'helm',classId:'paladin',tier:'starter',price:30,sell:12,salvage:{ore:2,cloth:1},stats:{atk:0,hp:0,def:0},look:{hat:'paladin_helm'}},
-  paladin_plate:{id:'paladin_plate',name:'聖騎士胸甲',slot:'chest',classId:'paladin',tier:'starter',price:48,sell:19,salvage:{ore:3,cloth:2},stats:{atk:0,hp:0,def:0},look:{top:'paladin_armor',shield:'paladin_shield',cape:'paladin_cape'}},
+  paladin_hammer:{id:'paladin_hammer',name:'戰錘',slot:'weapon',wtype:'blunt',classId:'paladin',tier:'starter',price:55,sell:22,salvage:{ore:3,wood:2},stats:{atk:0,hp:0,def:0},look:{weapon:'novice_paladin_hammer'}},
+  paladin_helm:{id:'paladin_helm',name:'騎士頭盔',slot:'helm',classId:'paladin',tier:'starter',price:30,sell:12,salvage:{ore:2,cloth:1},stats:{atk:0,hp:0,def:0},look:{hat:'novice_paladin_helm'}},
+  paladin_plate:{id:'paladin_plate',name:'聖騎士胸甲',slot:'chest',classId:'paladin',tier:'starter',price:48,sell:19,salvage:{ore:3,cloth:2},stats:{atk:0,hp:0,def:0},look:{top:'novice_paladin_armor',shield:'novice_paladin_shield'}},
   paladin_belt:{id:'paladin_belt',name:'騎士腰帶',slot:'belt',classId:'paladin',tier:'starter',price:18,sell:7,salvage:{leather:1},stats:{atk:0,hp:0,def:0},look:{}},
-  paladin_legs:{id:'paladin_legs',name:'騎士腿甲',slot:'legs',classId:'paladin',tier:'starter',price:30,sell:12,salvage:{ore:1,cloth:2},stats:{atk:0,hp:0,def:0},look:{bottom:'paladin_greaves'}},
-  paladin_boots:{id:'paladin_boots',name:'騎士戰靴',slot:'boots',classId:'paladin',tier:'starter',price:24,sell:10,salvage:{leather:2},stats:{atk:0,hp:0,def:0},look:{shoes:'paladin_boots'}},
+  paladin_legs:{id:'paladin_legs',name:'騎士腿甲',slot:'legs',classId:'paladin',tier:'starter',price:30,sell:12,salvage:{ore:1,cloth:2},stats:{atk:0,hp:0,def:0},look:{bottom:'novice_paladin_legs'}},
+  paladin_boots:{id:'paladin_boots',name:'騎士戰靴',slot:'boots',classId:'paladin',tier:'starter',price:24,sell:10,salvage:{leather:2},stats:{atk:0,hp:0,def:0},look:{shoes:'novice_paladin_boots'}},
   paladin_gloves:{id:'paladin_gloves',name:'騎士手甲',slot:'gloves',classId:'paladin',tier:'starter',price:22,sell:9,salvage:{cloth:1,leather:1},stats:{atk:0,hp:0,def:0},look:{}},
-  // 狂戰士(狂怒戰鬼 — 2026-12-03 PixelForge 原創動漫套):紅刺髮、彎角獸骨戰冠、白狼皮毛刺鐵肩甲、鋸齒赤焰大劍
-  berserk_axe:{id:'berserk_axe',name:'長劍',slot:'weapon',wtype:'sword',classId:'berserker',tier:'starter',price:50,sell:20,salvage:{ore:3,wood:2},stats:{atk:0,hp:0,def:0},look:{weapon:'berserk_sword'}},
-  berserk_helm:{id:'berserk_helm',name:'狼皮頭飾',slot:'helm',classId:'berserker',tier:'starter',price:24,sell:10,salvage:{leather:2},stats:{atk:0,hp:0,def:0},look:{hat:'berserk_helm'}},
-  berserk_vest:{id:'berserk_vest',name:'獸皮背心',slot:'chest',classId:'berserker',tier:'starter',price:36,sell:14,salvage:{leather:3},stats:{atk:0,hp:0,def:0},look:{top:'berserk_armor',cape:'berserk_cape'}},
+  // 狂戰士(見習蠻兵 — 2026-12-04 樸素初始套):粗布頭帶、無袖粗皮背心露雙臂、樸素鐵闊劍
+  berserk_axe:{id:'berserk_axe',name:'長劍',slot:'weapon',wtype:'sword',classId:'berserker',tier:'starter',price:50,sell:20,salvage:{ore:3,wood:2},stats:{atk:0,hp:0,def:0},look:{weapon:'novice_berserk_sword'}},
+  berserk_helm:{id:'berserk_helm',name:'狼皮頭飾',slot:'helm',classId:'berserker',tier:'starter',price:24,sell:10,salvage:{leather:2},stats:{atk:0,hp:0,def:0},look:{hat:'novice_berserk_helm'}},
+  berserk_vest:{id:'berserk_vest',name:'獸皮背心',slot:'chest',classId:'berserker',tier:'starter',price:36,sell:14,salvage:{leather:3},stats:{atk:0,hp:0,def:0},look:{top:'novice_berserk_armor'}},
   berserk_belt:{id:'berserk_belt',name:'粗皮腰帶',slot:'belt',classId:'berserker',tier:'starter',price:16,sell:6,salvage:{leather:1},stats:{atk:0,hp:0,def:0},look:{}},
-  berserk_legs:{id:'berserk_legs',name:'獸皮護腿',slot:'legs',classId:'berserker',tier:'starter',price:26,sell:10,salvage:{leather:2},stats:{atk:0,hp:0,def:0},look:{bottom:'berserk_legs'}},
-  berserk_boots:{id:'berserk_boots',name:'戰士皮靴',slot:'boots',classId:'berserker',tier:'starter',price:20,sell:8,salvage:{leather:2},stats:{atk:0,hp:0,def:0},look:{shoes:'berserk_boots'}},
+  berserk_legs:{id:'berserk_legs',name:'獸皮護腿',slot:'legs',classId:'berserker',tier:'starter',price:26,sell:10,salvage:{leather:2},stats:{atk:0,hp:0,def:0},look:{bottom:'novice_berserk_legs'}},
+  berserk_boots:{id:'berserk_boots',name:'戰士皮靴',slot:'boots',classId:'berserker',tier:'starter',price:20,sell:8,salvage:{leather:2},stats:{atk:0,hp:0,def:0},look:{shoes:'novice_berserk_boots'}},
   berserk_gloves:{id:'berserk_gloves',name:'狼皮手套',slot:'gloves',classId:'berserker',tier:'starter',price:18,sell:7,salvage:{leather:1,cloth:1},stats:{atk:0,hp:0,def:0},look:{}},
-  // 刺客(暗影忍者 — 2026-12-03 PixelForge 原創動漫套):高馬尾、護額黑蒙面罩、飄揚赤紅長忍巾、翠影苦無
-  assn_dagger:{id:'assn_dagger',name:'暗影匕首',slot:'weapon',wtype:'dagger',classId:'assassin',tier:'starter',price:48,sell:19,salvage:{ore:2,leather:1},stats:{atk:0,hp:0,def:0},look:{weapon:'assn_dagger'}},
-  assn_band:{id:'assn_band',name:'黑頭巾',slot:'helm',classId:'assassin',tier:'starter',price:22,sell:9,salvage:{cloth:2},stats:{atk:0,hp:0,def:0},look:{hat:'assn_mask'}},
-  assn_vest:{id:'assn_vest',name:'潛行皮甲',slot:'chest',classId:'assassin',tier:'starter',price:34,sell:14,salvage:{leather:2,cloth:1},stats:{atk:0,hp:0,def:0},look:{top:'assn_garb',cape:'assn_scarf'}},
+  // 刺客(見習密探 — 2026-12-04 樸素初始套):素黑布蒙面與頭帶、暗色輕布衣、短灰領巾、樸素短鐵刃
+  assn_dagger:{id:'assn_dagger',name:'暗影匕首',slot:'weapon',wtype:'dagger',classId:'assassin',tier:'starter',price:48,sell:19,salvage:{ore:2,leather:1},stats:{atk:0,hp:0,def:0},look:{weapon:'novice_assn_dagger'}},
+  assn_band:{id:'assn_band',name:'黑頭巾',slot:'helm',classId:'assassin',tier:'starter',price:22,sell:9,salvage:{cloth:2},stats:{atk:0,hp:0,def:0},look:{hat:'novice_assn_mask'}},
+  assn_vest:{id:'assn_vest',name:'潛行皮甲',slot:'chest',classId:'assassin',tier:'starter',price:34,sell:14,salvage:{leather:2,cloth:1},stats:{atk:0,hp:0,def:0},look:{top:'novice_assn_garb',cape:'novice_assn_scarf'}},
   assn_belt:{id:'assn_belt',name:'暗袋腰帶',slot:'belt',classId:'assassin',tier:'starter',price:16,sell:6,salvage:{leather:1},stats:{atk:0,hp:0,def:0},look:{}},
-  assn_legs:{id:'assn_legs',name:'貼身長褲',slot:'legs',classId:'assassin',tier:'starter',price:24,sell:10,salvage:{cloth:2},stats:{atk:0,hp:0,def:0},look:{bottom:'assn_legs'}},
-  assn_sandals:{id:'assn_sandals',name:'無聲涼鞋',slot:'boots',classId:'assassin',tier:'starter',price:18,sell:7,salvage:{leather:2},stats:{atk:0,hp:0,def:0},look:{shoes:'assn_boots'}},
+  assn_legs:{id:'assn_legs',name:'貼身長褲',slot:'legs',classId:'assassin',tier:'starter',price:24,sell:10,salvage:{cloth:2},stats:{atk:0,hp:0,def:0},look:{bottom:'novice_assn_legs'}},
+  assn_sandals:{id:'assn_sandals',name:'無聲涼鞋',slot:'boots',classId:'assassin',tier:'starter',price:18,sell:7,salvage:{leather:2},stats:{atk:0,hp:0,def:0},look:{shoes:'novice_assn_boots'}},
   assn_gloves:{id:'assn_gloves',name:'暗影手套',slot:'gloves',classId:'assassin',tier:'starter',price:18,sell:7,salvage:{cloth:1,leather:1},stats:{atk:0,hp:0,def:0},look:{}},
 
   // 鐵匠鋪升級件(tier craft):數值沿用 RECIPES。外觀 2026-12-02 起用專屬的動漫風「精鐵」部件 craft_*(白銀鋼+青藍能量光,

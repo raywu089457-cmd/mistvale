@@ -13,9 +13,10 @@ import { CLASSES } from './src/pixel-data.js';
 import {
   HEROLOOM_CELL, HEROLOOM_COLUMNS, HEROLOOM_ROWS, HEROLOOM_FOOT, HEROLOOM_HERO_HEIGHT,
   HEROLOOM_TICK_RATE, HEROLOOM_ACTIONS, HEROLOOM_LAYERS, HEROLOOM_SLOTS, HEROLOOM_PALETTES,
-  HEROLOOM_CLASSES, CLASS_LOOK, HEROLOOM_BASE, heroloomLook, heroloomRecipe, heroloomRecipeSig,
+  HEROLOOM_CLASSES, CLASS_LOOK, CRAFT_CLASS_LOOK, HEROLOOM_BASE, heroloomLook, heroloomRecipe, heroloomRecipeSig,
   heroloomActionKey, heroloomFrameIndex, heroloomAf, heroloomData, heroloomClass,
 } from './src/heroloom.js';
+import { basicAttackFxSpec, hasLiveFx } from './src/pixelfx-runtime.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const packDir = path.join(root, 'assets', 'heroloom');
@@ -118,8 +119,8 @@ test('every class recipe is valid: part ids exist, palette variants exist', () =
 
 test('weapon part matches the weapon type; the unarmed traveler has none', () => {
   const want = {
-    archer: 'archer_bow', sorcerer: 'sorc_staff', priest: 'priest_staff', paladin: 'hammer',
-    berserker: 'berserk_sword', assassin: 'assn_dagger', darkknight: 'sword', warrior: 'sword',
+    archer: 'novice_archer_bow', sorcerer: 'novice_sorc_staff', priest: 'novice_priest_staff', paladin: 'novice_paladin_hammer',
+    berserker: 'novice_berserk_sword', assassin: 'novice_assn_dagger', darkknight: 'sword', warrior: 'sword',
   };
   for (const classId of HEROLOOM_CLASSES) {
     const look = heroloomLook({ classId });
@@ -143,8 +144,8 @@ test('gear booleans change the look and the recipe signature', () => {
   assert.notEqual(heroloomRecipeSig(geared), heroloomRecipeSig(plain));
   // 武器 fine（DV2 equipment.weapon === true）不換武器圖，但會保留職業披風/忍巾
   const fine = heroloomLook({ classId: 'assassin', equipment: { weapon: true } });
-  assert.equal(fine.parts.weapon, 'assn_dagger');
-  assert.equal(fine.parts.cape, 'assn_scarf');
+  assert.equal(fine.parts.weapon, 'novice_assn_dagger');
+  assert.equal(fine.parts.cape, 'novice_assn_scarf');
 });
 
 test('gender f swaps short/spiky hair to the long silhouette', () => {
@@ -317,6 +318,53 @@ test('dollDirName → left is the only mirrored side, up/down stay side view', (
   assert.equal(dollDirName('down', 1), 'down');
   // compose() 只在 sideLeft 時整張鏡射；其餘方向都用同一組側面圖
   assert.equal(HEROLOOM_CELL[0] - 1 - HEROLOOM_FOOT[0], 37); // 鏡射後的腳底 x 錨點
+});
+
+test('every CRAFT_CLASS_LOOK part id exists in character.json', () => {
+  for (const [classId, slots] of Object.entries(CRAFT_CLASS_LOOK)) {
+    for (const [eqSlot, look] of Object.entries(slots)) {
+      if (eqSlot === 'weapon') {
+        for (const pid of Object.values(look)) {
+          assert.ok(spec.slots.weapon.parts[pid], `${classId}: missing craft weapon part ${pid}`);
+        }
+        continue;
+      }
+      for (const [slot, pid] of Object.entries(look)) {
+        assert.ok(spec.slots[slot], `${classId}: unknown slot ${slot}`);
+        assert.ok(spec.slots[slot].parts[pid], `${classId}: slot ${slot} missing craft part ${pid}`);
+      }
+    }
+  }
+});
+
+test('basicAttackFxSpec covers melee slashes and ranged magic-orb projectiles with craft palettes', () => {
+  for (const cls of ['berserker', 'paladin', 'assassin']) {
+    const starter = basicAttackFxSpec(cls, { craft: false, crit: false });
+    const craft = basicAttackFxSpec(cls, { craft: true, crit: true });
+    assert.ok(starter && hasLiveFx(starter.fxId), `${cls} starter fxId registered`);
+    assert.ok(craft && hasLiveFx(craft.fxId), `${cls} craft fxId registered`);
+    assert.equal(starter.projectile, false, `${cls} is melee`);
+    assert.ok(craft.fxScale > starter.fxScale, `${cls} crit scales up`);
+    assert.ok(starter.fxOpts.reach >= 30 && starter.fxOpts.span >= 120, `${cls} 3D crescent geometry`);
+    assert.equal(starter.fxOpts.palette.length, 8, `${cls} starter 8-color ramp`);
+    assert.equal(craft.fxOpts.palette.length, 8, `${cls} craft 8-color ramp`);
+    assert.notDeepEqual(craft.fxOpts.palette, starter.fxOpts.palette, `${cls} craft palette distinct`);
+  }
+  for (const cls of ['sorcerer', 'priest']) {
+    const starter = basicAttackFxSpec(cls, { craft: false, crit: false });
+    const craft = basicAttackFxSpec(cls, { craft: true, crit: true });
+    assert.equal(starter.fxId, 'projectiles/magic-missile-iso', `${cls} uses magic-missile-iso orb`);
+    assert.equal(starter.projectile, true, `${cls} is ranged projectile`);
+    assert.ok(hasLiveFx(starter.fxId), `${cls} fxId registered`);
+    assert.ok(craft.fxScale > starter.fxScale, `${cls} crit scales up`);
+    assert.equal(starter.fxOpts.palette.length, 8, `${cls} starter 8-color ramp`);
+    assert.equal(craft.fxOpts.palette.length, 8, `${cls} craft 8-color ramp`);
+    assert.notDeepEqual(craft.fxOpts.palette, starter.fxOpts.palette, `${cls} craft palette distinct`);
+  }
+  assert.equal(basicAttackFxSpec('archer'), null, 'archer uses arrow-bare projectiles');
+  assert.equal(basicAttackFxSpec('assassin').fxId, 'melee/steel-arc-iso', 'assassin uses 3D steel-arc-iso');
+  assert.equal(basicAttackFxSpec('paladin').fxId, 'melee/holy-arc-iso', 'paladin uses 3D holy-arc-iso');
+  assert.equal(basicAttackFxSpec('berserker').fxId, 'melee/steel-arc-iso', 'berserker uses 3D steel-arc-iso');
 });
 
 console.log(`test-heroloom: ${passed} passed`);

@@ -52,33 +52,49 @@ import {
 // later than the code that asks for it). The chain is followed until a loaded part is found.
 // 2026-12-03 craft_* / paladin_* / 六職業原創動漫初始裝載不到 → 退回 vendor 同款部件(craft_hammer → hammer → sword)。
 const PART_FALLBACK = Object.freeze({
-  back: Object.freeze({ archer_quiver: 'backpack' }),
+  // 2026-12-03 各職業精鐵版(craft_*)、2026-12-04 樸素初始裝(novice_*)載不到 → 先退回華麗職業部件,再退回 vendor 部件
+  back: Object.freeze({ archer_quiver: 'backpack', craft_archer_quiver: 'archer_quiver', novice_archer_quiver: 'archer_quiver' }),
   hair: Object.freeze({ anime_short: 'short', anime_long: 'long', anime_spiky: 'spiky', anime_ponytail: 'ponytail' }),
   weapon: Object.freeze({
     hammer: 'sword',
     craft_sword: 'sword', craft_hammer: 'hammer', craft_dagger: 'dagger', craft_staff: 'staff', craft_bow: 'bow',
     archer_bow: 'bow', sorc_staff: 'staff', priest_staff: 'staff', berserk_sword: 'sword', assn_dagger: 'dagger',
+    craft_priest_staff: 'craft_staff',
+    novice_paladin_hammer: 'hammer', novice_archer_bow: 'archer_bow', novice_sorc_staff: 'sorc_staff',
+    novice_priest_staff: 'priest_staff', novice_berserk_sword: 'berserk_sword', novice_assn_dagger: 'assn_dagger',
   }),
   face: Object.freeze({ anime: 'eyes' }),
   hat: Object.freeze({
     craft_helm: 'helmet', paladin_helm: 'helmet',
     archer_hood: 'band', sorc_hat: 'wizard', priest_veil: 'band', berserk_helm: 'band', assn_mask: 'band',
+    craft_archer_hood: 'archer_hood', craft_sorc_hat: 'sorc_hat', craft_priest_veil: 'priest_veil', craft_berserk_helm: 'berserk_helm', craft_assn_mask: 'assn_mask',
+    novice_paladin_helm: 'paladin_helm', novice_archer_hood: 'archer_hood', novice_sorc_hat: 'sorc_hat',
+    novice_priest_veil: 'priest_veil', novice_berserk_helm: 'berserk_helm', novice_assn_mask: 'assn_mask',
   }),
   top: Object.freeze({
     craft_armor: 'armor', paladin_armor: 'armor',
     archer_vest: 'tunic', sorc_robe: 'robe', priest_robe: 'robe', berserk_armor: 'tunic', assn_garb: 'tunic',
+    craft_archer_vest: 'archer_vest', craft_sorc_robe: 'sorc_robe', craft_priest_robe: 'priest_robe', craft_berserk_armor: 'berserk_armor', craft_assn_garb: 'assn_garb',
+    novice_paladin_armor: 'paladin_armor', novice_archer_vest: 'archer_vest', novice_sorc_robe: 'sorc_robe',
+    novice_priest_robe: 'priest_robe', novice_berserk_armor: 'berserk_armor', novice_assn_garb: 'assn_garb',
   }),
   cape: Object.freeze({
     paladin_cape: 'cape', archer_cape: 'cape', sorc_cape: 'cape', priest_cape: 'cape', berserk_cape: 'cape', assn_scarf: 'cape',
+    craft_assn_scarf: 'assn_scarf', novice_assn_scarf: 'assn_scarf',
   }),
-  shield: Object.freeze({ paladin_shield: 'buckler' }),
+  shield: Object.freeze({ paladin_shield: 'buckler', novice_paladin_shield: 'paladin_shield' }),
   bottom: Object.freeze({
     craft_greaves: 'pants', paladin_greaves: 'pants',
     archer_legs: 'pants', berserk_legs: 'pants', assn_legs: 'pants',
+    craft_archer_legs: 'archer_legs', craft_berserk_legs: 'berserk_legs', craft_assn_legs: 'assn_legs',
+    novice_paladin_legs: 'paladin_greaves', novice_archer_legs: 'archer_legs', novice_berserk_legs: 'berserk_legs', novice_assn_legs: 'assn_legs',
   }),
   shoes: Object.freeze({
     craft_boots: 'boots', paladin_boots: 'boots',
     archer_boots: 'boots', sorc_boots: 'boots', priest_boots: 'boots', berserk_boots: 'boots', assn_boots: 'sandals',
+    craft_archer_boots: 'archer_boots', craft_sorc_boots: 'sorc_boots', craft_priest_boots: 'priest_boots', craft_berserk_boots: 'berserk_boots', craft_assn_boots: 'assn_boots',
+    novice_paladin_boots: 'paladin_boots', novice_archer_boots: 'archer_boots', novice_sorc_boots: 'sorc_boots',
+    novice_priest_boots: 'priest_boots', novice_berserk_boots: 'berserk_boots', novice_assn_boots: 'assn_boots',
   }),
 });
 import {

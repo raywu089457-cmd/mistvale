@@ -1047,7 +1047,7 @@ test('provider: a missing or failing hammer part falls back to the sword', async
       const st = doll.status();
       assert.equal(st.failed, null, `${mode}: pack must not fail`);
       assert.deepEqual(st.missingParts, mode === 'image-fails' ? ['weapon.hammer'] : [], `${mode}: missing parts`);
-      assert.equal(doll.look(paladin).parts.weapon, 'hammer', `${mode}: the look still asks for the hammer`);
+      assert.equal(doll.look(paladin).parts.weapon, 'novice_paladin_hammer', `${mode}: the look still asks for the novice paladin hammer`);
       const c = doll.compose(paladin, { action: 'attack', tick: 3, dir: 'side' });
       assert.ok(c, `${mode}: paladin composes (sword drawn instead of the hammer)`);
       if (mode === 'image-fails') {

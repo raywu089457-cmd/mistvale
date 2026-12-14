@@ -47,15 +47,19 @@ const CRAFT_REMAP = new Map([
 // craft_* / paladin_* / 六職業原創動漫初始裝 look ids map back to their base slot silhouette where needed
 const PART_BASE = {
   craft_helm: 'helmet', craft_armor: 'armor', craft_greaves: 'pants', craft_boots: 'boots',
-  paladin_helm: 'helmet', paladin_armor: 'armor', paladin_greaves: 'pants', paladin_boots: 'boots',
-  paladin_cape: 'cape', paladin_shield: 'buckler',
+  paladin_helm: 'helmet', paladin_armor: 'armor', paladin_greaves: 'pants', paladin_legs: 'pants', paladin_boots: 'boots',
+  paladin_cape: 'cape', paladin_shield: 'buckler', paladin_hammer: 'hammer',
   archer_hood: 'hood', archer_vest: 'tunic', archer_legs: 'pants', archer_boots: 'boots', archer_cape: 'cape', archer_quiver: 'backpack', archer_bow: 'bow',
   sorc_hat: 'wizard', sorc_robe: 'robe', sorc_boots: 'boots', sorc_cape: 'cape', sorc_staff: 'staff',
   priest_veil: 'band', priest_robe: 'robe', priest_boots: 'boots', priest_cape: 'cape', priest_staff: 'staff',
   berserk_helm: 'band', berserk_armor: 'armor', berserk_legs: 'pants', berserk_boots: 'boots', berserk_cape: 'cape', berserk_sword: 'sword',
   assn_mask: 'band', assn_garb: 'tunic', assn_legs: 'pants', assn_boots: 'sandals', assn_scarf: 'cape', assn_dagger: 'dagger',
 };
-const baseId = id => (typeof id === 'string' ? PART_BASE[id] || (id.startsWith('craft_') ? id.slice(6) : id) : id);
+const baseId = id => {
+  if (typeof id !== 'string') return id;
+  const s = id.startsWith('novice_') ? id.slice(7) : id;
+  return PART_BASE[s] || (s.startsWith('craft_') ? s.slice(6) : s);
+};
 const baseLook = look => Object.fromEntries(Object.entries(look).map(([k, v]) => [k, baseId(v)]));
 
 const PEARL = { main: [180, 204, 230], light: [232, 242, 252], dark: [98, 128, 171], white: [255, 255, 255] };

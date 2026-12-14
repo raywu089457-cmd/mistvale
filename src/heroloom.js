@@ -70,12 +70,13 @@ export const HEROLOOM_LAYERS = Object.freeze([
  * test-heroloom.mjs compares this table against character.json and fails on drift.
  */
 export const HEROLOOM_SLOTS = Object.freeze({
-  back: { color: 'cloth', parts: { backpack: ['main'], archer_quiver: ['main'] } },
+  back: { color: 'cloth', parts: { backpack: ['main'], archer_quiver: ['main'], craft_archer_quiver: ['main'], novice_archer_quiver: ['main'] } },
   cape: {
     color: 'cloth',
     parts: {
       cape: ['main'], paladin_cape: ['main'],
       archer_cape: ['main'], sorc_cape: ['main'], priest_cape: ['main'], berserk_cape: ['main'], assn_scarf: ['main'],
+      craft_assn_scarf: ['main'], novice_assn_scarf: ['main'],
     },
   },
   hair: {
@@ -93,14 +94,24 @@ export const HEROLOOM_SLOTS = Object.freeze({
   },
   hat: {
     color: 'cloth',
-    // craft_* / paladin_* / 六職業原創動漫初始裝 2026-12-03(PixelForge + make_starter_classes.py)
+    // craft_* / paladin_* / 六職業原創動漫裝 / 樸素初始裝(novice_*, 2026-12-04 make_novice_starter.py)
     parts: {
       wizard: ['main'], helmet: ['main', 'back'], band: ['main', 'back'],
       craft_helm: ['main', 'back'], paladin_helm: ['main', 'back'],
       archer_hood: ['main', 'back'], sorc_hat: ['main', 'back'], priest_veil: ['main', 'back'],
       berserk_helm: ['main', 'back'], assn_mask: ['main', 'back'],
+      // 2026-12-03 各職業精鐵頭飾(make_class_craft_gear.py)
+      craft_archer_hood: ['main', 'back'], craft_sorc_hat: ['main', 'back'], craft_priest_veil: ['main', 'back'],
+      craft_berserk_helm: ['main', 'back'], craft_assn_mask: ['main', 'back'],
+      // 2026-12-04 各職業樸素初始頭飾(make_novice_starter.py)
+      novice_paladin_helm: ['main', 'back'], novice_archer_hood: ['main', 'back'], novice_sorc_hat: ['main', 'back'],
+      novice_priest_veil: ['main', 'back'], novice_berserk_helm: ['main', 'back'], novice_assn_mask: ['main', 'back'],
     },
-    coversHair: { wizard: true, helmet: true, craft_helm: true, paladin_helm: true, archer_hood: true, sorc_hat: true },
+    coversHair: {
+      wizard: true, helmet: true, craft_helm: true, paladin_helm: true, archer_hood: true, sorc_hat: true,
+      craft_archer_hood: true, craft_sorc_hat: true,
+      novice_paladin_helm: true, novice_archer_hood: true, novice_sorc_hat: true,
+    },
   },
   body: { color: 'skin', required: true, parts: { base: ['main', 'back', 'front', 'head'] } },
   top: {
@@ -110,14 +121,20 @@ export const HEROLOOM_SLOTS = Object.freeze({
       craft_armor: ['main', 'back', 'front'], paladin_armor: ['main', 'back', 'front'],
       archer_vest: ['main', 'back', 'front'], sorc_robe: ['main', 'back', 'front'], priest_robe: ['main', 'back', 'front'],
       berserk_armor: ['main', 'back', 'front'], assn_garb: ['main', 'back', 'front'],
+      craft_archer_vest: ['main', 'back', 'front'], craft_sorc_robe: ['main', 'back', 'front'], craft_priest_robe: ['main', 'back', 'front'],
+      craft_berserk_armor: ['main', 'back', 'front'], craft_assn_garb: ['main', 'back', 'front'],
+      novice_paladin_armor: ['main', 'back', 'front'], novice_archer_vest: ['main', 'back', 'front'], novice_sorc_robe: ['main', 'back', 'front'],
+      novice_priest_robe: ['main', 'back', 'front'], novice_berserk_armor: ['main', 'back', 'front'], novice_assn_garb: ['main', 'back', 'front'],
     },
   },
-  shield: { color: 'cloth', parts: { buckler: ['main'], paladin_shield: ['main'] } },
+  shield: { color: 'cloth', parts: { buckler: ['main'], paladin_shield: ['main'], novice_paladin_shield: ['main'] } },
   bottom: {
     color: 'cloth',
     parts: {
       pants: ['main'], skirt: ['main'], craft_greaves: ['main'], paladin_greaves: ['main'],
       archer_legs: ['main'], berserk_legs: ['main'], assn_legs: ['main'],
+      craft_archer_legs: ['main'], craft_berserk_legs: ['main'], craft_assn_legs: ['main'],
+      novice_paladin_legs: ['main'], novice_archer_legs: ['main'], novice_berserk_legs: ['main'], novice_assn_legs: ['main'],
     },
   },
   shoes: {
@@ -125,6 +142,8 @@ export const HEROLOOM_SLOTS = Object.freeze({
     parts: {
       boots: ['main'], sandals: ['main'], craft_boots: ['main'], paladin_boots: ['main'],
       archer_boots: ['main'], sorc_boots: ['main'], priest_boots: ['main'], berserk_boots: ['main'], assn_boots: ['main'],
+      craft_archer_boots: ['main'], craft_sorc_boots: ['main'], craft_priest_boots: ['main'], craft_berserk_boots: ['main'], craft_assn_boots: ['main'],
+      novice_paladin_boots: ['main'], novice_archer_boots: ['main'], novice_sorc_boots: ['main'], novice_priest_boots: ['main'], novice_berserk_boots: ['main'], novice_assn_boots: ['main'],
     },
   },
   weapon: {
@@ -133,6 +152,9 @@ export const HEROLOOM_SLOTS = Object.freeze({
       sword: ['main', 'back'], staff: ['main', 'back'], dagger: ['main', 'back'], bow: ['main', 'back'], hammer: ['main', 'back'],   // hammer 2026-11-24(聖騎士戰錘,2026-12-03 升級動漫翼錘)
       craft_sword: ['main', 'back'], craft_hammer: ['main', 'back'], craft_dagger: ['main', 'back'], craft_staff: ['main', 'back'], craft_bow: ['main', 'back'],
       archer_bow: ['main', 'back'], sorc_staff: ['main', 'back'], priest_staff: ['main', 'back'], berserk_sword: ['main', 'back'], assn_dagger: ['main', 'back'],
+      craft_priest_staff: ['main', 'back'],
+      novice_paladin_hammer: ['main', 'back'], novice_archer_bow: ['main', 'back'], novice_sorc_staff: ['main', 'back'],
+      novice_priest_staff: ['main', 'back'], novice_berserk_sword: ['main', 'back'], novice_assn_dagger: ['main', 'back'],
     },
   },
   face: { color: 'eye', required: true, parts: { eyes: ['main'], anime: ['main'] } },   // anime 2026-12-02(動漫臉,所有職業都用);eyes 必須排第一 = vendor 預設臉
@@ -160,32 +182,33 @@ export const HEROLOOM_CLASSES = Object.freeze(['archer', 'sorcerer', 'priest', '
 /** Per-class look presets: parts per slot + palette variant per ramp. */
 export const CLASS_LOOK = Object.freeze({
   archer: {
-    // 2026-12-03 PixelForge 原創森林遊俠:斜戴羽飾貝雷帽 + 背負白羽箭筒 + 不對稱皮甲肩帶 + 精靈葉翼反曲弓
-    parts: { hair: 'anime_short', hat: 'archer_hood', back: 'archer_quiver', top: 'archer_vest', bottom: 'archer_legs', shoes: 'archer_boots', cape: 'archer_cape', weapon: 'archer_bow', face: 'anime' },
+    // 2026-12-04 樸素初始裝(見習獵人):素布獵帽 + 簡易皮帶布衣 + 小箭筒 + 樸素木短弓(make_novice_starter.py)
+    parts: { hair: 'anime_short', hat: 'novice_archer_hood', back: 'novice_archer_quiver', top: 'novice_archer_vest', bottom: 'novice_archer_legs', shoes: 'novice_archer_boots', weapon: 'novice_archer_bow', face: 'anime' },
     colors: { skin: 'light', hair: 'brown', cloth: 'green', leather: 'brown', eye: 'brown' },
   },
   sorcerer: {
-    // 2026-12-03 PixelForge 原創星辰大魔導:彎尖星飾大巫帽 + 金邊星紋長袍 + 星環紫晶魔杖
-    parts: { hair: 'anime_long', hat: 'sorc_hat', top: 'sorc_robe', shoes: 'sorc_boots', cape: 'sorc_cape', weapon: 'sorc_staff', face: 'anime' },
+    // 2026-12-04 樸素初始裝(見習學徒):樸素尖頂布帽 + 麻繩素長袍 + 粗木枝法杖
+    parts: { hair: 'anime_long', hat: 'novice_sorc_hat', top: 'novice_sorc_robe', shoes: 'novice_sorc_boots', weapon: 'novice_sorc_staff', face: 'anime' },
     colors: { skin: 'light', hair: 'silver', cloth: 'purple', leather: 'brown', eye: 'violet' },
   },
   priest: {
-    // 2026-12-03 PixelForge 原創聖光神官:天使光環金冠 + 象牙修女頭紗 + 藍白聖十字法衣 + 翼日聖十字權杖
-    parts: { hair: 'anime_long', hat: 'priest_veil', top: 'priest_robe', shoes: 'priest_boots', cape: 'priest_cape', weapon: 'priest_staff', face: 'anime' },
+    // 2026-12-04 樸素初始裝(見習修道士):素白麻布頭巾與短頭紗(無光環) + 素麻布袍 + 樸素木十字杖
+    parts: { hair: 'anime_long', hat: 'novice_priest_veil', top: 'novice_priest_robe', shoes: 'novice_priest_boots', weapon: 'novice_priest_staff', face: 'anime' },
     colors: { skin: 'light', hair: 'blonde', cloth: 'white', leather: 'white', eye: 'blue' },
   },
   paladin: {
-    parts: { hair: 'anime_short', hat: 'paladin_helm', top: 'paladin_armor', bottom: 'paladin_greaves', shoes: 'paladin_boots', shield: 'paladin_shield', cape: 'paladin_cape', weapon: 'hammer', face: 'anime' },   // 2026-12-03 聖輝動漫騎士整套裝備 + 動漫臉 + 聖光翼錘
+    // 2026-12-04 樸素初始裝(見習護衛):樸素圓鐵盆帽 + 素布鐵胸甲 + 小木圓盾 + 木柄鈍鐵錘
+    parts: { hair: 'anime_short', hat: 'novice_paladin_helm', top: 'novice_paladin_armor', bottom: 'novice_paladin_legs', shoes: 'novice_paladin_boots', shield: 'novice_paladin_shield', weapon: 'novice_paladin_hammer', face: 'anime' },
     colors: { skin: 'light', hair: 'blonde', cloth: 'blue', leather: 'white', eye: 'blue' },
   },
   berserker: {
-    // 2026-12-03 PixelForge 原創狂怒戰鬼:彎角獸骨戰冠 + 紅刺髮 + 白狼皮毛刺鐵肩甲 + 鋸齒赤焰斬艦大劍
-    parts: { hair: 'anime_spiky', hat: 'berserk_helm', top: 'berserk_armor', bottom: 'berserk_legs', shoes: 'berserk_boots', cape: 'berserk_cape', weapon: 'berserk_sword', face: 'anime' },
+    // 2026-12-04 樸素初始裝(見習蠻兵):粗布頭帶(無角) + 無袖粗皮背心露雙臂 + 樸素鐵闊劍
+    parts: { hair: 'anime_spiky', hat: 'novice_berserk_helm', top: 'novice_berserk_armor', bottom: 'novice_berserk_legs', shoes: 'novice_berserk_boots', weapon: 'novice_berserk_sword', face: 'anime' },
     colors: { skin: 'tan', hair: 'red', cloth: 'yellow', leather: 'brown', eye: 'red' },
   },
   assassin: {
-    // 2026-12-03 PixelForge 原創暗影忍者:護額 + 蒙面黑罩 + 飄揚赤紅長忍巾 + 高馬尾 + 翠影苦無
-    parts: { hair: 'anime_ponytail', hat: 'assn_mask', top: 'assn_garb', bottom: 'assn_legs', shoes: 'assn_boots', cape: 'assn_scarf', weapon: 'assn_dagger', face: 'anime' },
+    // 2026-12-04 樸素初始裝(見習密探):素黑布蒙面與頭帶 + 暗色輕布衣 + 短灰領巾 + 樸素短鐵刃
+    parts: { hair: 'anime_ponytail', hat: 'novice_assn_mask', top: 'novice_assn_garb', bottom: 'novice_assn_legs', shoes: 'novice_assn_boots', cape: 'novice_assn_scarf', weapon: 'novice_assn_dagger', face: 'anime' },
     colors: { skin: 'tan', hair: 'black', cloth: 'black', leather: 'black', eye: 'green' },
   },
   traveler: {
@@ -234,6 +257,64 @@ const CLASS_WEAPON = Object.freeze({
 
 const WEAPON_PART_FOR = { bow: 'bow', staff: 'staff', holystaff: 'staff', sword: 'sword', axe: 'sword', dagger: 'dagger', hammer: 'hammer' };
 
+/**
+ * 2026-12-03 使用者:「精鐵裝備設計改成依據不同職業而不同，要符合該職業會有的樣子」。
+ * 鐵匠鋪精鐵件(tier 'craft')是不分職業的同一件物品(存檔/數值/售價都不變),但「穿在誰身上就畫成誰的精鐵版」:
+ * 每個職業的精鐵外觀 = 該職業初始剪影 + 精鐵材質(白銀秘銀鋼 + 青藍以太光 + 亮金),
+ * 由 pipeline/scripts/heroloom/make_class_craft_gear.py 產生(docs/HEROLOOM.md §4.6)。
+ * key = 裝備欄位(EQUIP_SLOTS),value = 取代 item.look 的外觀;空物件 = 這格精鐵件在該職業身上看不到(法袍蓋住腿)。
+ * 武器欄是「部件 id 對照」:只有共用法杖的祭司需要自己的精鐵聖杖。沒列到的職業/欄位照 item.look(聖騎士 = 原精鐵騎士套)。
+ */
+export const CRAFT_CLASS_LOOK = Object.freeze({
+  paladin: Object.freeze({
+    chest: Object.freeze({ top: 'craft_armor', shield: 'paladin_shield', cape: 'paladin_cape' }),
+  }),
+  archer: Object.freeze({
+    helm: Object.freeze({ hat: 'craft_archer_hood' }),
+    chest: Object.freeze({ top: 'craft_archer_vest', cape: 'archer_cape', back: 'craft_archer_quiver' }),
+    legs: Object.freeze({ bottom: 'craft_archer_legs' }),
+    boots: Object.freeze({ shoes: 'craft_archer_boots' }),
+  }),
+  sorcerer: Object.freeze({
+    helm: Object.freeze({ hat: 'craft_sorc_hat' }),
+    chest: Object.freeze({ top: 'craft_sorc_robe', cape: 'sorc_cape' }),
+    legs: Object.freeze({}),
+    boots: Object.freeze({ shoes: 'craft_sorc_boots' }),
+  }),
+  priest: Object.freeze({
+    helm: Object.freeze({ hat: 'craft_priest_veil' }),
+    chest: Object.freeze({ top: 'craft_priest_robe', cape: 'priest_cape' }),
+    legs: Object.freeze({}),
+    boots: Object.freeze({ shoes: 'craft_priest_boots' }),
+    weapon: Object.freeze({ craft_staff: 'craft_priest_staff' }),
+  }),
+  berserker: Object.freeze({
+    helm: Object.freeze({ hat: 'craft_berserk_helm' }),
+    chest: Object.freeze({ top: 'craft_berserk_armor', cape: 'berserk_cape' }),
+    legs: Object.freeze({ bottom: 'craft_berserk_legs' }),
+    boots: Object.freeze({ shoes: 'craft_berserk_boots' }),
+  }),
+  assassin: Object.freeze({
+    helm: Object.freeze({ hat: 'craft_assn_mask' }),
+    chest: Object.freeze({ top: 'craft_assn_garb', cape: 'craft_assn_scarf' }),
+    legs: Object.freeze({ bottom: 'craft_assn_legs' }),
+    boots: Object.freeze({ shoes: 'craft_assn_boots' }),
+  }),
+});
+
+/** The look an equipped item shows on this class (craft items are re-skinned per class, everything else as-is). */
+export function gearLookFor(item, classId, slot) {
+  const look = (item && item.look) || {};
+  if (!item || item.tier !== 'craft') return look;
+  const per = CRAFT_CLASS_LOOK[classId];
+  if (!per) return look;
+  if (slot === 'weapon') {
+    const swap = per.weapon && look.weapon && per.weapon[look.weapon];
+    return swap ? { ...look, weapon: swap } : look;
+  }
+  return per[slot] || look;
+}
+
 const eqOf = (h) => (h && h.equipment) || {};
 
 /** Normalize a hunter class id to one of HEROLOOM_CLASSES. */
@@ -265,7 +346,7 @@ export function heroloomLook(h) {
     for (const slot of EQUIP_SLOTS) {
       const inst = gear[slot], item = inst && EQUIPMENT[inst.itemId];
       if (!item || !item.look) continue;
-      const look = item.look;
+      const look = gearLookFor(item, classId, slot);
       if (look.back) layered.back = look.back;
       if (look.hat) layered.hat = look.hat;
       if (look.top) layered.top = look.top;

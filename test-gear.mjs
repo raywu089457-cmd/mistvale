@@ -87,7 +87,7 @@ const lookNoChest = heroloomLook(hero);
 ok(!lookNoChest.parts.top, 'heroloom doll has no top part without a chest item');
 const chestUid = g.state.gearStorage.at(-1).uid;
 ok(g.equipFromStorage(hero.id, chestUid).ok, 'chest can be put back on');
-eq(heroloomLook(hero).parts.top, 'archer_vest', 'heroloom doll wears the archer vest again with the chest item');
+eq(heroloomLook(hero).parts.top, 'novice_archer_vest', 'heroloom doll wears the humble novice archer vest again with the chest item');
 
 const glovesItem = EQUIPMENT[hero.gear.gloves.itemId];
 const goldBeforeSell = hero.gold;
@@ -114,13 +114,23 @@ const woodBefore = g.state.wood;
 ok(g.salvageStoredGear(beltUid).ok, 'salvage from warehouse succeeds');
 ok(g.state.wood >= woodBefore, 'salvaging stored gear refunds materials to the village');
 
-// ── 5. 外觀:穿齊初始套裝 = 職業預設外觀 ──
+// ── 5. 外觀:穿齊初始套裝 = 職業樸素預設外觀，且六職業各有專屬輪廓 ──
 const gFresh = createGame();
+const starterTops = new Set(), starterHats = new Set(), starterWeapons = new Set();
 for (const h of gFresh.state.hunters) {
   const preset = CLASS_LOOK[h.classId];
   const look = heroloomLook({ ...h, gender: 'm' });   // 5024 性別跟名字走:女性會把短髮換長髮,預設比對用男性頭
   for (const slot of Object.keys(preset.parts)) eq(look.parts[slot], preset.parts[slot], `${h.classId} preset part ${slot} is reproduced by its starter gear`);
+  ok(look.parts.top.startsWith('novice_'), `${h.classId} starter top uses humble novice set`);
+  ok(look.parts.hat.startsWith('novice_'), `${h.classId} starter hat uses humble novice set`);
+  ok(look.parts.weapon.startsWith('novice_'), `${h.classId} starter weapon uses humble novice set`);
+  starterTops.add(look.parts.top);
+  starterHats.add(look.parts.hat);
+  starterWeapons.add(look.parts.weapon);
 }
+eq(starterTops.size, 6, 'all 6 classes have distinct humble novice top silhouettes');
+eq(starterHats.size, 6, 'all 6 classes have distinct humble novice hat silhouettes');
+eq(starterWeapons.size, 6, 'all 6 classes have distinct humble novice weapon silhouettes');
 const legacy = heroloomLook({ classId: 'archer', equipment: { weapon: true, armor: true } });
 eq(legacy.parts.top, 'armor', 'hunters without h.gear still use the legacy equipment booleans');
 
@@ -156,6 +166,31 @@ ok(g4.equipFromStorage(paladin.id, 'gtest1').ok, 'crafted chest equips from the 
 eq(paladin.gear.chest.itemId, 'craft_chest', 'crafted chest occupies the chest slot');
 ok(paladin.maxHp > beforeHp, 'crafted chest raises maxHp above the starter chest');
 eq(g4.state.gearStorage.at(-1).itemId, 'paladin_plate', 'the replaced starter chest goes back to the warehouse');
+
+// ── 8b. 各職業穿上同款精鐵件時，各自呈現該職業專屬的精鐵剪影（不再全體變騎士盔甲）──
+{
+  const expected = {
+    paladin: { hat: 'craft_helm', top: 'craft_armor', shield: 'paladin_shield', bottom: 'craft_greaves', shoes: 'craft_boots', weapon: 'craft_hammer' },
+    archer: { hat: 'craft_archer_hood', top: 'craft_archer_vest', back: 'craft_archer_quiver', bottom: 'craft_archer_legs', shoes: 'craft_archer_boots', weapon: 'craft_bow' },
+    sorcerer: { hat: 'craft_sorc_hat', top: 'craft_sorc_robe', bottom: undefined, shoes: 'craft_sorc_boots', weapon: 'craft_staff' },
+    priest: { hat: 'craft_priest_veil', top: 'craft_priest_robe', bottom: undefined, shoes: 'craft_priest_boots', weapon: 'craft_priest_staff' },
+    berserker: { hat: 'craft_berserk_helm', top: 'craft_berserk_armor', bottom: 'craft_berserk_legs', shoes: 'craft_berserk_boots', weapon: 'craft_sword' },
+    assassin: { hat: 'craft_assn_mask', top: 'craft_assn_garb', cape: 'craft_assn_scarf', bottom: 'craft_assn_legs', shoes: 'craft_assn_boots', weapon: 'craft_dagger' },
+  };
+  const gCraft = createGame();
+  const tops = new Set(), hats = new Set();
+  for (const h of gCraft.state.hunters) {
+    for (const slot of GEAR_SLOTS) h.gear[slot] = { uid: `c_${h.classId}_${slot}`, itemId: 'craft_' + slot };
+    h.gear.weapon = { uid: `c_${h.classId}_w`, itemId: craftWeaponFor(h.classId) };
+    const look = heroloomLook({ ...h, gender: 'm' });
+    const want = expected[h.classId];
+    for (const [k, v] of Object.entries(want)) eq(look.parts[k], v, `${h.classId} full 精鐵 ${k}`);
+    tops.add(look.parts.top);
+    hats.add(look.parts.hat);
+  }
+  eq(tops.size, 6, 'all 6 classes have distinct 精鐵 chest/robe silhouettes');
+  eq(hats.size, 6, 'all 6 classes have distinct 精鐵 hat/helm silhouettes');
+}
 
 // ── 9. 裝備縮圖(使用者 m03470):每個裝備都要有一張 32×32 PNG,而且 build.mjs 要把圖表塞進 PIXEL_ASSETS.gearIcons ──
 {
