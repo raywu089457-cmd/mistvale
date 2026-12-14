@@ -177,6 +177,10 @@ export function createFlares(gl) {
       bindTex(gl, pd, 'uVis', next.tex);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, N);
       gl.disable(gl.BLEND);
+      // 2026-12-04:光暈用空的 VAO 畫(只靠 gl_VertexID／gl_InstanceID,不需要任何屬性)。
+      // 之前沒有把 VAO 還原,後面的全螢幕 pass 就全都在這個空 VAO 上跑。桌機 ANGLE/D3D11 無所謂,
+      // 但 ANGLE/GLES(Android 實機與模擬器)會把整個畫面畫成一團溢出白光。畫完還原成預設 VAO。
+      gl.bindVertexArray(null);
       cur = 1 - cur;
       return 2;
     },

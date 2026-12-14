@@ -36,7 +36,7 @@ const PAGE = () => {
 };
 const ev = (page, fn, arg) => page.evaluate(`(async()=>{const P=(${PAGE.toString()})();const f=${fn.toString()};return await f(P,${JSON.stringify(arg ?? null)});})()`);
 const DBG = !!process.env.DEBUG; const trace = m => { if (DBG) console.error('[z1]', m); };
-const settle = (page, ms = 450) => page.waitForTimeout(ms);
+const settle = async (page, ms = 450) => { await page.waitForTimeout(ms); /* 開窗動畫(hvFadeIn/hvDrawerIn)負載高時 450ms 還在起點:底邊差 18px、X 被 opacity 0 判不可見;量測前等定格 */ await page.waitForFunction(() => { const bd = document.querySelector('#modal-backdrop'); return !bd || bd.classList.contains('hidden') || getComputedStyle(bd).opacity === '1'; }, null, { timeout: 4000 }).catch(() => {}); };
 const closeAll = async page => { await page.evaluate(() => { const b = document.querySelector('#modal-backdrop:not(.hidden)'); if (b) { const m = document.querySelector('#modal'); if (m.dataset.kind === 'confirm') document.querySelector('[data-action=confirmNo]')?.click(); else document.querySelector('#modal [data-action=close]')?.click(); } if (!document.querySelector('#inspector').classList.contains('hidden')) document.querySelector('[data-action=closeInspector]')?.click(); }); await settle(page, 250); };
 const openType = async (page, t) => {
   if (t === 'confirm') await page.evaluate(() => globalThis.__mistvaleConfirm('確定要重置村莊嗎？此動作無法復原。'));

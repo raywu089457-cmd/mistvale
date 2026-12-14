@@ -299,6 +299,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     const D = FB.data, po = FB.off.uPtPos, co = FB.off.uPtCol, day = 0.22 + 0.78 * sstep(0.02, 0.45, night), g = lampGain() * day * 1.35;
     let n = 0;
     const put = (x, y, z, r, cr, cg, cb, k) => {
+      if (n >= MAX_LIGHTS) return;
       const i = n++ * 4;
       D[po + i] = x; D[po + i + 1] = y; D[po + i + 2] = z; D[po + i + 3] = r;
       D[co + i] = Math.pow(Math.max(0, cr), 1.6) * k; D[co + i + 1] = Math.pow(Math.max(0, cg), 1.6) * k; D[co + i + 2] = Math.pow(Math.max(0, cb), 1.6) * k; D[co + i + 3] = 0;
@@ -326,7 +327,23 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     if (!lost) {
       if (pickTier()) shadows.setTier(tier.name);
       ensureTargets(W, H);
+      clearHdrTargets();
     }
+  }
+  // 2026-12-04(Android 夜間爆光):每個 HDR/中間目標每幀先清空。WebGL 的 render target 在寫滿之前內容是
+  // 未定義的,而這條管線有幾個 pass 只以很低的 alpha 寫入(例如 sprite 層),靠「反正下一幀會被整個蓋
+  // 過去」在桌機(ANGLE/D3D11 新配置的貼圖是 0)可以,但 ANGLE/GLES 上會留著前幾幀的內容,而光暈是
+  // (ONE,ONE) 加法疊上去的 → 亮點每幀 +固定量,夜裡約 30 秒就爆成一片白。先清最便宜也最安全。
+  function clearHdrTargets() {
+    if (!T) return;
+    gl.disable(gl.BLEND); gl.disable(gl.SCISSOR_TEST);
+    gl.clearColor(0, 0, 0, 0);
+    for (const t of [T.hdrA, T.hdrB, T.half, T.halfB, T.halfC, T.ldr, T.ldr2, ...T.bloom]) {
+      if (!t) continue;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
   function cullCam(x, y, z, r) {
     const dx = x - cam.pos[0], dy = y - cam.pos[1], dz = z - cam.pos[2], R = cam.right, U = cam.up, B = cam.back;
@@ -685,6 +702,51 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     directorState: () => director.state(), flareStats: () => flares.stats(),
     probeAt: (sx, sy) => (T && !lost ? probe.read(P, T.G, sx / cam.cssW, 1 - sy / cam.cssH, emptyVao) : null),   // 驗收用:讀回該螢幕點上一幀實際畫出來的表面(視深 vz、材質 id)
     setFrameTarget: ms => { if (ms > 4) frameTarget = ms; }, governor: () => ({ tier: gov.tier(), scale: gov.scale(), avg: +gov.avgMs().toFixed(2) }), setGovTier: i => { gov.reset(i); return gov.scale(); },   // 驗收用(搭配 ?hd2dtier= 固定,governor 不再自己動)
+    // QA 診斷(2026-12-04 Android 夜間爆光):列出每個 render target 與讀回中心亮度
+    // QA:每個 program 的 sampler 名稱/型別/指到的貼圖單元(查「採樣器型別被驅動程式報錯」用)
+    qaPrograms: () => {
+      const names = { [gl.SAMPLER_2D]: '2D', [gl.SAMPLER_2D_SHADOW]: '2DShadow', [gl.SAMPLER_2D_ARRAY]: '2DArray', [gl.SAMPLER_2D_ARRAY_SHADOW]: '2DArrayShadow', [gl.SAMPLER_3D]: '3D' };
+      const out = {};
+      for (const [n, pr] of Object.entries(P)) {
+        const list = [];
+        const cnt = gl.getProgramParameter(pr.p, gl.ACTIVE_UNIFORMS) | 0;
+        gl.useProgram(pr.p);
+        for (let i = 0; i < cnt; i++) {
+          const a = gl.getActiveUniform(pr.p, i); if (!a || !names[a.type]) continue;
+          const loc = pr.u[a.name.replace(/\[0\]$/, '')];
+          let val = null;
+          try { val = loc ? gl.getUniform(pr.p, loc) : null; } catch (e) { val = 'ERR'; }
+          list.push({ name: a.name, type: names[a.type], hasLoc: !!loc, unit: pr.units[a.name.replace(/\[0\]$/, '')]?.unit ?? null, val });
+        }
+        out[n] = list;
+      }
+      return out;
+    },
+    qaTargets: () => {
+      if (!T) return null; const o = {};
+      for (const k of ['hdrA', 'hdrB', 'half', 'halfB', 'halfC', 'ldr', 'ldr2', 'up']) if (T[k]) o[k] = { w: T[k].w, h: T[k].h, fmt: T[k].fmt, tex: T[k].tex };
+      T.bloom.forEach((b, i) => { o['bloom' + i] = { w: b.w, h: b.h, fmt: b.fmt, tex: b.tex }; });
+      const ids = new Map(); let n = 0; for (const k in o) { const t = o[k].tex; if (!ids.has(t)) ids.set(t, ++n); o[k].id = ids.get(t); delete o[k].tex; }
+      return o;
+    },
+    qaFull: (k) => {
+      if (!T || lost) return null;
+      const t = /^bloom\d$/.test(k) ? T.bloom[+k.slice(5)] : T[k];
+      if (!t) return null;
+      const buf = new Float32Array(t.w * t.h * 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
+      let out = null;
+      try {
+        gl.readPixels(0, 0, t.w, t.h, gl.RGBA, gl.FLOAT, buf);
+        const n = t.w * t.h, lum = new Float32Array(n); let s = 0, mx = 0, over = 0, mi = 0;
+        for (let i = 0; i < n; i++) { const v = buf[i * 4] + buf[i * 4 + 1] + buf[i * 4 + 2]; lum[i] = v; s += v; if (v > mx) { mx = v; mi = i; } if (v > 4) over++; }
+        lum.sort();
+        out = { mean: +(s / n).toFixed(3), max: +mx.toFixed(2), p99: +lum[Math.floor(n * 0.99)].toFixed(2), over4: +(100 * over / n).toFixed(2), at: [mi % t.w, (mi / t.w) | 0], rgb: [+buf[mi * 4].toFixed(2), +buf[mi * 4 + 1].toFixed(2), +buf[mi * 4 + 2].toFixed(2)] };
+      } catch { out = null; }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      return out;
+    },
+
       // T40
     setTier: name => { wantTier = TIERS[name] ? name : 'auto'; return pickTier(); },   // T40:governor.js(begin() 會重配目標)
     getTier: () => tier.name,

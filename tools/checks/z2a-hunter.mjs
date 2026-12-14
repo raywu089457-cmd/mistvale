@@ -19,7 +19,7 @@ const SHOTS = process.env.SHOTS_DIR || ''; if (SHOTS) fs.mkdirSync(SHOTS, { recu
 const url = srv.url + (srv.url.includes('?') ? '' : '?preview=1');
 const VIEWS = { phone: { w: 390, h: 844, mobile: true }, desktop: { w: 1440, h: 900 }, land: { w: 844, h: 390, mobile: true }, small: { w: 360, h: 640, mobile: true } };
 const only = (process.env.VIEWS || Object.keys(VIEWS).join(',')).split(',');
-const settle = async (page, ms = 400) => { await page.waitForTimeout(ms); await page.waitForFunction(() => { const m = document.querySelector('#modal'); return !m || m.getAnimations().length === 0; }, null, { timeout: 3000 }).catch(() => {}); await page.waitForTimeout(60); };
+const settle = async (page, ms = 400) => { await page.waitForTimeout(ms); await page.waitForFunction(() => { const m = document.querySelector('#modal'); return !m || m.getAnimations().length === 0; }, null, { timeout: 3000 }).catch(() => {}); /* 開窗淡入動畫在負載高時可能還停在起點(getAnimations 已回空但 opacity 仍 0),量測前等它真的到 1 */ await page.waitForFunction(() => { const bd = document.querySelector('#modal-backdrop'); return !bd || bd.classList.contains('hidden') || getComputedStyle(bd).opacity === '1'; }, null, { timeout: 4000 }).catch(() => {}); await page.waitForTimeout(60); };
 const RGB = { olive: 'rgb(88, 104, 16)', red: 'rgb(141, 57, 37)', gold: 'rgb(144, 104, 24)', gray: 'rgb(80, 80, 80)', hp: 'rgb(240, 104, 72)', sat: 'rgb(248, 176, 96)', sta: 'rgb(120, 192, 112)', mood: 'rgb(64, 136, 200)', orange: 'rgb(248, 152, 48)', superior: 'rgb(108, 174, 238)', pos: 'rgb(95, 144, 198)', neg: 'rgb(240, 88, 88)', note: 'rgb(222, 198, 138)' };
 
 const LIB = () => {

@@ -281,39 +281,59 @@ export function hasLiveFx(id) {
   return !!LIVE_FX_MODS[id];
 }
 
-// Per-class basic-attack blade/arc VFX replacing the removed static sprite smears.
-// Rendered via live 60 FPS 3D-terrain-aware pixelfx modules (melee/sword-slash-iso & melee/thrust-iso),
-// with craft-tier (精鐵) cyan aether palettes and class-specific starter palettes.
-const CRAFT_CYAN_PAL = Object.freeze(['#10306e', '#1478d4', '#2ee0ff', '#62e8ff', '#8ff4ff', '#e0fdff', '#ffffff']);
-const CRAFT_CYAN_SPARKS = Object.freeze(['#ffffff', '#e0fdff', '#8ff4ff', '#2ee0ff']);
+// Per-class basic-attack VFX replacing the removed static sprite smears.
+// Melee classes use full-360° 3D-sorted blade crescent arcs (melee/steel-arc-iso & melee/holy-arc-iso);
+// Sorcerer & Priest use homing 3D magic orbs (projectiles/magic-missile-iso).
+const CRAFT_CYAN_ARC_PAL = Object.freeze(['#0c224c', '#14488c', '#1c80cc', '#2eb8f0', '#6ce0ff', '#b4f4ff', '#e8fdff', '#ffffff']);
+const CRAFT_CYAN_STREAK = Object.freeze(['#10306e', '#1478d4', '#2ee0ff', '#b4f4ff']);
 const CRAFT_CYAN_ORB_PAL = Object.freeze(['#081632', '#10306e', '#145ea8', '#1c9ae0', '#2ee0ff', '#8ff4ff', '#e0fdff', '#ffffff']);
 const CRAFT_SILVER_ORB_PAL = Object.freeze(['#10203a', '#1e3c68', '#3c6ca8', '#6ca8dc', '#9cd4f4', '#ccf0ff', '#eefaff', '#ffffff']);
 
 const BASIC_ATTACK_FX = Object.freeze({
   berserker: Object.freeze({
-    fxId: 'melee/sword-slash-iso',
-    scale: 0.92,
-    critScale: 1.08,
-    palette: Object.freeze(['#2a1014', '#6b1c1e', '#b83024', '#e85a3c', '#ff9a6a', '#ffe4d0', '#ffffff']),
-    sparks: Object.freeze(['#fff6c0', '#ffd462', '#ff7630', '#c8281c']),
-    craftPalette: CRAFT_CYAN_PAL,
-    craftSparks: CRAFT_CYAN_SPARKS,
+    fxId: 'melee/steel-arc-iso',
+    scale: 1.0,
+    critScale: 1.15,
+    reach: 44,
+    critReach: 50,
+    span: 155,
+    critSpan: 170,
+    life: 0.52,
+    palette: Object.freeze(['#2a1416', '#5a1e1a', '#a8301e', '#e0482a', '#ff7a3c', '#e8ecf2', '#f6f8fc', '#ffffff']),
+    streak: Object.freeze(['#4a1a16', '#a8301e', '#ff7a3c', '#ffd0a0']),
+    shed: 'spark',
+    craftPalette: CRAFT_CYAN_ARC_PAL,
+    craftStreak: CRAFT_CYAN_STREAK,
   }),
   paladin: Object.freeze({
-    fxId: 'melee/sword-slash-iso',
-    scale: 0.92,
-    critScale: 1.08,
-    palette: Object.freeze(['#4a2408', '#8c4e12', '#d08a22', '#f2be44', '#ffe480', '#fff7d4', '#ffffff']),
-    sparks: Object.freeze(['#ffffff', '#fff6b8', '#f6cf54', '#dc9620']),
-    craftPalette: CRAFT_CYAN_PAL,
-    craftSparks: CRAFT_CYAN_SPARKS,
+    fxId: 'melee/holy-arc-iso',
+    scale: 1.0,
+    critScale: 1.15,
+    reach: 44,
+    critReach: 50,
+    span: 155,
+    critSpan: 170,
+    life: 0.52,
+    palette: Object.freeze(['#4a2408', '#7a3e10', '#b86818', '#e09a24', '#f6c844', '#ffe680', '#fff7cc', '#ffffff']),
+    streak: Object.freeze(['#7a3a2c', '#c4652e', '#ffd25e', '#fff0a0']),
+    shed: 'star',
+    craftPalette: CRAFT_CYAN_ARC_PAL,
+    craftStreak: CRAFT_CYAN_STREAK,
   }),
   assassin: Object.freeze({
-    fxId: 'melee/thrust-iso',
-    scale: 0.8,
-    critScale: 0.94,
-    palette: Object.freeze(['#141028', '#2a1c54', '#1f6452', '#38b880', '#84ebb6', '#dcfff2', '#ffffff']),
-    craftPalette: CRAFT_CYAN_PAL,
+    fxId: 'melee/steel-arc-iso',
+    scale: 0.92,
+    critScale: 1.08,
+    reach: 36,
+    critReach: 42,
+    span: 130,
+    critSpan: 150,
+    life: 0.45,
+    palette: Object.freeze(['#0c1824', '#163042', '#1e5e56', '#2ea47a', '#5ce0a4', '#a8f8d0', '#e4fff2', '#ffffff']),
+    streak: Object.freeze(['#12302e', '#1e6e58', '#4ad49a', '#c8ffe6']),
+    shed: 'spark',
+    craftPalette: CRAFT_CYAN_ARC_PAL,
+    craftStreak: CRAFT_CYAN_STREAK,
   }),
   sorcerer: Object.freeze({
     fxId: 'projectiles/magic-missile-iso',
@@ -331,8 +351,12 @@ const BASIC_ATTACK_FX = Object.freeze({
     palette: Object.freeze(['#2c1406', '#5c2e0c', '#985816', '#d08a22', '#f2be44', '#ffe480', '#fff7d4', '#ffffff']),
     craftPalette: CRAFT_SILVER_ORB_PAL,
   }),
-  warrior: Object.freeze({ fxId: 'melee/sword-slash-iso', scale: 0.9, critScale: 1.05 }),
-  darkknight: Object.freeze({ fxId: 'melee/sword-slash-iso', scale: 0.92, critScale: 1.08 }),
+  warrior: Object.freeze({
+    fxId: 'melee/steel-arc-iso', scale: 1.0, critScale: 1.15, reach: 42, critReach: 48, span: 150, critSpan: 165, life: 0.5, shed: 'spark',
+  }),
+  darkknight: Object.freeze({
+    fxId: 'melee/steel-arc-iso', scale: 1.0, critScale: 1.15, reach: 44, critReach: 50, span: 155, critSpan: 170, life: 0.52, shed: 'spark',
+  }),
 });
 
 export function basicAttackFxSpec(cls, { craft = false, crit = false } = {}) {
@@ -340,10 +364,31 @@ export function basicAttackFxSpec(cls, { craft = false, crit = false } = {}) {
   if (!cfg || !LIVE_FX_MODS[cfg.fxId]) return null;
   const fxOpts = {};
   const pal = craft && cfg.craftPalette ? cfg.craftPalette : cfg.palette;
-  const spk = craft && cfg.craftSparks ? cfg.craftSparks : cfg.sparks;
+  const stk = craft && cfg.craftStreak ? cfg.craftStreak : cfg.streak;
   if (pal) fxOpts.palette = pal;
-  if (spk) fxOpts.sparks = spk;
-  return { fxId: cfg.fxId, projectile: !!cfg.projectile, fxScale: crit ? cfg.critScale : cfg.scale, fxOpts };
+  if (stk) fxOpts.streak = stk;
+  if (cfg.shed) fxOpts.shed = cfg.shed;
+  if (cfg.reach) fxOpts.reach = crit && cfg.critReach ? cfg.critReach : cfg.reach;
+  if (cfg.span) fxOpts.span = crit && cfg.critSpan ? cfg.critSpan : cfg.span;
+  return { fxId: cfg.fxId, projectile: !!cfg.projectile, life: cfg.life || 0, fxScale: crit ? cfg.critScale : cfg.scale, fxOpts };
+}
+
+// Per-species ranged monster projectile VFX (replaces legacy fx-mshots.png; syncs impact burst with landHits()).
+const MONSTER_SHOT_PAL = Object.freeze({
+  sprout: Object.freeze(['#0d2612', '#1e5224', '#388436', '#62b848', '#98df68', '#ccf49a', '#e8fcd0', '#ffffff']),
+  shroom: Object.freeze(['#1e0a2c', '#421660', '#70269c', '#a23ed0', '#c86ef0', '#e4a6ff', '#f4d8ff', '#ffffff']),
+  moss: Object.freeze(['#182210', '#344820', '#567032', '#7e9c46', '#a8c264', '#cde092', '#e8f2c4', '#ffffff']),
+  snowman: Object.freeze(['#0e2240', '#1c4478', '#3474b4', '#5ca6dc', '#92d2f4', '#c6ecff', '#eaf8ff', '#ffffff']),
+  kobold: Object.freeze(['#26180c', '#52341a', '#82562c', '#b47c42', '#dca664', '#f2cca0', '#fae6cc', '#ffffff']),
+  cactus: Object.freeze(['#102814', '#225626', '#3c8c38', '#68c24e', '#9ee674', '#cef6a6', '#eafcd8', '#ffffff']),
+  floraspirit: Object.freeze(['#2c0e22', '#642048', '#a03870', '#d46098', '#f490bc', '#fcc0dc', '#fee4f0', '#ffffff']),
+});
+
+export function monsterShotFxSpec(enemyType) {
+  const fxId = 'projectiles/magic-missile-iso';
+  if (!LIVE_FX_MODS[fxId]) return null;
+  const palette = MONSTER_SHOT_PAL[enemyType] || MONSTER_SHOT_PAL.sprout;
+  return { fxId, fxScale: 0.72, fxOpts: { palette } };
 }
 
 export function createLiveFxPool({ mobile = false, onDirty = null, onRelease = null, terrain = null } = {}) {

@@ -408,7 +408,8 @@ export function createGame(saved = null, opts = {}) {
     // T95:重擊的鏡頭震動請求。只給畫面用,不動傷害數字與戰鬥時序;state.shake 不存檔(serialize 會清成 null)。
     // 振幅表(1440x900 DPR1 基準,世界端再乘 scale/baseScale):技能命中 3.5px/220ms、王打中獵人 4.5px/260ms、
     // 暴擊 2px/140ms、普通命中 1px/90ms。同一 tick 兩個事件取大的,不相加。
-    const amp = extra.finisher ? 4.5
+    const amp = (extra.noImpact || extra.noShake) ? 0
+      : extra.finisher ? 4.5
       : type === 'livefx' && extra.skill && extra.value > 0 ? 3.5
       : type === 'hit' && extra.by === 'boss' ? 4.5
       : extra.crit ? 2
@@ -424,7 +425,7 @@ export function createGame(saved = null, opts = {}) {
     if (hsMs > 0 && !(state.hitstop && state.hitstop.t === state.time)) state.hitstop = { ms: hsMs, seq: (state.hitstop?.seq || 0) + 1, t: state.time };
     // T105:命中音效。用和震動同一張事件表,只挑有份量的:(暴擊)>命中>技能>治療>金幣>升級>倒地。
     // 音效完全在畫面層(node 測試沒有 AudioContext 時 sfx 自己跳過),不動傷害與戰鬥時序。
-    if (extra.value > 0 || extra.crit || extra.healSfx || type === 'heal' || type === 'loot' || type === 'level' || type === 'death') {
+    if (!extra.noImpact && (extra.value > 0 || extra.crit || extra.healSfx || type === 'heal' || type === 'loot' || type === 'level' || type === 'death')) {
       if (type === 'livefx' && extra.value > 0) sfx('aoe');
       else if (type === 'hit' && extra.crit) sfx('crit');
       else if (extra.crit) sfx('crit');
@@ -443,16 +444,16 @@ export function createGame(saved = null, opts = {}) {
     const memo = new Map();
     return (type) => {
       if (memo.has(type)) return memo.get(type);
-      let delay = 0.1;
+      let delay = 0.09;
       try {
         const v = globalThis.PIXEL_ASSETS?.monsterSheets?.[type === 'boss' ? 'treant' : type];
         const meta = v?.meta ? (typeof v.meta === 'string' ? JSON.parse(v.meta) : v.meta) : null;
         const a = meta?.actions?.attack;
         if (a && Number.isFinite(a.frameTime)) {
-          const rel = Number.isFinite(a.release) ? a.release : 4, imp = Number.isFinite(a.impact) ? a.impact : rel + 1;
+          const rel = Number.isFinite(a.release) ? a.release : 3, imp = Number.isFinite(a.impact) ? a.impact : rel + 1;
           delay = Math.max(0.05, Math.min(0.4, Math.max(1, imp - rel) * a.frameTime));
         }
-      } catch { /* meta 壞掉就退回 0.1 (舊行為) */ }
+      } catch { /* meta 壞掉就退回 0.09 (對應 heroloom-monsters3 統一 1 格 = 0.09s) */ }
       memo.set(type, delay);
       return delay;
     };
@@ -1101,9 +1102,9 @@ export function createGame(saved = null, opts = {}) {
 
   // 普攻間隔(秒,未含快手特性):野外 AI 與地下城共用。遠程施法較慢;祭司介於弓箭手與法師之間。
   const attackInterval = h => (h.classId === 'sorcerer' ? 1.65 : h.classId === 'priest' ? 1.4 : h.classId === 'archer' ? 1.2 : 1.1) * (h.trait === 'swift' ? 0.9 : 1);
-  // 普攻特效種類與命中延遲(遠程要等箭/法球飛到;只影響畫面):手動操控、獵人 AI、流浪英雄共用。
-  // 刺客:刀光是攻擊列自己畫的(PixelLab X 字斬),遊戲只補命中火花。
-  const ATTACK_FX_DELAY = { arrow: 0.2, spell: 0.25, holy: 0.16, hit: 0.07, slash: 0.07 };
+  // 普攻特效種類與命中延遲(等揮砍／箭矢／魔法球動畫真正擊中魔物才結算傷害與受擊):手動操控、獵人 AI、流浪英雄共用。
+  // 魔法球(magic-missile-iso):0.20s 手部聚氣 + 0.15s 飛行 = 0.35s 命中;近戰刀光 0.08s;流浪弓手箭矢 0.20s。
+  const ATTACK_FX_DELAY = { arrow: 0.2, spell: 0.35, holy: 0.35, hit: 0.08, slash: 0.08 };
   const attackFx = classId => { const kind = classId === 'sorcerer' ? 'spell' : classId === 'archer' ? 'arrow' : classId === 'priest' ? 'holy' : classId === 'assassin' ? 'hit' : 'slash'; return { kind, delay: ATTACK_FX_DELAY[kind] }; };
   // 取名(UX 稽核 #15):從 NAMES 的 start 位置起,跳過已被獵人或流浪英雄用掉的名字,村裡不會有兩位同名;16 個名字都用完才容許重複。擲骰次數不變(只換掉撞名的那一個)。
   const freeName = start => {
@@ -1187,6 +1188,8 @@ export function createGame(saved = null, opts = {}) {
     state.wanderers.splice(state.wanderers.indexOf(w), 1);
     for (const e of state.enemies) if (e.slotFor === w.id) { e.slotFor = null; e.engaged = false; }
     if (Array.isArray(state.shots)) state.shots = state.shots.filter(s => s.ownerId !== w.id);
+    for (let i = pendingEnemyHits.length - 1; i >= 0; i--) if (pendingEnemyHits[i].isWanderer && pendingEnemyHits[i].attackerId === w.id) pendingEnemyHits.splice(i, 1);
+    for (let i = pendingHits.length - 1; i >= 0; i--) if (pendingHits[i].id === w.id) pendingHits.splice(i, 1);
     const h = newHunter(w.classId, door('house'));
     Object.assign(h, { name: w.name, gender: w.gender, rarity: w.rarity, trait: w.trait, level: w.level, xp: w.xp, rebirths: w.rebirths || 0, skillLevel: w.skillLevel || 0, weaponLevel: w.weaponLevel || 0, gold: Math.max(0, Math.round(w.gold || 0)) });
     for (const key of MATERIAL_KEYS) h.inventory[key] = Math.max(0, Math.floor(w.inventory?.[key] || 0));
@@ -2127,14 +2130,9 @@ export function createGame(saved = null, opts = {}) {
       return true;
     }
 
-    // 自身附帶霸體 / 荊棘反傷 / 嘲諷吸怪(真嘲諷 4 秒強制拉仇恨)
+    // 自身附帶霸體 / 荊棘反傷；嘲諷吸怪改在技能命中點 (t + delay) 才生效，避免動畫還沒落下怪就先閃受擊
     if (sk.selfStatus && sk.selfStatusDur) applyStatus(h, sk.selfStatus, sk.selfStatusDur, h, false);
     if (sk.thornsPct && sk.thornsDur) applyBuff(h, 'thorns', sk.thornsPct, sk.thornsDur);
-    if (sk.tauntRadius) {
-      for (const e of alive) if (distance(e, aimPt) <= sk.tauntRadius) {
-        e.tauntBy = h.id; e.tauntUntil = t + 4.0; e.slotFor = h.id; e.engaged = true; e.hitAt = t;
-      }
-    }
 
     // 主視覺特效 (全部走實時 CQ livefx)
     // anchor:'target' = 技能自己指定落在瞄準點(審判巨錘:錘頭真的砸在目標身上,傷害/暈眩/嘲諷圓心 = 同一個 aimPt)
@@ -2147,7 +2145,7 @@ export function createGame(saved = null, opts = {}) {
     effect('livefx', fxAnchor, {
       fxId: useFxId, school: sk.school, sourceX: h.x, sourceZ: h.z, tx: aimPt.x, tz: aimPt.z,
       targets: fxTargets, spread: sk.targets || undefined, casterId: h.id, actorId: isCasterAnchored ? h.id : (target?.id || null),
-      casterAnchored: isCasterAnchored, delay: 0, finisher: !!sk.finisher, value: 0,
+      casterAnchored: isCasterAnchored, delay: 0, finisher: !!sk.finisher, noShake: true, value: 0,
       ...(sk.fxReach ? { reachWorld: sk.radius } : {}),
       ...(sk.arcDeg ? { arcDeg: sk.arcDeg } : {}),   // 震波半徑 = 技能判定半徑(畫面換算成特效像素,見 pixel-world spawnLiveEffect)
     });
@@ -2158,58 +2156,47 @@ export function createGame(saved = null, opts = {}) {
     }
     if (sk.impactFeel) impactFeel(sk.impactFeel, sk.delay ?? release);   // 砸地那一刻的震動＋停格(震地掃)
     if (sk.finisher && sk.beat) {
-      effect('livefx', aimPt, { fxId: 'impacts/finisher-crash-iso', school: sk.school, sourceX: h.x, sourceZ: h.z, tx: aimPt.x, tz: aimPt.z, delay: sk.delay ?? 0.24, beat: sk.beat, finisher: true, value: 0, ...(sk.beatScale ? { fxScale: sk.beatScale } : {}) });
+      effect('livefx', aimPt, { fxId: 'impacts/finisher-crash-iso', school: sk.school, sourceX: h.x, sourceZ: h.z, tx: aimPt.x, tz: aimPt.z, delay: sk.delay ?? 0.24, beat: sk.beat, finisher: true, noShake: true, value: 0, ...(sk.beatScale ? { fxScale: sk.beatScale } : {}) });
     }
 
-    const delay = sk.delay ?? release;
-    let totalDmg = 0, killed = 0;
+    // 2026-12-07 怪物受傷／死亡／擊退／控場一律延遲到動畫命中時刻 (t + delay) 才結算，不再施放當下先扣血
+    const delay = Math.max(0, sk.delay ?? release);
+    const castRef = {
+      casterId: h.id,
+      selfHealed: false,
+      refunded: false,
+      selfHealPct: sk.selfHealPct || 0,
+      allyLifesteal: sk.allyLifesteal || 0,
+      lifestealDmg: 0,
+      killsReset: sk.killsReset || 0,
+    };
+    const aimCopy = { x: aimPt.x, z: aimPt.z };
+    if (sk.tauntRadius && !opts.empty) {
+      const tauntIds = alive.filter(e => distance(e, aimPt) <= sk.tauntRadius).map(e => e.id);
+      if (tauntIds.length) {
+        pendingEnemyHits.push({
+          kind: 'taunt', at: t + delay, attackerId: h.id, tauntIds,
+        });
+      }
+    }
     hitList.forEach((e, idx) => {
-      const isBoss = e.type === 'boss';
-      let m = mult;
-      if (sk.falloff && idx > 0) m *= Math.pow(sk.falloff, idx);
-      if (sk.execBelow && sk.execMult && e.hp / Math.max(1, e.maxHp) < sk.execBelow) {
-        m = skillSlotMult(h, { ...sk, mult: sk.execMult });
-      }
-      const wake = consumeWakeShatter(e, !!sk.finisher || m >= 1.8);
-      const vuln = unitVulnMult(e);
-      const defFactor = sk.armorPen ? (1 + sk.armorPen * 0.35) : 1;
-      const critBonus = forceCrit ? CRIT_MULT : 1;
-      const dmg = Math.max(1, Math.round(base * m * wake * vuln * defFactor * critBonus));
-      totalDmg += dmg;
-      e.hitAt = t + delay; e.hitFromX = h.x; e.hitFromZ = h.z; e.hp -= dmg;
-      effect('livefx', e, { fxId: idx < 2 ? woundFxFor(sk) : null, impact: sk.impact || null, spark: true, school: sk.school, sourceX: h.x, sourceZ: h.z, tx: e.x, tz: e.z, value: dmg, targetId: e.id, actorId: e.id, delay, crit: forceCrit || !!sk.finisher, skill: true, finisher: !!sk.finisher });
-      if (e.hp > 0) {
-        if (sk.status && sk.statusDur) applyStatus(e, sk.status, sk.statusDur, h, isBoss);
-        if (sk.rootDur) applyBuff(e, 'rooted', 1, isBoss ? sk.rootDur * 0.4 : sk.rootDur);
-        if (sk.kind === 'timeStop' && sk.stopDur) {
-          if (!isBoss) applyBuff(e, 'timeStop', 1, sk.stopDur);
-          if (sk.vulnBonus) applyBuff(e, 'vuln', sk.vulnBonus, sk.stopDur + 0.5);
-        }
-        if (sk.breakVuln && sk.breakDur) applyBuff(e, 'vuln', Math.max(e.buffs?.vuln?.left > 0 ? e.buffs.vuln.val : 0, sk.breakVuln), sk.breakDur);   // 破甲:受到傷害 +N%
-        if (sk.knockback) pushUnit(e, e.x - h.x, e.z - h.z, sk.knockback);
-        if (sk.kind === 'pull' && sk.pullStrength) pushUnit(e, aimPt.x - e.x, aimPt.z - e.z, Math.min(sk.pullStrength, Math.max(0, distance(e, aimPt) - 0.6)));
-      } else {
-        killed++;
-        if (sk.killFxId) effect('livefx', e, { fxId: sk.killFxId, school: sk.school, sourceX: h.x, sourceZ: h.z, tx: e.x, tz: e.z, actorId: e.id, bodyType: e.type, delay: delay + 0.08, value: 0 });
-        rewardEnemy(e, h);
-      }
+      pendingEnemyHits.push({
+        kind: 'skill',
+        enemyId: e.id,
+        attackerId: h.id,
+        at: t + delay,
+        fromX: h.x,
+        fromZ: h.z,
+        aimPt: aimCopy,
+        idx,
+        base,
+        mult,
+        forceCrit,
+        sk,
+        woundFxId: idx < 2 ? woundFxFor(sk) : null,
+        castRef,
+      });
     });
-
-    if (sk.selfHealPct && hitList.length > 0) {
-      const v = Math.max(2, Math.round(h.maxHp * sk.selfHealPct));
-      h.hp = Math.min(h.maxHp, h.hp + v);
-      effect('heal', h, { delay: release, text: `+${v}`, color: '#9cf09a' });
-    }
-    if (sk.allyLifesteal && totalDmg > 0) {
-      const v = Math.max(2, Math.round(totalDmg * sk.allyLifesteal));
-      const low = healTarget(h, { below: 1.0 }) || h;
-      low.hp = Math.min(low.maxHp, low.hp + v);
-      effect('heal', low, { delay: release, text: `+${v}`, color: '#9cf09a' });
-    }
-    if (sk.killsReset && killed > 0) {
-      const cds = ensureCds(h);
-      setSlotCd(h, 0, cds[0] * (1 - sk.killsReset));
-    }
     return true;
   }
   // 疾風箭雨的箭:每個目標一支,不足 3 支就補「側邊箭」(瞄主目標兩側 GALE.side 格,通常落空;真的碰到別的魔物照樣算)。
@@ -2919,11 +2906,10 @@ export function createGame(saved = null, opts = {}) {
         } else if (inRange) {
           const crit = rollCrit(), damage = Math.max(1, Math.round(h.attack * (crit ? CRIT_MULT : 1)));
           const { kind, delay } = attackFx(h.classId);
-          target.hitAt = state.time + delay; target.hitFromX = h.x; target.hitFromZ = h.z;
-          h.atkHitAt = target.hitAt;   // 只給畫面:這一擊自己的命中時刻(target.hitAt 會被其他人的攻擊覆寫,紙娃娃的命中格要對自己的)
-          target.hp -= damage;
-          effect(kind, target, { sourceX: h.x, sourceZ: h.z, value: damage, targetId: target.id, delay, cls: h.classId, crit });
-          if (target.hp <= 0) rewardEnemy(target, h);
+          h.atkHitAt = state.time + delay;   // 只給畫面:這一擊自己的命中時刻(紙娃娃的命中格要對自己的)
+          // 出手當下只送視覺起手特效(刀光／法球起飛)，真正扣血、受擊閃白與跳字等 landEnemyHits 到點結算
+          effect(kind, target, { sourceX: h.x, sourceZ: h.z, value: 0, noImpact: true, targetId: target.id, delay, cls: h.classId, crit });
+          pendingEnemyHits.push({ kind: 'basic', impactKind: kind, enemyId: target.id, attackerId: h.id, isWanderer: false, damage, applyWake: true, at: state.time + delay, fromX: h.x, fromZ: h.z, cls: h.classId, crit });
         }
       }
     }
@@ -2950,31 +2936,176 @@ export function createGame(saved = null, opts = {}) {
   // 命中時才扣血、才出命中特效與傷害數字(位置在魔物身上)。王不算(手動出手本來就不瞄準王)。
   // 遠程魔物的飛行物:丟出去時記下來,飛到的那一刻才扣血(不存檔;讀檔時還在飛的就算了)。
   // 目標已倒下、進了地下城／競技場就作廢。
+  // 2026-12-07 英雄／流浪英雄／技能／魅惑魔物打向魔物的延遲命中佇列(不存檔，讀檔時清空)：
+  // 必須等揮砍／飛行箭矢／魔法球／技能動畫真正擊中魔物那一刻才扣血、觸發受擊閃白、上狀態、擊退與結算死亡獎勵。
+  const pendingEnemyHits = [];
+  function clearPendingHits() { pendingEnemyHits.length = 0; pendingHits.length = 0; }
+  function landEnemyHits() {
+    if (!pendingEnemyHits.length) return;
+    const due = [];
+    for (let i = 0; i < pendingEnemyHits.length; ) {
+      if (state.time >= pendingEnemyHits[i].at - 1e-9) {
+        due.push(pendingEnemyHits[i]);
+        pendingEnemyHits.splice(i, 1);
+      } else {
+        i++;
+      }
+    }
+    if (due.length > 1) due.sort((a, b) => a.at - b.at);
+    const lifestealCasts = new Set();
+    for (const ph of due) {
+      if (ph.kind === 'taunt') {
+        const h = state.hunters.find(u => u.id === ph.attackerId);
+        if (!h || h.hp <= 0) continue;
+        const ids = ph.tauntIds ? new Set(ph.tauntIds) : null;
+        for (const e of state.enemies) {
+          if (e.hp > 0 && !e.rewarded && (ids ? ids.has(e.id) : distance(e, ph.aimPt) <= ph.radius)) {
+            e.tauntBy = h.id; e.tauntUntil = state.time + 4.0; e.slotFor = h.id; e.engaged = true; e.hitAt = state.time;
+          }
+        }
+        continue;
+      }
+      const e = state.enemies.find(q => q.id === ph.enemyId);
+      if (!e || e.hp <= 0 || e.rewarded) continue;
+      if (ph.kind === 'charmed') {
+        e.hp -= ph.damage; e.hitAt = state.time; e.hitFromX = ph.fromX; e.hitFromZ = ph.fromZ;
+        effect('dot', e, { value: ph.damage, color: '#ff8cc8' });
+        if (e.hp <= 0) {
+          const src = state.hunters.find(q => q.id === ph.srcId) || state.hunters[0] || null;
+          if (src) rewardEnemy(e, src);
+          else { e.rewarded = true; e.hp = 0; effect('death', e, { bodyType: e.type, delay: 0 }); }
+        }
+        continue;
+      }
+      if (ph.kind === 'basic') {
+        const attacker = ph.isWanderer
+          ? (state.wanderers || []).find(w => w.id === ph.attackerId)
+          : state.hunters.find(h => h.id === ph.attackerId);
+        if (!attacker) continue;
+        let dmg = ph.damage;
+        if (ph.applyWake) {
+          const wake = consumeWakeShatter(e, false);
+          dmg = Math.max(1, Math.round(dmg * wake * unitVulnMult(e)));
+        }
+        e.hitAt = state.time; e.hitFromX = ph.fromX; e.hitFromZ = ph.fromZ;
+        e.hp -= dmg;
+        // sourceX/sourceZ 放在魔物身上，pixel-world 只畫傷害跳字與箭矢命中火花，不會重播起手刀光／法球
+        effect(ph.impactKind || 'hit', e, { sourceX: e.x, sourceZ: e.z, value: dmg, targetId: e.id, delay: 0, cls: ph.cls, crit: ph.crit });
+        if (!ph.isWanderer && attacker.classId === 'darkknight' && attacker.hp > 0) {
+          attacker.hp = Math.min(attacker.maxHp, attacker.hp + dmg * 0.08);
+        }
+        if (e.hp <= 0) {
+          if (ph.isWanderer) {
+            wandererLoot(e, attacker);
+            attacker.xp += 12; state.wanderKills = (state.wanderKills || 0) + 1;
+            while (attacker.xp >= 40 && attacker.level < 60) { attacker.xp -= 40; attacker.level++; updateStats(attacker, true); }
+          } else {
+            rewardEnemy(e, attacker);
+          }
+        }
+        continue;
+      }
+      if (ph.kind === 'skill') {
+        const h = state.hunters.find(u => u.id === ph.attackerId);
+        if (!h) continue;
+        const sk = ph.sk, isBoss = e.type === 'boss';
+        let m = ph.mult;
+        if (sk.falloff && ph.idx > 0) m *= Math.pow(sk.falloff, ph.idx);
+        if (sk.execBelow && sk.execMult && e.hp / Math.max(1, e.maxHp) < sk.execBelow) {
+          m = skillSlotMult(h, { ...sk, mult: sk.execMult });
+        }
+        const wake = consumeWakeShatter(e, !!sk.finisher || m >= 1.8);
+        const vuln = unitVulnMult(e);
+        const defFactor = sk.armorPen ? (1 + sk.armorPen * 0.35) : 1;
+        const critBonus = ph.forceCrit ? CRIT_MULT : 1;
+        const dmg = Math.max(1, Math.round(ph.base * m * wake * vuln * defFactor * critBonus));
+        e.hitAt = state.time; e.hitFromX = ph.fromX; e.hitFromZ = ph.fromZ; e.hp -= dmg;
+        effect('livefx', e, { fxId: ph.woundFxId, impact: sk.impact || null, spark: true, school: sk.school, sourceX: ph.fromX, sourceZ: ph.fromZ, tx: e.x, tz: e.z, value: dmg, targetId: e.id, actorId: e.id, delay: 0, crit: ph.forceCrit || !!sk.finisher, skill: true, finisher: !!sk.finisher, noShake: !!sk.impactFeel });
+        if (e.hp > 0) {
+          if (sk.status && sk.statusDur) applyStatus(e, sk.status, sk.statusDur, h, isBoss);
+          if (sk.rootDur) applyBuff(e, 'rooted', 1, isBoss ? sk.rootDur * 0.4 : sk.rootDur);
+          if (sk.kind === 'timeStop' && sk.stopDur) {
+            if (!isBoss) applyBuff(e, 'timeStop', 1, sk.stopDur);
+            if (sk.vulnBonus) applyBuff(e, 'vuln', sk.vulnBonus, sk.stopDur + 0.5);
+          }
+          if (sk.breakVuln && sk.breakDur) applyBuff(e, 'vuln', Math.max(e.buffs?.vuln?.left > 0 ? e.buffs.vuln.val : 0, sk.breakVuln), sk.breakDur);   // 破甲:受到傷害 +N%
+          if (sk.knockback) pushUnit(e, e.x - ph.fromX, e.z - ph.fromZ, sk.knockback);
+          if (sk.kind === 'pull' && sk.pullStrength) pushUnit(e, ph.aimPt.x - e.x, ph.aimPt.z - e.z, Math.min(sk.pullStrength, Math.max(0, distance(e, ph.aimPt) - 0.6)));
+        } else {
+          if (sk.killFxId) effect('livefx', e, { fxId: sk.killFxId, school: sk.school, sourceX: ph.fromX, sourceZ: ph.fromZ, tx: e.x, tz: e.z, actorId: e.id, bodyType: e.type, delay: 0.08, value: 0 });
+          rewardEnemy(e, h);
+          if (ph.castRef.killsReset && !ph.castRef.refunded) {
+            ph.castRef.refunded = true;
+            const cds = ensureCds(h);
+            setSlotCd(h, 0, cds[0] * (1 - ph.castRef.killsReset));
+          }
+        }
+        if (ph.castRef.selfHealPct && !ph.castRef.selfHealed && h.hp > 0) {
+          ph.castRef.selfHealed = true;
+          const v = Math.max(2, Math.round(h.maxHp * ph.castRef.selfHealPct));
+          h.hp = Math.min(h.maxHp, h.hp + v);
+          effect('heal', h, { delay: 0, text: `+${v}`, color: '#9cf09a' });
+        }
+        if (ph.castRef.allyLifesteal && dmg > 0) {
+          ph.castRef.lifestealDmg += dmg;
+          lifestealCasts.add(ph.castRef);
+        }
+      }
+    }
+    for (const ref of lifestealCasts) {
+      const h = state.hunters.find(u => u.id === ref.casterId);
+      if (!h) continue;
+      const v = Math.max(2, Math.round(ref.lifestealDmg * ref.allyLifesteal));
+      const low = healTarget(h, { below: 1.0 }) || h;
+      if (low.hp > 0) {
+        low.hp = Math.min(low.maxHp, low.hp + v);
+        effect('heal', low, { delay: 0, text: `+${v}`, color: '#9cf09a' });
+      }
+    }
+  }
   const pendingHits = [];
   function landHits() {
-    for (let i = pendingHits.length - 1; i >= 0; i--) {
-      const ph = pendingHits[i]; if (state.time < ph.at) continue; pendingHits.splice(i, 1);
+    if (!pendingHits.length) return;
+    const due = [];
+    for (let i = 0; i < pendingHits.length; ) {
+      if (state.time >= pendingHits[i].at - 1e-9) {
+        due.push(pendingHits[i]);
+        pendingHits.splice(i, 1);
+      } else {
+        i++;
+      }
+    }
+    if (due.length > 1) due.sort((a, b) => a.at - b.at);
+    for (const ph of due) {
       const t = state.hunters.find(h => h.id === ph.id) || (state.wanderers || []).find(w => w.id === ph.id);
-      if (!t || t.hp <= 0 || t.task === 'dungeon' || t.task === 'arena') continue;
-      const { dmg, prevented } = mitigate(t, ph.damage, !!ph.ranged);
+      if (!t || t.hp <= 0 || t.task === 'dungeon' || t.task === 'arena' || inVillage(t.x, t.z)) continue;
+      // 近戰魔物若在揮擊尚未命中前就被擊倒，取消這一下未打中的揮擊；遠程已發射的飛行物照舊落地
+      const atkE = ph.enemyId ? state.enemies.find(e => e.id === ph.enemyId && e.hp > 0 && !e.rewarded) : null;
+      if (!ph.ranged && ph.enemyId && !atkE) continue;
+      // 2026-12-07 英雄／流浪英雄受傷也必須等到魔物攻擊動畫／飛行物擊中那一刻才結算傷害、閃紅、跳字、音效與震動
+      const raw = ph.atkPower != null
+        ? Math.max(2, Math.round(ph.atkPower - t.defense * unitDefMult(t) * 0.7))
+        : ph.damage;
+      const { dmg, prevented } = mitigate(t, raw, !!ph.ranged);
       t.hitAt = state.time; t.hitFromX = ph.fromX; t.hitFromZ = ph.fromZ; t.hp = Math.max(0, t.hp - dmg);
-      if (ph.fx) ph.fx.value = dmg;   // 出手時排的傷害數字(延遲顯示)改成落地這一刻的實際傷害(聖盾/力場/霸體減免後)
+      effect('hit', t, { value: dmg, sourceX: ph.fromX, sourceZ: ph.fromZ, delay: 0, by: ph.by, ...(ph.ranged ? { color: '#ff8a6e' } : {}) });
+      if (ph.by === 'boss') {
+        const prev = state.shake;
+        if (!(prev && prev.t === state.time && (prev.amp >= 5.5 || prev.delay > 0))) state.shake = { amp: 5.5, ms: 320, seq: (prev?.seq || 0) + 1, t: state.time };
+      }
       recordShield(t, prevented);
-      if (!ph.ranged && t.buffs?.thorns?.left > 0 && ph.enemyId) {
-        const atkE = state.enemies.find(e => e.id === ph.enemyId && e.hp > 0 && !e.rewarded);
-        if (atkE) {
-          const ref = Math.max(1, Math.round(dmg * t.buffs.thorns.val));
-          atkE.hp -= ref; effect('dot', atkE, { value: ref, color: '#9be15d' });
-          if (atkE.hp <= 0) rewardEnemy(atkE, t);
-        }
+      if (!ph.ranged && t.buffs?.thorns?.left > 0 && atkE) {
+        const ref = Math.max(1, Math.round(dmg * t.buffs.thorns.val));
+        atkE.hp -= ref; effect('dot', atkE, { value: ref, color: '#9be15d' });
+        if (atkE.hp <= 0) rewardEnemy(atkE, t);
       }
       if (t.hp === 0) { if (wandererOf(t)) downWanderer(t, { type: ph.by }); else died(t, ph.by); }
       else if (!wandererOf(t)) {
         // Phase 4: monster counter-statuses so cleanse & petrified shine
-        if (ph.by === 'boss' && random() < 0.22) applyStatus(t, random() < 0.5 ? 'slowed' : 'poisoned', 2.5, { attack: ph.damage });
+        if (ph.by === 'boss' && random() < 0.22) applyStatus(t, random() < 0.5 ? 'slowed' : 'poisoned', 2.5, { attack: raw });
         else if ((ph.by === 'yeti' || ph.by === 'snowman' || ph.by === 'icebeetle') && random() < 0.18) applyStatus(t, 'slowed', 1.8);
-        else if ((ph.by === 'scorpion' || ph.by === 'shroom' || ph.by === 'vine') && random() < 0.18) applyStatus(t, 'poisoned', 2.8, { attack: ph.damage });
-        else if ((ph.by === 'boar' || ph.by === 'wolfman') && random() < 0.15) applyStatus(t, 'bleeding', 2.4, { attack: ph.damage });
+        else if ((ph.by === 'scorpion' || ph.by === 'shroom' || ph.by === 'vine') && random() < 0.18) applyStatus(t, 'poisoned', 2.8, { attack: raw });
+        else if ((ph.by === 'boar' || ph.by === 'wolfman') && random() < 0.15) applyStatus(t, 'bleeding', 2.4, { attack: raw });
       }
     }
   }
@@ -3000,13 +3131,19 @@ export function createGame(saved = null, opts = {}) {
     state.shots = shots.filter(s => s.left > 1e-6);
   }
   function shotHit(s, e) {
-    s.hit.push(e.id); e.hp -= s.dmg; e.hitAt = state.time; e.hitFromX = s.x; e.hitFromZ = s.z;
+    s.hit.push(e.id);
+    let dmg = s.dmg;
+    if (s.applyWake) {
+      const wake = consumeWakeShatter(e, false);
+      dmg = Math.max(1, Math.round(dmg * wake * unitVulnMult(e)));
+    }
+    e.hp -= dmg; e.hitAt = state.time; e.hitFromX = s.x; e.hitFromZ = s.z;
     if (s.fx === 'gale') {   // 疾風箭雨命中:實時 CQ 自然命中火花 + 暴擊數字
-      effect('livefx', e, { fxId: 'impacts/nature-hit-iso', impact: 'leaf', spark: true, school: 'nature', sourceX: s.x, sourceZ: s.z, tx: e.x, tz: e.z, actorId: e.id, value: s.dmg, targetId: e.id, delay: 0, cls: s.cls || 'archer', fx: 'gale', kind: 'multi', crit: true, skill: true });
+      effect('livefx', e, { fxId: 'impacts/nature-hit-iso', impact: 'leaf', spark: true, school: 'nature', sourceX: s.x, sourceZ: s.z, tx: e.x, tz: e.z, actorId: e.id, value: dmg, targetId: e.id, delay: 0, cls: s.cls || 'archer', fx: 'gale', kind: 'multi', crit: true, skill: true });
       if (state.lastGale?.id === s.volley) state.lastGale.hits++;
     } else {
       const kind = s.kind === 'arrow' ? 'arrow' : 'spell';
-      effect(kind, e, { sourceX: e.x, sourceZ: e.z, value: s.dmg, targetId: e.id, delay: 0, cls: s.kind === 'arrow' ? 'archer' : 'sorcerer', crit: s.crit });
+      effect(kind, e, { sourceX: e.x, sourceZ: e.z, value: dmg, targetId: e.id, delay: 0, cls: s.kind === 'arrow' ? 'archer' : 'sorcerer', crit: s.crit });
     }
     const owner = state.hunters.find(q => q.id === s.ownerId);
     if (e.hp <= 0 && owner) rewardEnemy(e, owner);
@@ -3014,8 +3151,10 @@ export function createGame(saved = null, opts = {}) {
 
   function step(dt) {
     if (pilotStep(dt)) { /* 手動模式:只跑環境與其他單位 */ }
-    stepShots(dt); landHits();
+    stepShots(dt);
     state.time += dt;
+    landHits();
+    landEnemyHits();
     realTimeStep();   // 2026-11-26:「隔天」類規則改看真實時間(流浪英雄補人)
     state.healCooldown = Math.max(0, state.healCooldown - dt); state.expedition.cooldown = Math.max(0, state.expedition.cooldown - dt); state.dungeon.cooldown = Math.max(0, state.dungeon.cooldown - dt); state.arena.cooldown = Math.max(0, state.arena.cooldown - dt);
     runCraftTargets(dt);   // 持續製作:每秒把低於目標庫存的物資用現有材料補齊
@@ -3143,19 +3282,19 @@ export function createGame(saved = null, opts = {}) {
         }
         if (h.attackTimer === 0) {
           h.attackTimer = attackInterval(h) * unitAtkCdMult(h);
-          const crit = rollCrit(), wake = consumeWakeShatter(target, false);
-          const damage = Math.max(1, Math.round(h.attack * unitAtkMult(h) * (h.satiety < 15 || h.stamina < 15 ? 0.6 : 1) * (crit ? CRIT_MULT : 1) * wake * unitVulnMult(target)));
+          const crit = rollCrit();
           h.atkAt = state.time; h.atkX = target.x; h.atkZ = target.z;
           h.lockUntil = state.time + AI_ATTACK_LOCK;   // 收招僵直:這段時間站著不動(沒有 CD,下一擊照原本的 attackTimer)
-          if (h.classId === 'archer') {   // 弓箭手:箭真的飛,碰到魔物才算命中、才扣血
+          if (h.classId === 'archer') {   // 弓箭手:箭真的飛,碰到魔物才算命中、才結算破冰／破甲與扣血
+            const rawDamage = Math.max(1, Math.round(h.attack * unitAtkMult(h) * (h.satiety < 15 || h.stamina < 15 ? 0.6 : 1) * (crit ? CRIT_MULT : 1)));
             const l = distance(h, target) || 1, dx = (target.x - h.x) / l, dz = (target.z - h.z) / l;
-            (state.shots ??= []).push({ x: h.x, z: h.z, dx, dz, left: h.range, ownerId: h.id, dmg: damage, crit, hit: [], kind: 'arrow', speed: 18 });
+            (state.shots ??= []).push({ x: h.x, z: h.z, dx, dz, left: h.range, ownerId: h.id, dmg: rawDamage, applyWake: true, crit, hit: [], kind: 'arrow', speed: 18 });
           } else {
             const { kind, delay } = attackFx(h.classId);
-            target.hitAt = state.time + delay; target.hitFromX = h.x; target.hitFromZ = h.z; h.atkHitAt = target.hitAt;   // 只給畫面(見上)
-            target.hp -= damage; effect(kind, target, { sourceX: h.x, sourceZ: h.z, value: damage, targetId: target.id, delay, cls: h.classId, crit });
-            if (h.classId === 'darkknight') h.hp = Math.min(h.maxHp, h.hp + damage * 0.08);
-            if (target.hp <= 0) rewardEnemy(target, h);
+            const rawDamage = Math.max(1, Math.round(h.attack * unitAtkMult(h) * (h.satiety < 15 || h.stamina < 15 ? 0.6 : 1) * (crit ? CRIT_MULT : 1)));
+            h.atkHitAt = state.time + delay;   // 只給畫面(見上)
+            effect(kind, target, { sourceX: h.x, sourceZ: h.z, value: 0, noImpact: true, targetId: target.id, delay, cls: h.classId, crit });
+            pendingEnemyHits.push({ kind: 'basic', impactKind: kind, enemyId: target.id, attackerId: h.id, isWanderer: false, damage: rawDamage, applyWake: true, at: state.time + delay, fromX: h.x, fromZ: h.z, cls: h.classId, crit });
           }
         }
       } else {
@@ -3194,12 +3333,7 @@ export function createGame(saved = null, opts = {}) {
           if (foe) {
             const dmg = Math.max(2, Math.round(enemy.attack * 0.8));
             enemy.attackTimer = 1.6; enemy.atkAt = state.time; enemy.atkX = foe.x; enemy.atkZ = foe.z;
-            foe.hp -= dmg; foe.hitAt = state.time + 0.08; foe.hitFromX = enemy.x; foe.hitFromZ = enemy.z;
-            effect('dot', foe, { value: dmg, color: '#ff8cc8' });
-            if (foe.hp <= 0) {
-              const src = state.hunters.find(q => q.id === enemy.statuses.charmed?.srcId) || null;
-              if (src) rewardEnemy(foe, src);
-            }
+            pendingEnemyHits.push({ kind: 'charmed', enemyId: foe.id, damage: dmg, at: state.time + 0.08, fromX: enemy.x, fromZ: enemy.z, srcId: enemy.statuses.charmed?.srcId || null });
           }
         }
         continue;
@@ -3254,10 +3388,11 @@ export function createGame(saved = null, opts = {}) {
         } else if (enemy.attackTimer === 0) {
           enemy.attackTimer = rng.every / MONSTER_ATTACK_RATE;
           if (unitMisses(enemy)) { effect('dot', enemy, { text: '落空', color: '#d89eff' }); continue; }
-          const damage = Math.max(2, Math.round(enemy.attack * unitAtkMult(enemy) - target.defense * unitDefMult(target) * 0.7)), land = rng.release + d / rng.speed;
+          const atkPower = enemy.attack * unitAtkMult(enemy), land = rng.release + d / rng.speed;
           enemy.atkAt = state.time; enemy.atkX = target.x; enemy.atkZ = target.z;
-          const shotFx = effect('mshot', target, { sourceX: enemy.x, sourceZ: enemy.z, delay: land, release: rng.release, by: enemy.type, shot: rng.shot, value: damage, color: '#ff8a6e' });
-          pendingHits.push({ id: target.id, damage, at: state.time + land, by: enemy.type, enemyId: enemy.id, ranged: true, fromX: enemy.x, fromZ: enemy.z, fx: shotFx });
+          // 出手當下只送視覺飛行物(noImpact)，真正傷害計算、閃紅、音效與跳字等飛行物命中 (t + land) 由 landHits 結算
+          effect('mshot', target, { sourceX: enemy.x, sourceZ: enemy.z, delay: land, release: rng.release, by: enemy.type, shot: rng.shot, value: 0, noImpact: true, color: '#ff8a6e' });
+          pendingHits.push({ id: target.id, atkPower, at: state.time + land, by: enemy.type, enemyId: enemy.id, ranged: true, fromX: enemy.x, fromZ: enemy.z });
         }
         continue;
       }
@@ -3285,14 +3420,10 @@ export function createGame(saved = null, opts = {}) {
       } else if (enemy.attackTimer === 0) {
         enemy.attackTimer = (enemy.type === 'boss' ? 1.5 : 1.8) / MONSTER_ATTACK_RATE;
         if (unitMisses(enemy)) { effect('dot', enemy, { text: '落空', color: '#d89eff' }); continue; }
-        // 出手節奏不動(attackTimer 跟以前一樣);傷害結算改在「命中格」:delay = sheet 的 impact-release 格 ≈ 0.075 秒
-        // (以前寫死 0.1 秒)。傷害/閃光/命中特效都跟畫面命中格對齊,走的是遠程魔物同一條 pendingHits 路線。
-        const damage = Math.max(2, Math.round(enemy.attack * unitAtkMult(enemy) - target.defense * unitDefMult(target) * 0.7)), hitDelay = monsterHitDelay(enemy.type);
+        // 出手當下只起手揮擊動作(enemy.atkAt)，傷害、閃紅、跳字、命中音效與首領震動全部等到命中格 (t + hitDelay) 由 landHits 結算
+        const atkPower = enemy.attack * unitAtkMult(enemy), hitDelay = monsterHitDelay(enemy.type);
         enemy.atkAt = state.time; enemy.atkX = target.x; enemy.atkZ = target.z;
-        const hitFx = effect('hit', target, { value: damage, sourceX: enemy.x, sourceZ: enemy.z, delay: hitDelay, by: enemy.type });
-        pendingHits.push({ id: target.id, damage, at: state.time + hitDelay, by: enemy.type, enemyId: enemy.id, ranged: false, fromX: enemy.x, fromZ: enemy.z, fx: hitFx });
-        // 首領:命中那一刻再加一次更大的鏡頭震動(地面重擊特效也對齊同一個 impact 格)。
-        if (enemy.type === 'boss') state.shake = { amp: 5.5, ms: 320, seq: (state.shake?.seq || 0) + 1, t: state.time };
+        pendingHits.push({ id: target.id, atkPower, at: state.time + hitDelay, by: enemy.type, enemyId: enemy.id, ranged: false, fromX: enemy.x, fromZ: enemy.z });
       }
     }
     state.enemies = state.enemies.filter(e => e.hp > 0);
@@ -3357,14 +3488,10 @@ export function createGame(saved = null, opts = {}) {
           const crit = rollCrit();   // 流浪英雄的戰鬥是玩家在場上真的看得到的,暴擊要跟獵人同一套
           const damage = Math.max(1, Math.round(w.attack * 0.9 * (crit ? CRIT_MULT : 1)));
           w.atkAt = state.time; w.atkX = target.x; w.atkZ = target.z; w.lockUntil = state.time + AI_ATTACK_LOCK;
-          const { kind, delay } = attackFx(w.classId);   // 跟獵人同一套特效:遠程職業(弓箭手/法師/祭司)畫飛行物,不再一律近戰刀光
-          target.hitAt = state.time + delay; target.hitFromX = w.x; target.hitFromZ = w.z; w.atkHitAt = target.hitAt;   // 只給畫面(見上)
-          target.hp -= damage; effect(kind, target, { sourceX: w.x, sourceZ: w.z, value: damage, targetId: target.id, delay, cls: w.classId, crit });
-          if (target.hp <= 0) {
-            wandererLoot(target, w);
-            w.xp += 12; state.wanderKills = (state.wanderKills || 0) + 1;
-            while (w.xp >= 40 && w.level < 60) { w.xp -= 40; w.level++; updateStats(w, true); }
-          }
+          const { kind, delay } = attackFx(w.classId);   // 跟獵人同一套特效:遠程職業(弓箭手/法師/祭司)畫飛行物,等動畫擊中才扣血與結算戰利品
+          w.atkHitAt = state.time + delay;   // 只給畫面(見上)
+          effect(kind, target, { sourceX: w.x, sourceZ: w.z, value: 0, noImpact: true, targetId: target.id, delay, cls: w.classId, crit });
+          pendingEnemyHits.push({ kind: 'basic', impactKind: kind, enemyId: target.id, attackerId: w.id, isWanderer: true, damage, applyWake: true, at: state.time + delay, fromX: w.x, fromZ: w.z, cls: w.classId, crit });
         }
       } else {
         w.status = '追擊中';
@@ -3392,6 +3519,7 @@ export function createGame(saved = null, opts = {}) {
   }
 
   function fresh() {
+    clearPendingHits();
     recentDowns.length = 0;
     for (const key of Object.keys(state)) delete state[key];
     Object.assign(state, { version: 4, layoutRevision: LAYOUT_REVISION, worldRevision: 5, region: 'meadow', visitedRegions:['village','meadow'], gold: 1500, wood: 160, ore: 120, herb: 60, cloth: 60, flour: 80, leather: 50, gems: 20, time: 0, paused: false, speed: 1, difficulty: 0, kills: 0, totalKills: 0, bossKills: 0, codex: {}, recruited: 0, wandererDue: 0, wandererNextAt: null, hunters: [], enemies: [], buildings: Object.fromEntries(BUILDINGS.map(b => [b.id, UNBUILT.has(b.id) ? 0 : 1])), layout: Object.fromEntries(BUILDINGS.map(b => [b.id, { x: b.x, z: b.z }])), stocks: { food: 30, drink: 30, bed: 30, bandage: 30 }, craftTargets: Object.fromEntries(PRODUCT_KEYS.map(k => [k, 0])), gearStock: emptyGearStock(), gearStorage: [], gearSeq: 1, tradeRequests: { wood: 30, ore: 40, herb: 30, cloth: 30, flour: 40, leather: 30 }, tradeStanding: Object.fromEntries(MATERIAL_KEYS.map(k => [k, false])), autoJunk: 'sell', counts: { crafted: 0, foodCrafted: 0, traded: 0, gearCrafted: 0, weaponsCrafted: 0, gearSold: 0, gearUpgrades: 0, gearIncome: 0, services: 0, basicServices: 0, serviceIncome: 0, dungeonWins: 0, rebirths: 0, deaths: 0, trained: 0, hunterGold: 0, hunterPay: 0, wanderGold: 0, wanderPay: 0 }, effects: [], log: [], quest: { index: 0, claimed: false }, questRevision: QUEST_REVISION, questFinalPaid: false, expedition: { active: false, bossHp: 0, bossMaxHp: 1150, cooldown: 0, elapsed: 0 }, dungeon: { active: false, floor: 1, bestFloor: 0, wave: 0, enemyHp: 0, enemyMaxHp: 0, time: 0, hunterIds: [], reward: {}, cooldown: 0, phase: '待命', attackTimer: 1, foes: [], events: [], auto: false, startFloor: 0, rest: 0 }, healCooldown: 0, capacity: Math.max(8, CLASSES.length + 2), spawnTimer: 0, seed: 918273, nextId: 0, rally: null, dispatchTeams: defaultDispatchTeams(), regionDensity: normalizeRegionDensity(null), settings: { ...DEFAULT_SETTINGS } });
@@ -3677,6 +3805,7 @@ export function createGame(saved = null, opts = {}) {
     // Restore display settings and per-region monster density inside restore() so JSON strings and loadSave() both preserve them.
     state.settings = normalizeSettings(source.settings);
     state.regionDensity = normalizeRegionDensity(source.regionDensity);
+    clearPendingHits();
     state.effects = []; state.shots = []; state.log = []; log('存檔已載入。獵人重新整隊，村莊繼續運作。', 'success'); refreshQuest();
     return true;
   }
@@ -4006,6 +4135,11 @@ export function createGame(saved = null, opts = {}) {
       if (state.pilot && state.pilot.id === id) state.pilot = null;
       for (const e of state.enemies) if (e.slotFor === id) { e.slotFor = null; e.engaged = false; }
       if (Array.isArray(state.shots)) state.shots = state.shots.filter(s => s.ownerId !== id);
+      for (let i = pendingEnemyHits.length - 1; i >= 0; i--) {
+        const ph = pendingEnemyHits[i];
+        if ((!ph.isWanderer && ph.attackerId === id) || ph.srcId === id) pendingEnemyHits.splice(i, 1);
+      }
+      for (let i = pendingHits.length - 1; i >= 0; i--) if (pendingHits[i].id === id) pendingHits.splice(i, 1);
       log(`「${h.name}」離開了村莊，踏上新的旅程。`, 'info'); refreshQuest();
       return result(true, `${h.name}離開了村莊${returned ? `，${returned} 件裝備已放回倉庫` : ''}。`);
     },
@@ -4013,7 +4147,7 @@ export function createGame(saved = null, opts = {}) {
       const difficulty = DIFFICULTIES.find(d => d.id === difficultyId); if (!difficulty) return result(false, '找不到這個狩獵難度。');
       if (state.expedition.active || state.dungeon.active || state.arena.active) return result(false, '討伐、地下城或對戰進行中，請結束後再切換難度。');
       const rebirths = state.hunters.reduce((sum, h) => sum + h.rebirths, 0); if (rebirths < difficulty.rebirths) return result(false, `${difficulty.name}難度需要全體獵人累計 ${difficulty.rebirths} 次轉世。`);
-      state.difficulty = difficulty.id; recentDowns.length = 0; state.enemies = []; const dm = mixOf(state.region || 'meadow'); for (let i = 0; i < 8 * MONSTER_POP; i++) spawn(dm[Math.floor(random() * dm.length)], null, state.region && state.region !== 'village' ? state.region : 'meadow');
+      state.difficulty = difficulty.id; clearPendingHits(); recentDowns.length = 0; state.enemies = []; const dm = mixOf(state.region || 'meadow'); for (let i = 0; i < 8 * MONSTER_POP; i++) spawn(dm[Math.floor(random() * dm.length)], null, state.region && state.region !== 'village' ? state.region : 'meadow');
       for (const h of state.hunters) h.targetId = null; log(`狩獵難度切換為「${difficulty.name}」。`, 'warning'); return result(true, `已切換為${difficulty.name}難度。`);
     },
     setTradeRequest(materialId, amount) {
@@ -4379,6 +4513,7 @@ export function createGame(saved = null, opts = {}) {
         // ⑦ 自動修煉:外推期間每 offlineVisitSec 秒算回村一趟,照線上規則一次一次練(條件、學費、保留額都走 autoTrainReady / payTraining;學費照實從錢包轉給村莊)。
         //   放在所有錢包入帳之後;還在地下城的隊員 trainBlock 會擋下;不寫日誌,學費算進離線戰報的「付給村莊」
         for (const h of pool) for (let n = Math.floor(restField(h) / AUTO_TRAIN.offlineVisitSec) * AUTO_TRAIN.perVisit; n > 0 && autoTrainReady(h); n--) payTraining(h, trainQuote(h));
+        clearPendingHits();
         state.time += Math.max(0, rest - dgT);
         // 2026-11-26:流浪英雄補人看真實時間,離線那段在真實世界早就過完了 → 取樣的第一步(realTimeStep)已經補齊;這裡再檢查一次(不會重複補)
         realTimeStep();
@@ -4426,7 +4561,9 @@ export function createGame(saved = null, opts = {}) {
       const region=REGIONS.find(r=>r.id===regionId&&r.id!=='village');if(!region)return result(false,'請選擇村外的生態區。');
       if(state.expedition.active)return result(false,'請先結束目前的首領討伐。');
       state.region=region.id;state.rally=null;if(!state.visitedRegions.includes(region.id))state.visitedRegions.push(region.id);
-      state.enemies=state.enemies.filter(e=>e.type==='boss'||e.regionId!==region.id);const mix=mixOf(region.id);preloadMix(mix);for(let i=0;i<12*MONSTER_POP;i++)spawn(mix[Math.floor(random()*mix.length)],null,region.id);
+      state.enemies=state.enemies.filter(e=>e.type==='boss'||e.regionId!==region.id);
+      { const keep=new Set(state.enemies.map(e=>e.id)); for(let i=pendingEnemyHits.length-1;i>=0;i--){ const ph=pendingEnemyHits[i]; if(ph.enemyId&&!keep.has(ph.enemyId)) pendingEnemyHits.splice(i,1); } }
+      const mix=mixOf(region.id);preloadMix(mix);for(let i=0;i<12*MONSTER_POP;i++)spawn(mix[Math.floor(random()*mix.length)],null,region.id);
       // 給「所有」存活獵人下指令(正在村內辦事的也先記下,辦完就出發),不要漏掉。
       for(const h of state.hunters)if(h.hp>0){h.huntRegion=region.id;h.autoHunt=false;h.targetId=null;if(!h.task){h.rallying=true;h.status='出征中';route(h,fieldWaypoints({x:h.x,z:h.z},region.id));}}
       log(`已派遣獵人前往${region.name}。隊伍會經由橋樑穿越河流。`,'success');return result(true,`出發探索${region.name}！`);
@@ -4573,7 +4710,13 @@ export function createGame(saved = null, opts = {}) {
       if (h.hp <= 0) return result(false, '這位獵人倒下了。');
       h.mount = species; return { ...result(true, `${h.name} 騎上了${ENEMY_NAME[species] || species}。`), mount: species };
     },
-    pilotStart(hunterId) { const h = state.hunters.find(q => q.id === hunterId); if (!h) return result(false, '找不到這位獵人。'); if (h.hp <= 0) return result(false, '這位獵人倒下了。'); state.pilot = { id: h.id, dx: 0, dz: 0, atk: false, readyAt: 0, lockUntil: 0, faceX: 1, faceZ: 0 }; h.task = 'pilot'; h.status = '手動操控'; h.route = []; if (state.settings?.pilotNoCd) { h.skillCds = [0, 0, 0, 0]; h.skillCd = 0; h._skillCdShadow = 0; h.skillLock = 0; } return result(true, `開始操控 ${h.name}。`); },
+    pilotStart(hunterId) {
+      const h = state.hunters.find(q => q.id === hunterId); if (!h) return result(false, '找不到這位獵人。'); if (h.hp <= 0) return result(false, '這位獵人倒下了。');
+      state.pilot = { id: h.id, dx: 0, dz: 0, atk: false, readyAt: 0, lockUntil: 0, faceX: 1, faceZ: 0 };
+      h.task = 'pilot'; h.status = '手動操控'; h.route = [];
+      if (state.settings?.pilotNoCd) { h.skillCds = [0, 0, 0, 0]; h.skillCd = 0; h._skillCdShadow = 0; h.skillLock = 0; }
+      return result(true, `開始操控 ${h.name}。`);
+    },
     pilotInput(dx, dz) { if (state.pilot) { state.pilot.dx = dx || 0; state.pilot.dz = dz || 0; } },
     pilotAttack() { if (state.pilot) state.pilot.atk = true; },
     // 手動操控四格技能狀態(給 HUD 快捷列繪製冷卻、鎖定、射程內提示)
@@ -4581,8 +4724,8 @@ export function createGame(saved = null, opts = {}) {
       const p = state.pilot; if (!p) return null;
       const h = state.hunters.find(q => q.id === p.id); if (!h) return null;
       const sp = specOf(h), cds = ensureCds(h), lv = h.skillLevel || 0, skList = heroSkills(h);
-      const alive = state.enemies.filter(e => e.hp > 0 && !e.rewarded);
       const noCd = !!state.settings?.pilotNoCd;
+      const alive = state.enemies.filter(e => e.hp > 0 && !e.rewarded);
       return {
         hunterId: h.id, classId: h.classId, specId: sp.id, specName: sp.name, specColor: sp.color, noCd,
         slots: skList.map(sk => {
@@ -4605,28 +4748,32 @@ export function createGame(saved = null, opts = {}) {
       const cds = ensureCds(h), noCd = !!state.settings?.pilotNoCd, curCd = noCd ? 0 : (cds[sk.slot] || 0);
       state.lastPilotSkill = { cls: h.classId, spec: sp.id, slot: sk.slot, id: sk.id, fx: sk.fxId, cd: curCd, noCd, t: +state.time.toFixed(2) };
       if (!noCd && curCd > 0) return result(false, `${sk.name} 冷卻中 ${Math.ceil(curCd)} 秒。`);
+      const finishCast = () => {
+        if (noCd) { cds[sk.slot] = 0; h.skillCd = 0; h._skillCdShadow = 0; h.skillLock = 0; p.lockUntil = state.time + 0.08; }
+        else p.lockUntil = state.time + (sk.lock || .6);
+      };
       const dx = p.faceX ?? 1, dz = p.faceZ ?? 0;
       const aimAhead = { x: h.x + dx * 4, z: h.z + dz * 4 };
       // 支援類技能(補血/群盾/復活/增益)直接施放
       if (sk.kind === 'allyHeal' || sk.kind === 'revive') {
         const deb = sk.cleanse && state.hunters.find(u => u.hp > 0 && u.task !== 'dungeon' && u.task !== 'arena' && distance(h, u) <= healReach(h) && hasDebuff(u));
         const tgt = (sk.kind === 'revive' && downedAllyNear(h, sk.radius || 4.5)) || deb || healTarget(h, { below: 1 }) || h;
-        castSkill(h, tgt, sk); p.lockUntil = state.time + (noCd ? 0.08 : (sk.lock || .6));
+        castSkill(h, tgt, sk); finishCast();
         return result(true, `${sk.name}！`);
       }
       if (sk.kind === 'allyShield' || sk.kind === 'heal' || sk.kind === 'selfBuff') {
-        castSkill(h, h, sk); p.lockUntil = state.time + (noCd ? 0.08 : (sk.lock || .6));
+        castSkill(h, h, sk); finishCast();
         return result(true, `${sk.name}！`);
       }
       const alive = state.enemies.filter(e => e.hp > 0 && !e.rewarded);
       const reach = (h.range || 1.75) + (sk.radius || 0) + 2;
       const tgt = alive.filter(e => distance(h, e) <= reach).sort((a, b) => distance(h, a) - distance(h, b))[0];
       if (tgt) {
-        castSkill(h, tgt, sk); p.lockUntil = state.time + (noCd ? 0.08 : (sk.lock || .6));
+        castSkill(h, tgt, sk); finishCast();
         return result(true, `${sk.name}！`);
       }
       // 空放展示:朝面向 4 格處施展特效,方便在無怪區直接賞玩每個流派的實時特效
-      castSkill(h, aimAhead, sk, { empty: true }); p.lockUntil = state.time + (noCd ? 0.08 : (sk.lock || .6));
+      castSkill(h, aimAhead, sk, { empty: true }); finishCast();
       return { ...result(true, `${sk.name}！（射程內無目標，展示演出）`), empty: true };
     },
     pilotSkill() { return this.pilotCastSlot(0); },
@@ -4678,6 +4825,7 @@ export function createGame(saved = null, opts = {}) {
         case 'clear':
           { const before = s2.enemies.filter(e => e.type !== 'boss').length;
             s2.enemies = s2.enemies.filter(e => e.type === 'boss');
+            { const keep = new Set(s2.enemies.map(e => e.id)); for (let i = pendingEnemyHits.length - 1; i >= 0; i--) if (!keep.has(pendingEnemyHits[i].enemyId)) pendingEnemyHits.splice(i, 1); }
             return result(true, `清空場上 ${before} 隻魔物`); }
         case 'wanderer':
           { const have = new Set((s2.wanderers || []).map(w => w.classId));

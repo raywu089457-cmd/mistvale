@@ -163,9 +163,16 @@ try {
     rep(means.day > means.night + 12 && means.dusk > means.late && means.day > means.dusk, `${vname}: 時段亮度 白 ${num(means.day)} > 昏 ${num(means.dusk)}, 夜 ${num(means.night)} / 深 ${num(means.late)}`);
     if (vname === 'desktop') {
       {   // 深要比夜暗(2026-12-01 量到過反過來:夜 61.8、深 67.0)。固定晴天,不然雨會改曝光
+        // 2026-12-04:2026-12-04 的 verify:quick 在這裡偶發失敗(夜 56.19 → 深 57.86),單獨重跑 4 次都是 0.90–0.91。
+        // 原因是只拍一張:時段切換後參數還在緩動,機器忙的時候會拍到偏亮的過渡幀。改成等穩下來再拍三張取中位數。
         const lum = {};
-        for (const q of ['night', 'late']) { await page.evaluate(() => { __mistvaleGame.state.time = 60; }); await slotClick(page, q); await page.waitForTimeout(4500); lum[q] = (await an(page, await shot(page, `clear-${q}-desktop`), { m: { type: 'mean', rect: content(v.w, v.h) } })).m.mean; }
-        rep(lum.late < lum.night * 0.96, `desktop: 晴天「深」比「夜」暗 (夜 ${num(lum.night)} → 深 ${num(lum.late)})`);
+        for (const q of ['night', 'late']) {
+          await page.evaluate(() => { __mistvaleGame.state.time = 60; }); await slotClick(page, q); await page.waitForTimeout(6000);
+          const picks = [];
+          for (let k = 0; k < 3; k++) { picks.push((await an(page, await shot(page, `clear-${q}-desktop`), { m: { type: 'mean', rect: content(v.w, v.h) } })).m.mean); await page.waitForTimeout(1500); }
+          picks.sort((a, b) => a - b); lum[q] = picks[1];
+        }
+        rep(lum.late < lum.night * 0.96, `desktop: 晴天「深」比「夜」暗 (夜 ${num(lum.night)} → 深 ${num(lum.late)},各取三張中位數)`);
       }
       // 正對照:「像素顆粒」(quant)開啟時,同一個偵測器要抓得到
       await slotClick(page, 'day'); await page.waitForTimeout(1500);

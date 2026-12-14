@@ -31,8 +31,10 @@ const H_MIN = -14.0;
 const H_MAX = 26.0;
 const H_SPAN = H_MAX - H_MIN;
 const MAX_VIEW_Z = 680.0;
-const VILLAGE_H = 2.55;
-const APRON_H = 1.25;   // 村莊石台下、圍欄外一圈的平地高度(以前是環村道路的路面;路拿掉後只留地形,魔物可走到門口)
+// 2026-12-11 使用者要求全部地形整平不要高低起伏：村莊與七大狩獵區陸地統一為 FLAT_LAND_H (1.60，高於沙灘線 1.40 與水面 0.0)，
+// 僅保留村莊池塘與外海低於 0.0 以維持水面渲染。
+const FLAT_LAND_H = 1.60;
+const VILLAGE_H = FLAT_LAND_H;
 
 // Warm evening sun direction: shines from ENE/top-right at default yaw (+45 deg),
 // casting long twilight shadows to the WSW (left & slightly down on screen at default angle).
@@ -104,61 +106,10 @@ function coastSignedDist(x, z) {
   return depth - inset;
 }
 
-function segDistXZ(px, pz, ax, az, bx, bz) {
-  const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
-  const t = l2 > 1e-9 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2)) : 0;
-  return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
-}
-
 const BIOME_CODE = {
   ocean: 0, village: 1, meadow: 2, birch: 3, forest: 4,
   taiga: 5, desert: 6, snow: 7, mountain: 8, pond: 9, outer: 10,
 };
-
-function evalRawBiomeHeight(wx, wz, bName) {
-  const n1 = fbm(wx * 0.055, wz * 0.055, 4, 307);
-  const n2 = fbm(wx * 0.13 + 9.1, wz * 0.13 - 4.7, 3, 521);
-  const rd = ridgedFbm(wx * 0.068, wz * 0.068, 4, 733);
-  switch (bName) {
-    case 'meadow': {
-      const raw = 0.85 + n1 * 2.1 + (n2 - 0.5) * 0.55;
-      const ter = Math.floor(raw / 0.85) * 0.85 + (raw % 0.85) * 0.72;
-      return raw * 0.75 + ter * 0.25;
-    }
-    case 'birch': {
-      const raw = 1.05 + n1 * 2.75 + rd * 0.85;
-      const ter = Math.floor(raw / 1.05) * 1.05 + (raw % 1.05) * 0.65;
-      return raw * 0.68 + ter * 0.32;
-    }
-    case 'forest':
-      return 1.15 + n1 * 3.4 + rd * 1.35 + (n2 - 0.5) * 0.7;
-    case 'taiga': {
-      const raw = 1.35 + n1 * 2.6 + Math.pow(rd, 1.2) * 3.9;
-      const ter = Math.floor(raw / 1.4) * 1.4 + (raw % 1.4) * 0.68;
-      return raw * 0.72 + ter * 0.28;
-    }
-    case 'desert': {
-      // Wind-sculpted asymmetric sand dunes + flat-topped sandstone mesas
-      const phase = wx * 0.21 + wz * 0.11 + n1 * 3.4;
-      const s = Math.sin(phase);
-      const dune = Math.pow(Math.abs(s), 0.75) * 2.35;
-      const mesaMask = smoothstep(0.66, 0.80, n2);
-      return 0.78 + dune + n1 * 1.2 + mesaMask * 2.9;
-    }
-    case 'snow': {
-      const alp = Math.pow(rd, 1.25) * 3.8 + n1 * 1.6;
-      const ter = Math.floor(alp / 1.35) * 1.35 + (alp % 1.35) * 0.42;
-      return 1.35 + alp * 0.45 + ter * 0.55;
-    }
-    case 'mountain': {
-      const crag = Math.pow(rd, 1.25) * 5.6 + n1 * 1.9;
-      const ter = Math.floor(crag / 1.65) * 1.65 + (crag % 1.65) * 0.36;
-      return 1.60 + crag * 0.40 + ter * 0.60;
-    }
-    default:
-      return 1.2;
-  }
-}
 
 function buildWorldData(ponds = []) {
   const total = MAP_RES * MAP_RES;
@@ -168,11 +119,6 @@ function buildWorldData(ponds = []) {
   const detailRGBA = new Uint8Array(total * 4);
 
   const VB = VILLAGE_BOUNDS;
-  const regionCenters = REGIONS.filter(r => r.id !== 'village');
-
-  // Step 1: Base un-smoothed biome heights (we'll smooth across biome borders in Step 1b!)
-  const rawH = new Float32Array(total);
-  const landMask = new Float32Array(total);
 
   for (let iz = 0; iz < MAP_RES; iz++) {
     const wz = MAP_MIN_Z + (iz + 0.5) * TEXEL_WORLD;
@@ -191,127 +137,34 @@ function buildWorldData(ponds = []) {
       const insideIsland = inWorld(wx, wz);
 
       if (!insideIsland) {
-        // Ocean basin + scenic outer archipelago mountains near horizon (r > 102 from village, safely beyond camera orbit radius)
-        const rFromVC = Math.hypot(wx - VC_X, wz - VC_Z);
-        const archWave = ridgedFbm(wx * 0.032 + 3.7, wz * 0.032 - 2.1, 4, 1451);
-        const archGate = smoothstep(102.0, 120.0, rFromVC) * smoothstep(0.54, 0.86, archWave);
-        if (archGate > 0.02) {
-          const peakH = archGate * (19.5 * Math.pow(archWave, 1.3) + 3.0);
-          rawH[idx] = peakH;
-          codes[idx] = BIOME_CODE.outer;
-          landMask[idx] = 1;
-        } else {
-          const seaDepth = Math.min(1.0, Math.max(0.0, -cDist / 16.5));
-          const seaFloor = -0.35 - Math.pow(seaDepth, 1.18) * 10.8 - fbm(wx * 0.14, wz * 0.14, 2, 1597) * 1.4;
-          rawH[idx] = Math.max(H_MIN + 0.5, seaFloor);
-          codes[idx] = BIOME_CODE.ocean;
-          landMask[idx] = 0;
-        }
+        const seaDepth = Math.min(1.0, Math.max(0.0, -cDist / 16.5));
+        const seaFloor = -0.35 - Math.pow(seaDepth, 1.18) * 10.8;
+        heights[idx] = Math.max(H_MIN + 0.5, seaFloor);
+        codes[idx] = BIOME_CODE.ocean;
         continue;
       }
 
-      landMask[idx] = 1;
       const inVil = wx >= VB.minX && wx <= VB.maxX && wz >= VB.minZ && wz <= VB.maxZ;
       if (inVil) {
-        let h = VILLAGE_H;
+        let h = FLAT_LAND_H;
         let code = BIOME_CODE.village;
         for (const p of ponds) {
           const dx = (wx - p.x) / (p.rx || 2.2), dz = (wz - p.z) / (p.rz || 1.8);
           const d = Math.hypot(dx, dz);
           if (d < 1.08) {
             const bowl = smoothstep(1.08, 0.45, d);
-            h = VILLAGE_H - bowl * (VILLAGE_H + 1.15);
+            h = FLAT_LAND_H - bowl * (FLAT_LAND_H + 1.15);
             if (h <= 0.05) code = BIOME_CODE.pond;
           }
         }
-        rawH[idx] = h;
+        heights[idx] = h;
         codes[idx] = code;
         continue;
       }
 
       const b = biomeAt(wx, wz);
       codes[idx] = BIOME_CODE[b] ?? BIOME_CODE.meadow;
-      let bh = evalRawBiomeHeight(wx, wz, b);
-
-      // Gentle clearing around each hunting region's center (the main monster field; region signs now stand by the village fence,
-      // on the flat apron below) so fights sit on readable plateaus
-      let clearBlend = 1.0;
-      for (const rc of regionCenters) {
-        const dr = Math.hypot(wx - rc.x, wz - rc.z);
-        if (dr < 10.5) clearBlend = Math.min(clearBlend, smoothstep(3.2, 10.5, dr));
-      }
-      const centerBase = b === 'mountain' ? 2.45 : b === 'snow' ? 2.05 : 1.40;
-      bh = centerBase + (bh - centerBase) * (0.18 + 0.82 * clearBlend);
-
-      // Outer rim mountain amplification near mountain/snow/taiga edges before coastal drop
-      const dVilBox = Math.hypot(
-        Math.max(VB.minX - wx, 0, wx - VB.maxX),
-        Math.max(VB.minZ - wz, 0, wz - VB.maxZ)
-      );
-      if ((b === 'mountain' || b === 'snow' || b === 'taiga') && dVilBox > 20) {
-        const rim = smoothstep(20, 38, dVilBox) * smoothstep(1.2, 6.5, cDist);
-        bh += rim * (b === 'mountain' ? 2.4 : b === 'snow' ? 1.8 : 1.2);
-      }
-
-      // Coastal slope down to beach/shoreline
-      const coastRamp = b === 'mountain' ? smoothstep(0.0, 1.9, cDist) : smoothstep(0.0, 4.6, cDist);
-      bh = 0.14 + bh * coastRamp;
-
-      // Smooth transition around the Village Bastion: flat grass apron outside the fence (no road surface) + 4 exit causeway ramps
-      if (dVilBox < 8.5) {
-        const ringBlend = smoothstep(3.6, 8.5, dVilBox);
-        bh = APRON_H + (bh - APRON_H) * ringBlend;
-
-        if (dVilBox < 3.6) {
-          // Check proximity to the 4 village exits (ramps only; the old dirt spurs are gone)
-          let exitFactor = 0.0;
-          for (const ex of EXITS) {
-            const sd = segDistXZ(wx, wz, ex.edge.x, ex.edge.z, ex.out.x, ex.out.z);
-            exitFactor = Math.max(exitFactor, smoothstep(EXIT_GAP + 1.35, EXIT_GAP * 0.55, sd));
-          }
-          // Causeway ramp glides smoothly from VILLAGE_H (d=0) to APRON_H (d=3.4)
-          const rampT = 1.0 - smoothstep(0.0, 3.4, dVilBox);
-          const rampH = APRON_H + (VILLAGE_H - APRON_H) * rampT;
-          // Stone retaining bastion wall drops sharply between d=0.1 and d=1.15
-          const wallT = 1.0 - smoothstep(0.08, 1.15, dVilBox);
-          const wallH = APRON_H + (VILLAGE_H - APRON_H) * wallT;
-          const nearVilH = wallH + (rampH - wallH) * exitFactor;
-          const kNear = 1.0 - smoothstep(2.4, 3.6, dVilBox);
-          bh = bh + (nearVilH - bh) * kNear;
-        }
-      }
-
-      rawH[idx] = Math.max(0.08, Math.min(H_MAX - 1.0, bh));
-    }
-  }
-
-  // Step 1b: Subtle 3x3 cross-biome smoothing on wild land (preserving crisp village bastion walls & coastline!)
-  for (let iz = 0; iz < MAP_RES; iz++) {
-    for (let ix = 0; ix < MAP_RES; ix++) {
-      const idx = iz * MAP_RES + ix;
-      const c = codes[idx];
-      if (c === BIOME_CODE.ocean || c === BIOME_CODE.village || c === BIOME_CODE.pond || c === BIOME_CODE.outer) {
-        heights[idx] = rawH[idx];
-        continue;
-      }
-      const wx = MAP_MIN_X + (ix + 0.5) * TEXEL_WORLD;
-      const wz = MAP_MIN_Z + (iz + 0.5) * TEXEL_WORLD;
-      const dVil = Math.hypot(Math.max(VB.minX - wx, 0, wx - VB.maxX), Math.max(VB.minZ - wz, 0, wz - VB.maxZ));
-      if (dVil < 2.2) { heights[idx] = rawH[idx]; continue; }
-      let sum = rawH[idx] * 2.0, w = 2.0;
-      for (let oz = -2; oz <= 2; oz += 2) {
-        for (let ox = -2; ox <= 2; ox += 2) {
-          if (ox === 0 && oz === 0) continue;
-          const nx = Math.max(0, Math.min(MAP_RES - 1, ix + ox));
-          const nz = Math.max(0, Math.min(MAP_RES - 1, iz + oz));
-          const ni = nz * MAP_RES + nx;
-          if (landMask[ni] > 0.5 && codes[ni] !== BIOME_CODE.village) {
-            sum += rawH[ni];
-            w += 1.0;
-          }
-        }
-      }
-      heights[idx] = rawH[idx] * 0.45 + (sum / w) * 0.55;
+      heights[idx] = FLAT_LAND_H;
     }
   }
 
@@ -987,7 +840,7 @@ vec3 shadeLand(vec3 hp, vec3 rd, float hitT, float bayer, out float isCliff) {
 
 vec3 shadeWater(vec3 hp, vec3 rd, float hitT, float bayer) {
   vec3 ts = sampleTerrain(hp.xz);
-  float depth = (ts.z > 8.5 && ts.z < 9.5) ? max(0.45, 2.55 - ts.x) : max(0.1, -ts.x);
+  float depth = (ts.z > 8.5 && ts.z < 9.5) ? max(0.45, ${VILLAGE_H.toFixed(2)} - ts.x) : max(0.1, -ts.x);
   bool inSun = (ts.y > 0.45 && cloudShadowAt(hp) > 0.6);
 
   const vec3 wLit[5] = vec3[5](
@@ -2447,11 +2300,7 @@ void main() {
     // 雙八度漂浮高度霧＋12 盞動態點光源照亮霧氣（村莊台地與野外山谷各自貼合地面高度）
     float mistFade = smoothstep(145.0, 82.0, zC);
     if (uMist.z > 0.001 && mistFade > 0.01) {
-      float inVilX = smoothstep(${(VILLAGE_BOUNDS.minX - 2.5).toFixed(2)}, ${(VILLAGE_BOUNDS.minX + 1.0).toFixed(2)}, P.x)
-                   * smoothstep(${(VILLAGE_BOUNDS.maxX + 2.5).toFixed(2)}, ${(VILLAGE_BOUNDS.maxX - 1.0).toFixed(2)}, P.x);
-      float inVilZ = smoothstep(${(VILLAGE_BOUNDS.minZ - 2.5).toFixed(2)}, ${(VILLAGE_BOUNDS.minZ + 1.0).toFixed(2)}, P.z)
-                   * smoothstep(${(VILLAGE_BOUNDS.maxZ + 2.5).toFixed(2)}, ${(VILLAGE_BOUNDS.maxZ - 1.0).toFixed(2)}, P.z);
-      float floorY = mix(0.55, ${(VILLAGE_H - 0.12).toFixed(2)}, inVilX * inVilZ) + uMist.x;
+      float floorY = ${(VILLAGE_H - 0.12).toFixed(2)} + uMist.x;
       float n = vn(P.xz * 0.16 + uWind) * 0.65 + vn(P.xz * 0.47 - uWind * 1.7) * 0.35;
       float tau = min(uMist.z * exp(-max(0.0, P.y - floorY) / uMist.y), 0.95)
                 * smoothstep(0.32, 0.86, n)

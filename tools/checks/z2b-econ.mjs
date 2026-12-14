@@ -22,7 +22,7 @@ const C = { pink: 'rgb(246, 204, 204)', cream: 'rgb(246, 240, 210)', blue: 'rgb(
 const G = fn => `(${fn.toString()})(globalThis.__mistvaleGame)`;
 const setS = (page, fn, arg) => page.evaluate(`(()=>{const g=globalThis.__mistvaleGame,s=g.state,a=${JSON.stringify(arg ?? null)};(${fn.toString()})(s,g,a);})()`);
 const getS = (page, fn, arg) => page.evaluate(`(()=>{const g=globalThis.__mistvaleGame,s=g.state,a=${JSON.stringify(arg ?? null)};return (${fn.toString()})(s,g,a);})()`);
-const settle = (page, ms = 450) => page.waitForTimeout(ms);
+const settle = async (page, ms = 450) => { await page.waitForTimeout(ms); /* 負載高時進場動畫停在起點(opacity 0、transform 未定),Playwright 等不到元素穩定就逾時;量測前先把動畫推到終點 */ await page.evaluate(() => { for (const a of document.getAnimations()) { try { a.finish(); } catch {} } }).catch(() => {}); await page.waitForTimeout(30); };
 const closeAll = async page => { await page.evaluate(() => { const i = document.querySelector('#inspector:not(.hidden) [data-action=closeInspector]'); if (i) i.click(); const m = document.querySelector('#modal-backdrop:not(.hidden)'); if (m) { const x = document.querySelector('#modal-foot [data-action=close],#modal-foot [data-action=confirmNo],#modal [data-action=close]'); x?.click(); } }); await page.waitForTimeout(250); };
 const prep = page => page.evaluate(() => { const g = globalThis.__mistvaleGame; for (const k of ['resources', 'buildings']) g.cheat(k); const s = g.state; s.paused = true; for (const w of s.wanderers) w.affinity = 0; });
 
@@ -69,7 +69,7 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `$
 for (const name of only) {
   const v = VIEWS[name]; if (!v) continue;
   const label = `${name}(${v.w}×${v.h})`, touch = !!v.mobile, land = v.h <= 520;
-  const ctx = await L.newCtx(browser, v); const page = await ctx.newPage(); page.setDefaultTimeout(4000);
+  const ctx = await L.newCtx(browser, v); const page = await ctx.newPage(); page.setDefaultTimeout(15000); /* 桌機 HD-2D 全特效渲染重播時 rAF 偶發餓死,Playwright 等不到兩幀穩定;放寬等待(斷言不變) */
   const errs = []; page.on('pageerror', e => errs.push('pageerror ' + String(e).slice(0, 160))); page.on('console', m => { if (m.type() === 'error') errs.push('console ' + m.text().slice(0, 160)); });
   try {
     await L.boot(page, url); await prep(page);
@@ -356,7 +356,7 @@ for (const name of only) {
       await setS(page, s => { s.gold = 7; });
       await page.evaluate(() => { document.querySelector('#modal-content [data-action=reset]')?.scrollIntoView({ block: 'center' }); }); await settle(page, 150);
       await page.click('#modal-content [data-action=reset]'); await settle(page, 350);
-      await page.click('#modal-foot [data-action=confirmYes]'); await settle(page, 600);
+      await page.evaluate(() => document.querySelector('#modal-foot [data-action=confirmYes]')?.click()); /* 確認重置會 location.reload(),真滑鼠點會跟重載打架逾時;改 JS 點按再等重載完成 */ await page.waitForLoadState('load', { timeout: 8000 }).catch(() => {}); await page.waitForFunction(() => !!globalThis.__mistvaleGame, null, { timeout: 8000 }).catch(() => {}); await settle(page, 600);
       const gold = await getS(page, s => s.gold);
       gold > 100 ? ok(`${label}/G: 「確認」真的重置村莊(金幣 7→${gold})`) : fix(`${label}/G: 確認沒有重置(金幣 ${gold})`);
       await closeAll(page); await prep(page);
@@ -366,7 +366,7 @@ for (const name of only) {
     await scene('H', async () => {
       await closeAll(page);
       await setS(page, s => { s.buildings.tavern = 1; s.buildings.restaurant = 1; s.stocks.drink = 0; s.stocks.food = 30; for (const w of s.wanderers) w.affinity = 0; s.quest.complete = false; });
-      await settle(page, 900);
+      await settle(page, 900); await page.waitForFunction(() => document.querySelector('#bottom-bar [data-action=inventory]')?.dataset.badge === '1', null, { timeout: 15000 }).catch(() => {}); /* 負載高時 900ms 內畫面可能還沒重畫 */
       const r = await page.evaluate(() => ({ badge: document.querySelector('#bottom-bar [data-action=inventory]')?.dataset.badge, ns: document.querySelector('#next-step .ns-tx')?.textContent || '', go: document.querySelector('#next-step .ns-go')?.textContent || '', key: document.querySelector('#next-step')?.dataset.key }));
       r.badge === '1' ? ok(`${label}/H: 倉庫頁籤待辦徽章 ${r.badge}`) : fix(`${label}/H: 商品賣完倉庫頁籤要有徽章:${JSON.stringify(r)}`);
       /莓果飲品賣完了，到倉庫的製作補貨/.test(r.ns) ? ok(`${label}/H: 顧問提示「${r.ns}」(${r.go})`) : fix(`${label}/H: 顧問要提示「○○賣完了，到倉庫的製作補貨」:${JSON.stringify(r)}`);

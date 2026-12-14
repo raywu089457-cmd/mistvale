@@ -1306,7 +1306,9 @@ mh.x = mh.z = 0; manual.pilotInput(0, 0); run(manual, 6);   // 等野外生一�
 assert.ok(manual.state.enemies.length > 0, 'field enemy spawned for the manual attack test');
 const target = manual.state.enemies.find(e => e.hp > 0); mh.x = target.x - 1; mh.z = target.z; mh.hp = mh.maxHp; mh.attackTimer = 0;
 const targetHp = target.hp; manual.pilotAttack(); manual.tick(0.05);
-assert.ok(!manual.state.enemies.includes(target) || target.hp < targetHp, 'attack button damages the nearest enemy');
+assert.equal(target.hp, targetHp, 'attack does not damage enemy before the swing animation hits');
+manual.tick(0.05);
+assert.ok(!manual.state.enemies.includes(target) || target.hp < targetHp, 'attack button damages the nearest enemy once the swing lands');
 // 隨時都能出手:附近沒有魔物也照樣播攻擊動作(不算傷害),但兩次出手之間有 0.5 秒 CD
 assert.equal(PILOT_ATTACK.cd, 0.5);
 manual.state.enemies = []; manual.pilotInput(0, 0); manual.tick(0.6);
@@ -2088,7 +2090,8 @@ run(manual, 30, false, assertFiniteEconomy);
 }
 // ── 魔物 4 方向(docs/DV2-ADOPTION-PLAN.md Phase 2.4):assets/monsters3 的 8 方向 sheet 只用 4 組列(原列 / Down / Up / Left),斜向列一律不會被選到 ──
 {
-  const dir = new URL('./assets/monsters3/', import.meta.url);
+  // 2026-12: assets/monsters3/ 移除（全數被 heroloom-monsters3 同名同 id 覆蓋，build 只取 heroloom 版）。
+  const dir = new URL('./assets/heroloom-monsters3/', import.meta.url);
   const files = fs.readdirSync(dir).filter(f => f.endsWith('.json'));
   assert.ok(files.length >= 20, `monster sheets found (${files.length})`);
   const DIAG = /(UpRight|DownRight|UpLeft|DownLeft)$/;
@@ -3009,12 +3012,15 @@ console.log(`PASS: ${CLASSES.length} hunters / ${CLASSES.length} classes, wander
   assert.equal(psInfo.slots.length, 4, 'pilotSkills reports all 4 slots');
   assert.equal(psInfo.slots.every(s => s.unlocked), true, 'Lv.5 pilot has all 4 slots unlocked');
   assert.equal(gc.pilotCastSlot(1).ok, true, 'pilot casts S2 ice_spikes band');
+  assert.equal(f1.hp, 500, 'ice_spikes waits for animation impact before damaging');
+  for (let i = 0; i < 8; i++) gc.tick(0.05);
   assert.ok(f1.hp < 500 && f2.hp < 500, 'ice_spikes band hits aligned enemies up to 6 units');
   assert.equal(fSide.hp, 500, 'ice_spikes band skips off-axis enemy');
   assert.ok(f1.statuses.slowed, 'ice_spikes applies slowed');
   assert.ok(gc.state.effects.some(e => e.type === 'livefx' && e.fxId === 'ice/ice-spikes-iso'), 'ice_spikes emits livefx');
   fm.skillCds = [0, 0, 0, 0];
   assert.equal(gc.pilotCastSlot(2).ok, true, 'pilot casts S3 frost_nova');
+  for (let i = 0; i < 8; i++) gc.tick(0.05);
   assert.ok(f1.statuses.frozen, 'frost_nova freezes nearby enemies');
 
   // 2) Priest Light S2 (healing_bloom cleanse) + S4 (resurrection)
@@ -3039,6 +3045,7 @@ console.log(`PASS: ${CLASSES.length} hunters / ${CLASSES.length} classes, wander
   const distBefore = Math.hypot(fPull.x - fCenter.x, fPull.z - fCenter.z);
   pr.skillCds = [0, 0, 0, 0];
   assert.equal(gc.pilotCastSlot(3).ok, true, 'shadow priest casts black_hole');
+  for (let i = 0; i < 12; i++) gc.tick(0.05);
   assert.ok(Math.hypot(fPull.x - fCenter.x, fPull.z - fCenter.z) < distBefore, 'black_hole pulls nearby enemies toward center');
 
   // 4) Void Assassin S4 execute (<40% HP) + Reaper Assassin S4 kill-CD-reset
@@ -3051,6 +3058,7 @@ console.log(`PASS: ${CLASSES.length} hunters / ${CLASSES.length} classes, wander
   gc.pilotStart(as.id);
   as.skillCds = [0, 0, 0, 0];
   assert.equal(gc.pilotCastSlot(3).ok, true, 'void assassin casts eclipse_exec');
+  for (let i = 0; i < 10; i++) gc.tick(0.05);
   assert.ok((350 - fLow.hp) > (1000 - fHigh.hp), 'eclipse_exec deals higher execute damage below 40% HP');
 
   assert.equal(gc.setHunterSpec(as.id, 'assassin_reaper').ok, true);
@@ -3058,6 +3066,7 @@ console.log(`PASS: ${CLASSES.length} hunters / ${CLASSES.length} classes, wander
   gc.state.enemies = [fWeak];
   as.skillCds = [8, 0, 0, 0]; as.skillCd = 8; as._skillCdShadow = 8;
   assert.equal(gc.pilotCastSlot(3).ok, true, 'reaper assassin casts scythe_reap');
+  for (let i = 0; i < 10; i++) gc.tick(0.05);
   assert.ok(as.skillCds[0] <= 4.1, `scythe_reap kill refunds 50% of S1 CD (got ${as.skillCds[0]})`);
   gc.pilotStop();
 
@@ -3073,6 +3082,7 @@ console.log(`PASS: ${CLASSES.length} hunters / ${CLASSES.length} classes, wander
   aimMage.targetId = soloE.id;
   aiG.state.enemies = [soloE, lineA, lineB];
   aiG.tick(0.05);
+  for (let i = 0; i < 8; i++) aiG.tick(0.05);
   assert.ok(lineA.hp < 500 && lineB.hp < 500, 'AI smart-aims ice_spikes band through the 2-enemy line instead of the single target');
 
   // Charmed non-boss monster attacks a nearby monster instead of hunters
@@ -3081,7 +3091,7 @@ console.log(`PASS: ${CLASSES.length} hunters / ${CLASSES.length} classes, wander
   chA.attack = 30; chA.attackTimer = 0;
   aiG.state.enemies = [chA, chB];
   aiG.state.hunters = []; aiG.state.wanderers = [];
-  aiG.tick(0.1);
+  aiG.tick(0.05); aiG.tick(0.05); aiG.tick(0.05);
   assert.ok(chB.hp < 300, `charmed monster infights nearby monster (${chB.hp}/300)`);
 
   // dgForecast sync: Lv.5 party with unlocked S1-S4 projects higher clear safety/reach than Lv.0 party
@@ -3201,8 +3211,11 @@ console.log(`PASS: ${CLASSES.length} hunters / ${CLASSES.length} classes, wander
     const aimed = [tgt, inR, outR, behind].find(e => e.x === fx.x && e.z === fx.z);
     assert.ok(aimed, 'hammer effect is anchored on an enemy (the aimed target)');
     assert.equal(fx.reachWorld, 4.5, 'shock wave drawn to the skill radius');
+    const distAtCast = new Map([tgt, inR, outR, behind].map(e => [e.id, Math.hypot(e.x - fx.x, e.z - fx.z)]));
+    assert.ok([tgt, inR, outR, behind].every(e => e.hp === 5000 && !e.tauntBy), 'judgment hammer does not damage or taunt before the 0.39s slam lands');
+    for (let i = 0; i < 8; i++) g.tick(0.05);
     for (const e of [tgt, inR, outR, behind]) {
-      const d = Math.hypot(e.x - aimed.x, e.z - aimed.z);
+      const d = distAtCast.get(e.id);
       assert.equal(e.hp < 5000, d <= 4.5, `${e.id}: hit ⇔ within 4.5 of where the hammer lands (d=${d.toFixed(2)})`);
       assert.equal(e.tauntBy === pal.id, d <= 4.5, `${e.id}: taunt uses the same centre and radius`);
     }
@@ -3220,7 +3233,7 @@ console.log(`PASS: ${CLASSES.length} hunters / ${CLASSES.length} classes, wander
     }
     for (const [cid, set] of Object.entries(CLASS_STARTER)) assert.ok(canWield(set.weapon, cid), `${cid} can wield its starter weapon`);
     assert.deepEqual(CLASS_WEAPON_TYPES.paladin, ['blunt']); assert.deepEqual(CLASS_WEAPON_TYPES.berserker, ['sword']);
-    assert.equal(CLASS_STARTER.paladin.weapon, 'paladin_hammer'); assert.equal(EQUIPMENT.paladin_hammer.name, '戰錘'); assert.equal(EQUIPMENT.paladin_hammer.look.weapon, 'hammer');
+    assert.equal(CLASS_STARTER.paladin.weapon, 'paladin_hammer'); assert.equal(EQUIPMENT.paladin_hammer.name, '戰錘'); assert.equal(EQUIPMENT.paladin_hammer.look.weapon, 'novice_paladin_hammer');
     assert.equal(EQUIPMENT.berserk_axe.name, '長劍'); assert.equal(EQUIPMENT.berserk_axe.wtype, 'sword');
     assert.equal(EQUIPMENT.paladin_sword, undefined, 'the paladin sword is retired'); assert.equal(EQUIPMENT.craft_weapon, undefined, 'no untyped craft weapon any more');
     assert.deepEqual(Object.values(CRAFT_WEAPON_ITEMS).map(id => EQUIPMENT[id].name), ['精鐵長劍', '精鐵戰錘', '精鐵長弓', '精鐵法杖', '精鐵匕首']);
@@ -3273,6 +3286,8 @@ console.log(`PASS: ${CLASSES.length} hunters / ${CLASSES.length} classes, wander
     const bsk = heroSkills(pal)[1];
     assert.ok(g.state.shake?.seq > shakeSeq && g.state.shake.amp === bsk.impactFeel.amp && Math.abs(g.state.shake.delay - bsk.delay) < 1e-9, 'slam shake is queued for the impact frame');
     assert.ok(g.state.hitstop?.seq > stopSeq && g.state.hitstop.ms === bsk.impactFeel.stop && Math.abs(g.state.hitstop.delay - bsk.delay) < 1e-9, 'slam hit-stop is queued for the impact frame');
+    assert.equal(n2.hp, 5000, 'blunt move waits for impact delay before damaging');
+    for (let i = 0; i < 8; i++) g.tick(0.05);
     assert.ok(n2.hp < 5000 && n2.statuses.stunned && n2.buffs.vuln?.val === 0.15, 'blunt move: damage + stagger + armor break');
     assert.equal(far.hp, 5000, 'blunt move is short range (1.9)');
     // 卸下武器 → 還是震地掃;存檔來回不影響
@@ -3291,7 +3306,7 @@ console.log(`PASS: ${CLASSES.length} hunters / ${CLASSES.length} classes, wander
     const g = createGame(); g.state.spawnTimer = -999; g.state.regionSpawn = {}; g.state.wanderers = [];
     const bz = g.state.hunters.find(h => h.classId === 'berserker'); g.state.hunters = [bz];
     Object.assign(bz, { x: C.x, z: C.z, hp: bz.maxHp, satiety: 100, stamina: 100, mood: 100, task: null, route: [], inTown: false, skillLevel: 5, spec: 'berserker_quake', statuses: {}, buffs: {} });
-    assert.equal(heroSkills(bz)[0].name, '弧光斬'); assert.equal(weaponItemOf(bz), 'berserk_axe'); assert.equal(EQUIPMENT[weaponItemOf(bz)].look.weapon, 'berserk_sword', 'berserker still holds a sword');
+    assert.equal(heroSkills(bz)[0].name, '弧光斬'); assert.equal(weaponItemOf(bz), 'berserk_axe'); assert.equal(EQUIPMENT[weaponItemOf(bz)].look.weapon, 'novice_berserk_sword', 'berserker still holds a sword');
     // 目標在右邊(1 隻),左邊擠了 3 隻 → AI 朝左揮,右邊那隻打不到
     const lone = mkFoe('r1', C.x + 1.6, C.z), l1 = mkFoe('l1', C.x - 1.6, C.z), l2 = mkFoe('l2', C.x - 1.4, C.z + 0.8), l3 = mkFoe('l3', C.x - 1.4, C.z - 0.8);
     g.state.enemies = [lone, l1, l2, l3];
@@ -3368,6 +3383,7 @@ console.log(`PASS: ${CLASSES.length} hunters / ${CLASSES.length} classes, wander
     const h = g.state.hunters.find(v => v.classId === 'sorcerer'); h.skillLevel = 5; h.spec = 'sorcerer_fire'; h.x = C0.x; h.z = C0.z; h.hp = h.maxHp; h.attack = 100;
     g.state.enemies = [foe]; g.pilotStart(h.id); h.skillCds = [0, 0, 0, 0];
     assert.equal(g.pilotCastSlot(0).ok, true, 'pilot casts slot 0');
+    for (let i = 0; i < 12; i++) g.tick(0.05);
     return 1e7 - foe.hp;
   };
   const d1 = dmgAt(1), d5 = dmgAt(5);
@@ -3428,4 +3444,146 @@ console.log(`PASS: ${CLASSES.length} hunters / ${CLASSES.length} classes, wander
     assert.equal(bad.length, 0, `wanderer field returns without a reason: ${bad.map(e => `hp ${Math.round(e.hp * 100)}% need ${Math.round(e.need)} t${Math.round(e.t)}`).join('; ')}`);
     console.log(`PASS: wanderers also hunt until HP is low (${ev.length} returns in 200 s).`);
   }
+}
+
+// ── 2026-12-07 怪物受傷時機：必須等揮砍／魔法球／箭矢／技能動畫擊中魔物才扣血、閃白、跳字與結算死亡 ──
+{
+  const { regionCenter } = await import('./src/overworld.js');
+  const C = regionCenter('meadow');
+  const proto = createGame().state.enemies.find(e => e.regionId === 'meadow');
+  const mkE = (id, x, z, hp = 500) => ({ ...proto, id, x, z, hp, maxHp: hp, attack: 0, attackTimer: 99, rewarded: false, statuses: {}, buffs: {}, hitAt: null });
+
+  // 1) 法師普攻魔法球(0.35s 延遲)：0.25s 前血量與受擊時刻不動，0.35s 擊中時才扣血與跳出傷害字
+  {
+    const g = createGame(); g.state.spawnTimer = -999; g.state.regionSpawn = {}; g.state.wanderers = [];
+    const mage = g.state.hunters.find(h => h.classId === 'sorcerer');
+    g.state.hunters = [mage];
+    Object.assign(mage, { x: C.x, z: C.z, hp: mage.maxHp, satiety: 100, stamina: 100, mood: 100, inTown: false, huntRegion: 'meadow', task: null, route: [], attackTimer: 0, skillCds: [99, 99, 99, 99], skillCd: 99, _skillCdShadow: 99 });
+    const foe = mkE('orb_foe', C.x + 3.0, C.z, 500);
+    g.state.enemies = [foe];
+    g.tick(0.05);   // 出手：發射魔法球(noImpact)，尚未命中
+    assert.ok(mage.atkAt > 0, 'sorcerer launched magic orb');
+    assert.equal(foe.hp, 500, 'sorcerer orb does not damage monster at launch (0.05s)');
+    assert.equal(foe.hitAt, null, 'monster has not flashed hurt at launch');
+    for (let i = 0; i < 4; i++) g.tick(0.05);   // 總計經過 0.20s (< 0.35s)
+    assert.equal(foe.hp, 500, 'sorcerer orb still in flight at +0.20s — HP untouched');
+    for (let i = 0; i < 4; i++) g.tick(0.05);   // 經過 0.40s (>= 0.35s)
+    assert.ok(foe.hp < 500, 'sorcerer orb damages monster once it arrives at 0.35s');
+    assert.ok(foe.hitAt > mage.atkAt + 0.3, 'monster hitAt is stamped at impact time, not launch');
+  }
+
+  // 2) 祭司普攻聖光球(0.35s 延遲) & 近戰狂戰士(0.08s 延遲)
+  {
+    const g = createGame(); g.state.spawnTimer = -999; g.state.regionSpawn = {}; g.state.wanderers = [];
+    const pri = g.state.hunters.find(h => h.classId === 'priest');
+    g.state.hunters = [pri];
+    Object.assign(pri, { x: C.x, z: C.z, hp: pri.maxHp, satiety: 100, stamina: 100, mood: 100, inTown: false, huntRegion: 'meadow', task: null, route: [], attackTimer: 0, skillCds: [99, 99, 99, 99], skillCd: 99, _skillCdShadow: 99 });
+    const foe = mkE('pri_foe', C.x + 2.5, C.z, 500);
+    g.state.enemies = [foe];
+    g.tick(0.05);
+    assert.equal(foe.hp, 500, 'priest holy orb does not damage monster at launch');
+    for (let i = 0; i < 4; i++) g.tick(0.05);
+    assert.equal(foe.hp, 500, 'priest holy orb still flying at +0.20s');
+    for (let i = 0; i < 4; i++) g.tick(0.05);
+    assert.ok(foe.hp < 500, 'priest holy orb lands at 0.35s');
+  }
+
+  // 3) 流浪弓箭手飛箭(0.20s 延遲)：0.10s 前不扣血，0.20s 擊中才扣血
+  {
+    const g = createGame(); g.state.spawnTimer = -999; g.state.regionSpawn = {}; g.state.hunters = [];
+    const wa = g.state.wanderers.find(w => w.classId === 'archer') || g.state.wanderers[0];
+    wa.classId = 'archer'; wa.range = 7.5;
+    g.state.wanderers = [wa];
+    Object.assign(wa, { x: C.x, z: C.z, hp: wa.maxHp, satiety: 100, stamina: 100, mood: 100, inTown: false, huntRegion: 'meadow', regionCheckAt: 999, task: null, route: [], attackTimer: 0 });
+    const foe = mkE('wa_foe', C.x + 5.0, C.z, 500);
+    g.state.enemies = [foe];
+    g.tick(0.05);
+    assert.ok(wa.atkAt > 0, 'wanderer archer fired arrow');
+    assert.equal(foe.hp, 500, 'wanderer archer arrow does not damage monster before flight finishes');
+    g.tick(0.10);
+    assert.equal(foe.hp, 500, 'wanderer archer arrow still mid-flight at +0.10s');
+    g.tick(0.15);
+    assert.ok(foe.hp < 500, 'wanderer archer arrow damages monster upon arrival at 0.20s');
+  }
+
+  // 4) 同目標雙重斬殺安全：兩位近戰同時揮向 1 HP 魔物，延遲落地時只結算一次死亡獎勵
+  {
+    const g = createGame(); g.state.spawnTimer = -999; g.state.regionSpawn = {}; g.state.wanderers = [];
+    const b1 = g.state.hunters.find(h => h.classId === 'berserker');
+    const b2 = g.state.hunters.find(h => h.classId === 'paladin');
+    g.state.hunters = [b1, b2];
+    for (const h of [b1, b2]) Object.assign(h, { x: C.x, z: C.z, hp: h.maxHp, satiety: 100, stamina: 100, mood: 100, inTown: false, huntRegion: 'meadow', task: null, route: [], attackTimer: 0, skillCds: [99, 99, 99, 99], skillCd: 99, _skillCdShadow: 99 });
+    const foe = mkE('overkill_foe', C.x + 1.0, C.z, 1);
+    g.state.enemies = [foe];
+    const kills0 = g.state.totalKills;
+    g.tick(0.05);   // 兩人同時起手揮砍
+    assert.equal(foe.hp, 1, '1-HP enemy stays alive until melee swing connects');
+    assert.equal(g.state.totalKills, kills0, 'no kill counted before hit lands');
+    g.tick(0.10);   // 0.08s 落地
+    assert.equal(g.state.totalKills, kills0 + 1, 'overkill by two simultaneous hits awards exactly 1 kill');
+  }
+
+  // 5) 英雄被近戰魔物與首領打中：揮擊未到命中格(0.09s)前不扣血、不閃紅、不出跳字、首領不先震；若魔物中途被打死則不造成幽靈傷害
+  {
+    const g = createGame(); g.state.spawnTimer = -999; g.state.regionSpawn = {}; g.state.wanderers = [];
+    const pal = g.state.hunters.find(h => h.classId === 'paladin');
+    g.state.hunters = [pal];
+    Object.assign(pal, { x: C.x, z: C.z, hp: pal.maxHp, satiety: 100, stamina: 100, mood: 100, inTown: false, task: null, route: [], hitAt: null, buffs: {} });
+    assert.equal(g.pilotStart(pal.id).ok, true);
+    const boss = { ...proto, id: 'boss_delay', type: 'boss', x: C.x + 1.4, z: C.z, hp: 5000, maxHp: 5000, attack: 80, attackTimer: 0, rewarded: false, statuses: {}, buffs: {}, engaged: true, slotFor: pal.id };
+    g.state.enemies = [boss];
+    const hp0 = pal.hp, shake0 = g.state.shake?.seq || 0;
+    g.tick(0.04);   // 首領起手揮擊 (atkAt = 0.04, 命中在 0.13)
+    assert.ok(boss.atkAt > 0, 'boss started melee swing');
+    assert.equal(pal.hp, hp0, 'hero HP untouched before boss melee connects');
+    assert.equal(pal.hitAt, null, 'hero has not flashed hurt before boss melee connects');
+    assert.equal(g.state.effects.filter(e => e.type === 'hit').length, 0, 'no hit effect/text emitted before boss melee connects');
+    assert.equal(g.state.shake?.seq || 0, shake0, 'boss shake does not trigger before melee connects');
+    g.tick(0.04);   // t = 0.08 (< 0.13)
+    assert.equal(pal.hp, hp0, 'hero HP still untouched mid-swing');
+    g.tick(0.06);   // t = 0.14 (>= 0.13)
+    assert.ok(pal.hp < hp0, 'boss melee damages hero once strike connects');
+    assert.ok(pal.hitAt >= boss.atkAt + 0.08, 'hero hitAt stamped at impact frame');
+    assert.ok(g.state.effects.some(e => e.type === 'hit' && e.by === 'boss' && e.value > 0), 'hit damage text emitted on impact');
+    assert.ok((g.state.shake?.seq || 0) > shake0, 'boss shake triggers on impact frame');
+  }
+  {
+    const g = createGame(); g.state.spawnTimer = -999; g.state.regionSpawn = {}; g.state.wanderers = [];
+    const pal = g.state.hunters.find(h => h.classId === 'paladin');
+    g.state.hunters = [pal];
+    Object.assign(pal, { x: C.x, z: C.z, hp: pal.maxHp, satiety: 100, stamina: 100, mood: 100, inTown: false, task: null, route: [], hitAt: null, buffs: {} });
+    assert.equal(g.pilotStart(pal.id).ok, true);
+    const foe = { ...proto, id: 'cancel_foe', type: 'mole', x: C.x + 1.2, z: C.z, hp: 500, maxHp: 500, attack: 60, attackTimer: 0, rewarded: false, statuses: {}, buffs: {}, engaged: true, slotFor: pal.id };
+    g.state.enemies = [foe];
+    const hp0 = pal.hp;
+    g.tick(0.04);   // 魔物起手揮擊
+    assert.equal(pal.hp, hp0, 'hero untouched at swing launch');
+    foe.hp = 0; foe.rewarded = true;   // 揮擊尚未命中前魔物死亡
+    g.tick(0.10);
+    assert.equal(pal.hp, hp0, 'dead melee monster does not deal ghost damage after dying mid-swing');
+    assert.equal(g.state.effects.filter(e => e.type === 'hit').length, 0, 'no ghost hit text when dead melee swing is cancelled');
+  }
+
+  // 6) 英雄被遠程魔物打中：發射當下 mshot 只負責飛行畫面(value=0,noImpact)，擊中時才算傷害與減免、閃紅與跳字
+  {
+    const g = createGame(); g.state.spawnTimer = -999; g.state.regionSpawn = {}; g.state.wanderers = [];
+    const pal = g.state.hunters.find(h => h.classId === 'paladin');
+    g.state.hunters = [pal];
+    Object.assign(pal, { x: C.x, z: C.z, hp: pal.maxHp, satiety: 100, stamina: 100, mood: 100, inTown: false, task: null, route: [], hitAt: null, buffs: {} });
+    assert.equal(g.pilotStart(pal.id).ok, true);
+    const rng = { ...proto, id: 'rng_delay', type: 'sprout', x: C.x + 4.0, z: C.z, hp: 500, maxHp: 500, attack: 60, attackTimer: 0, rewarded: false, statuses: {}, buffs: {} };
+    g.state.enemies = [rng];
+    const hp0 = pal.hp;
+    g.tick(0.05);
+    const mshot = g.state.effects.find(e => e.type === 'mshot');
+    assert.ok(mshot && mshot.noImpact === true && mshot.value === 0, 'ranged monster mshot launch carries no premature damage');
+    assert.equal(pal.hp, hp0, 'hero HP untouched while monster projectile is in flight');
+    assert.equal(pal.hitAt, null, 'hero hitAt untouched while monster projectile is in flight');
+    assert.equal(g.state.effects.filter(e => e.type === 'hit').length, 0, 'no hit effect before monster projectile arrives');
+    for (let i = 0; i < 12; i++) g.tick(0.10);
+    assert.ok(pal.hp < hp0, 'hero takes damage once monster projectile arrives');
+    assert.ok(pal.hitAt != null && pal.hitAt > rng.atkAt + 0.5, 'hero hitAt stamped at projectile arrival');
+    assert.ok(g.state.effects.some(e => e.type === 'hit' && e.by === 'sprout' && e.value > 0), 'hit damage text emitted on projectile impact');
+  }
+  console.log('PASS: deferred monster & hero hurt timing — melee, orbs, arrows, monster shots, skills & overkill all resolve strictly on animation impact.');
 }

@@ -15,10 +15,10 @@ import {isRealNight} from './real-clock.js';   // 2026-11-26 拿掉遊戲內日�
 import {createGLRenderer,tagPattern} from './gl-renderer.js';
 import {createHD2DRenderer} from './hd2d-webgl2.js';
 import {createHD2DFullRenderer} from './hd2d-full/index.js';
+import {fireFxKey} from './pixelfx-local/fire-spells.js';
 import {layoutMapLabels} from './map-labels.js';
 import {vdir4,DIR_ACT,dirSuffix,leftRow,facingOk,VDIR_TO_DIR4} from './dir4.js';   // 4 方向(2026-11-13,docs/DV2-ADOPTION-PLAN.md Phase 2)
-import {createLiveFxPool,worldToFxRel,liveTuneOf,worldToFxPx,basicAttackFxSpec} from './pixelfx-runtime.js';
-import {fireFxKey} from './pixelfx-local/fire-spells.js';
+import {createLiveFxPool,worldToFxRel,liveTuneOf,worldToFxPx,basicAttackFxSpec,monsterShotFxSpec} from './pixelfx-runtime.js';
 
 // All artwork is rendered to a small integer pixel buffer and enlarged without
 // interpolation. World coordinates are shared with the village simulation.
@@ -846,7 +846,6 @@ export function createWorld(canvas,{onSelect=()=>{},onPlace=()=>{},getState=()=>
     if(!e||e._liveSpawned||!e.fxId)return;
     e._liveSpawned=true;
     if(e.followBuff)return;   // 聖盾祈禱:光罩由 syncLiveFx 依 buffs.shield 掛在每位單位身上跟著走,這裡不在施放點另生一個
-    const tune=liveTuneOf(e.fxId)*(e.fxScale||1);
     const sx=e.sourceX??e.x??0,sz=e.sourceZ??e.z??0,tx=e.tx??e.x??sx,tz=e.tz??e.z??sz;
     const ax=e.x??sx,az=e.z??sz;
     if(e.school==='fire'){
@@ -860,6 +859,7 @@ export function createWorld(canvas,{onSelect=()=>{},onPlace=()=>{},getState=()=>
         return;
       }
     }
+    const tune=liveTuneOf(e.fxId)*(e.fxScale||1);
     const dAim=camDirVec(tx-sx,tz-sz);
     const rel=worldToFxRel(dAim.x,dAim.z,tune),fxOpts={aim:rel.aim,dir:rel.dir};
     if(e.impact)fxOpts.kind=e.impact;
@@ -890,10 +890,11 @@ export function createWorld(canvas,{onSelect=()=>{},onPlace=()=>{},getState=()=>
       casterAnchored:!!e.casterAnchored,actor,fxOpts,tune:e.fxScale||1,
     });
   }
-  // 2026-12-07 各職業普攻特效改由實時 PIXELFX 補上：近戰刀光 (sword-slash-iso / thrust-iso) 與法師／祭司飛行魔法球 (magic-missile-iso)，
-  // 只對畫面內的新出手觸發，走 rank 0 (spark) 不擠掉技能/增益特效。
+  // 2026-12-07 各職業普攻特效改由實時 PIXELFX 補上：近戰 360° 刀光弧 (steel-arc-iso / holy-arc-iso) 與法師／祭司飛行魔法球 (magic-missile-iso)，
+  // 只對畫面內的新出手觸發，走 rank 0 (spark) 不擠掉技能/增益特效；手動操控空揮也由 pilotAtkSeen 補出刀光。
   const BASIC_ATTACK_TYPES=new Set(['slash','hit','spell','holy']);
-  function attackerHasCraftWeapon(cls,sx,sz){
+  const pilotAtkSeen=new Map();
+  function findAttackerAt(cls,sx,sz){
     let best=null,bestD=1.44;
     for(const list of [state.hunters,state.wanderers]){
       for(const u of list||[]){
@@ -902,25 +903,22 @@ export function createWorld(canvas,{onSelect=()=>{},onPlace=()=>{},getState=()=>
         if(d2<bestD){bestD=d2;best=u;}
       }
     }
-    return !!best?.gear?.weapon?.itemId?.startsWith('craft_');
+    return best;
   }
-  function spawnBasicAttackFx(e){
-    if(!e||e._attackFxSpawned||!e.cls||!BASIC_ATTACK_TYPES.has(e.type))return;
-    e._attackFxSpawned=true;
-    if((e.age||0)>0.15||!Number.isFinite(e.sourceX)||!Number.isFinite(e.sourceZ))return;
-    const tx=e.x??e.sourceX,tz=e.z??e.sourceZ,dx=tx-e.sourceX,dz=tz-e.sourceZ;
-    if(dx*dx+dz*dz<0.0025)return;
-    const sp=screenPoint(e.sourceX,e.sourceZ),tp=screenPoint(tx,tz);
+  function triggerBasicAttackFx(cls,sx,sz,tx,tz,{craft=false,crit=false,delay=0}={}){
+    const dx=tx-sx,dz=tz-sz;
+    if(dx*dx+dz*dz<0.0025)return false;
+    const sp=screenPoint(sx,sz),tp=screenPoint(tx,tz);
     const onSrc=!(sp.x<-140||sp.x>width+140||sp.y<-140||sp.y>height+140);
     const onDst=!(tp.x<-140||tp.x>width+140||tp.y<-140||tp.y>height+140);
-    if(!onSrc&&!onDst)return;
-    const spec=basicAttackFxSpec(e.cls,{craft:attackerHasCraftWeapon(e.cls,e.sourceX,e.sourceZ),crit:!!e.crit});
-    if(!spec)return;
+    if(!onSrc&&!onDst)return false;
+    const spec=basicAttackFxSpec(cls,{craft,crit});
+    if(!spec)return false;
     const dAim=camDirVec(dx,dz);
     let fxScale=spec.fxScale,tune=liveTuneOf(spec.fxId)*fxScale;
     let rel=worldToFxRel(dAim.x,dAim.z,tune);
     const fxOpts={aim:rel.aim,dir:rel.dir,...spec.fxOpts};
-    let life=0;
+    let life=spec.life||0;
     if(spec.projectile){
       const fitMult=Math.max(1,Math.abs(rel.x)/185,(Math.abs(rel.z)*0.5)/110);
       if(fitMult>1){
@@ -930,12 +928,71 @@ export function createWorld(canvas,{onSelect=()=>{},onPlace=()=>{},getState=()=>
         fxOpts.aim=rel.aim;fxOpts.dir=rel.dir;
       }
       const distPx=Math.hypot(rel.x,rel.z);
+      if(distPx<6)return false;
+      // magic-missile-iso charges at the hand for CHARGE=0.2s then curves slightly onto target;
+      // scale delay by state.speed (liveFx ticks at 1x real time) so orb arrival matches landEnemyHits() at 1x/2x/3x.
+      const spd=Math.max(1,state.speed||1);
+      const totalDelay=(delay>0?delay:0.35)/spd;
+      const flight=Math.max(0.10,totalDelay-0.2);
       fxOpts.targets=[{x:rel.x,z:rel.z,h:18}];
       fxOpts.range=Math.max(280,Math.ceil(distPx+40));
-      fxOpts.speed=Math.max(360,Math.min(720,Math.round(distPx/0.28)));
+      fxOpts.speed=Math.max(480,Math.min(1800,Math.round((distPx*1.2)/flight)));
       fxOpts.height=20;
-      life=1.25;
+      life=Math.max(0.85,Math.min(1.15,totalDelay+0.45));
     }
+    const seed=1+(Math.abs(Math.round((state.time||0)*37+sx*13+sz*7))%11);
+    liveFx.spawn(spec.fxId,sx,sz,{
+      delay:0,life,spark:true,rank:0,casterAnchored:true,seed,
+      fxOpts,tune:fxScale,
+    });
+    return true;
+  }
+  function spawnBasicAttackFx(e){
+    if(!e||e._attackFxSpawned||!e.cls||!BASIC_ATTACK_TYPES.has(e.type))return;
+    e._attackFxSpawned=true;
+    const spd=Math.max(1,state.speed||1);
+    if((e.age||0)>Math.max(0.25,0.18*spd)||!Number.isFinite(e.sourceX)||!Number.isFinite(e.sourceZ))return;
+    const attacker=findAttackerAt(e.cls,e.sourceX,e.sourceZ);
+    if(attacker&&attacker.atkAt>=0)pilotAtkSeen.set(attacker.id,attacker.atkAt);
+    triggerBasicAttackFx(e.cls,e.sourceX,e.sourceZ,e.x??e.sourceX,e.z??e.sourceZ,{
+      craft:!!attacker?.gear?.weapon?.itemId?.startsWith('craft_'),crit:!!e.crit,delay:Math.max(0,(e.delay||0)-(e.age||0)),
+    });
+  }
+  function spawnMonsterShotFx(e){
+    if(!e||e._mshotSpawned||e.type!=='mshot')return;
+    e._mshotSpawned=true;
+    const spd=Math.max(1,state.speed||1);
+    if((e.age||0)>Math.max(0.25,(e.delay||0.4)*0.6)||!Number.isFinite(e.sourceX)||!Number.isFinite(e.sourceZ))return;
+    const tx=e.x??e.sourceX,tz=e.z??e.sourceZ,dx=tx-e.sourceX,dz=tz-e.sourceZ;
+    if(dx*dx+dz*dz<0.0025)return;
+    const sp=screenPoint(e.sourceX,e.sourceZ),tp=screenPoint(tx,tz);
+    const onSrc=!(sp.x<-140||sp.x>width+140||sp.y<-140||sp.y>height+140);
+    const onDst=!(tp.x<-140||tp.x>width+140||tp.y<-140||tp.y>height+140);
+    if(!onSrc&&!onDst)return;
+    const spec=monsterShotFxSpec(e.by);
+    if(!spec)return;
+    const dAim=camDirVec(dx,dz);
+    let fxScale=spec.fxScale,tune=liveTuneOf(spec.fxId)*fxScale;
+    let rel=worldToFxRel(dAim.x,dAim.z,tune);
+    const fitMult=Math.max(1,Math.abs(rel.x)/185,(Math.abs(rel.z)*0.5)/110);
+    if(fitMult>1){
+      fxScale=Math.min(1.5,fxScale*fitMult);
+      tune=liveTuneOf(spec.fxId)*fxScale;
+      rel=worldToFxRel(dAim.x,dAim.z,tune);
+    }
+    const distPx=Math.hypot(rel.x,rel.z);
+    if(distPx<6)return;
+    const remGame=Math.max(0.08,(e.delay>0?e.delay:0.55)-(e.age||0));
+    const realDelay=remGame/spd;
+    const flight=Math.max(0.10,realDelay-0.2);
+    const fxOpts={
+      aim:rel.aim,dir:rel.dir,...spec.fxOpts,
+      targets:[{x:rel.x,z:rel.z,h:18}],
+      range:Math.max(280,Math.ceil(distPx+40)),
+      speed:Math.max(480,Math.min(1800,Math.round((distPx*1.25)/flight))),
+      height:18,
+    };
+    const life=Math.max(0.85,Math.min(1.4,realDelay+0.45));
     const seed=1+(Math.abs(Math.round((state.time||0)*37+e.sourceX*13+e.sourceZ*7))%11);
     liveFx.spawn(spec.fxId,e.sourceX,e.sourceZ,{
       delay:0,life,spark:true,rank:0,casterAnchored:true,seed,
@@ -948,7 +1005,16 @@ export function createWorld(canvas,{onSelect=()=>{},onPlace=()=>{},getState=()=>
   function syncLiveFx(dt){
     for(const e of state.effects||[]){
       if(e.type==='livefx'&&!e._liveSpawned)spawnLiveEffect(e);
+      else if(e.type==='mshot'&&!e._mshotSpawned)spawnMonsterShotFx(e);
       else if(e.cls&&!e._attackFxSpawned)spawnBasicAttackFx(e);
+    }
+    // 手動操控近戰／祭司空揮(沒有目標在 3.2 格內時 pixel-game 不會生 effect):照 h.atkAt 補出刀光
+    if(state.pilot?.id){
+      const ph=(state.hunters||[]).find(u=>u.id===state.pilot.id);
+      if(ph&&ph.hp>0&&Number.isFinite(ph.atkAt)&&ph.atkAt>=0&&pilotAtkSeen.get(ph.id)!==ph.atkAt&&(state.time-ph.atkAt)<0.12&&Number.isFinite(ph.atkX)&&Number.isFinite(ph.atkZ)){
+        pilotAtkSeen.set(ph.id,ph.atkAt);
+        triggerBasicAttackFx(ph.classId,ph.x,ph.z,ph.atkX,ph.atkZ,{craft:!!ph.gear?.weapon?.itemId?.startsWith('craft_'),crit:false});
+      }
     }
     liveFx.beginStatusSync();
     const syncList=(list,prefix)=>{
@@ -1976,12 +2042,37 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
   globalThis.__mistvaleDecor=()=>decorations.map(d=>({type:d.type,x:d.x,z:d.z,size:d.size||1,walk:!!d.walk,cls:d.cls,vdir:d.vdir}));  // 驗收用:擺設清單(check_placement.mjs)
   const drawnFacing=new Map();globalThis.__mistvaleFacing=()=>Object.fromEntries(drawnFacing);
   const heroMemo=new Map();  // 獵人上一幀的目標(打倒目標 → 歡呼)
-  // 走路格依「畫面上實際走了多少」推進(sheet 的 cycle = 一輪走路身體前進的美術像素):用時間推進時慢吞吞的魔像腳會在地上打滑。
+  // 2026-12-11 所有角色（英雄、流浪英雄、魔物、坐騎）走路格一律依「實際地面移動距離 (world XZ)」推進，
+  // 確保步幅與移動速度、遊戲倍速 (1x/2x/3x)、緩速、手動操控與暫停完全對齊，不再滑步。
+  // HeroLoom 英雄一輪 6 格步幅 ~24 美術 px × (21/30) ÷ 12.73 邏輯 px/格 ≈ 1.42 世界格/輪（2.7 u/s 時約 87ms/格，對齊原始 90ms/格）。
   const gait=new Map();
-  function gaitFrame(key,x,z,a,seed){const s=iso(x,z);let g=gait.get(key);
-    if(!g||!a.cycle){if(!g)gait.set(key,g={x:s.x,y:s.y,ph:seed%1});if(!a.cycle)return Math.floor(elapsed/a.frameTime+seed*a.frames)%a.frames;}
-    const d=Math.hypot(s.x-g.x,s.y-g.y)*72/21;g.x=s.x;g.y=s.y;if(d<60)g.ph+=d/a.cycle;  // 大跳(復活、載入)不算步
-    return Math.floor(g.ph*a.frames)%a.frames;}
+  const HERO_WALK_STRIDE=1.42;
+  const MON_WALK_STRIDE=1.20;
+  const MON_STRIDE_BY_TYPE={
+    birchling:0.95,boar:1.24,boulder:1.15,cactus:1.15,floraspirit:1.0,goat:1.05,
+    icebeetle:1.24,kobold:1.45,mole:1.05,moss:1.15,mummy:1.15,ram:1.15,
+    scorpion:1.5,shroom:0.95,snowhare:1.05,snowman:0.95,sprout:1.4,stag:1.2,
+    treant:1.5,boss:1.5,vine:1.25,wolfman:1.5,yeti:1.05,
+  };
+  function gaitPhase(key,x,z,strideWorld,seed){
+    let g=gait.get(key);
+    if(!g){gait.set(key,g={x,z,ph:((seed%1)+1)%1,f:renderFrameId});return g.ph;}
+    const dx=x-g.x,dz=z-g.z,d=Math.hypot(dx,dz);
+    const gap=renderFrameId-(g.f??-99);
+    g.x=x;g.z=z;g.f=renderFrameId;
+    if(gap<=2&&d>1e-6&&d<3.0){
+      const prev=g.ph;
+      const next=(prev+d/Math.max(0.4,strideWorld))%1;
+      g.ph=next;
+    }
+    return g.ph;
+  }
+  function gaitFrame(key,x,z,a,seed,unitType=null){
+    const stride=unitType?(MON_STRIDE_BY_TYPE[unitType]||MON_WALK_STRIDE):HERO_WALK_STRIDE;
+    const ph=gaitPhase(key,x,z,stride,seed);
+    const frames=Math.max(1,a?.frames||8);
+    return Math.min(frames-1,Math.floor(ph*frames));
+  }
   // 執行期補動作(不改 sheet 像素):fx/fy = 整體前衝/跳(邏輯 px,朝前為正);ux/uy = 只動膝蓋以上(前傾/下沉,腳不動 = 呼吸、預備、後仰)。
   const MOTION={
     idle:{uy:[0,0,0,1,1,1,0,0]},
@@ -2020,7 +2111,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     if(atk>=0&&atk<sLen){let i=rel+Math.floor(atk/ft);if(sd){let acc=0;i=rel+sd.length-1;for(let k=0;k<sd.length;k++){acc+=sd[k];if(atk<acc){i=rel+k;break;}}}return{act:atkAct,i,pose:'strike'};}
     // windupFrame:素材指定蓄力停在哪一格(法師停 frame 2 = 手上的球還小,留位置給 pixelfx 的集氣火焰)
     if(pose.pose==='windup'){const wf=Math.max(0,Math.min(rel-1,AR.windupFrame??rel-1)),wi=AR.windupFrameTime&&pose.wt!=null?Math.floor(pose.wt/AR.windupFrameTime):Math.floor(Math.pow(pose.k,AR.windupPow||1)*rel);return{act:atkAct,i:Math.max(0,Math.min(wf,wi)),pose:'windup'};}
-    if(walking){const w='walk'+dirSuffix(m,'walk',vdir),i=gaitFrame('h'+h.id,h.x,h.z,m[w],(hash(h.id)%97)/97);return{act:w,i,pose:'walk'+(1+i),vdir};}
+    if(walking){const w='walk'+dirSuffix(m,'walk',vdir),ph=gaitPhase('h'+h.id,h.x,h.z,HERO_WALK_STRIDE,(hash(h.id)%97)/97),frames=Math.max(1,m[w]?.frames||8),i=Math.min(frames-1,Math.floor(ph*frames));return{act:w,i,pose:'walk'+(1+i),vdir,walkPhase:ph};}
     if(cheering)return{act:'victory',i:Math.floor((t-(heroMemo.get(h.id).cheer-.9))/A('victory').frameTime),pose:'victory'};
     // 待機也用上一次動作(出手/走路)鎖定的方向:攻擊前後姿勢一致,要到下一個動作才換方向。
     const isf=dirSuffix(m,'idle',vdir);const id='idle'+isf;return{act:id,i:Math.floor(elapsed/m[id].frameTime+hash(h.id))%m[id].frames,pose:'idle',vdir};}
@@ -2141,7 +2232,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     const mm=riderKey&&dollHero.data?mountMotion(dollHero.data,riderKey,tick,moving):{seb:moving?'walk':'stand',k:null};
     const kind=mm.seb==='walk'?'walk':mm.seb==='stand'?'idle':'attack',act=kind+dirSuffix(A,kind,vd),row=A[act]||A[kind];if(!row)return null;
     let f=0;
-    if(kind==='walk')f=gaitFrame('mount:'+h.id,h.x,h.z,row,(hash(h.id)%97)/97);
+    if(kind==='walk')f=gaitFrame('mount:'+h.id,h.x,h.z,row,(hash(h.id)%97)/97,type);
     else if(kind==='idle')f=Math.floor(elapsed/row.frameTime+hash(h.id))%row.frames;
     else{const rel=Number.isFinite(row.release)?row.release:4;f=mm.seb==='charge'?Math.max(0,Math.min(rel-1,Math.floor(mm.k*rel))):Math.min(row.frames-1,rel+Math.floor(mm.k*(row.frames-rel)));}
     f=Math.max(0,Math.min(row.frames-1,f));
@@ -2182,8 +2273,9 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     // 蓄力被打斷(目標死了、換目標)後重新蓄力,中間隔了走路/待機 → 新的一段,從 slot 0 開始,不沿用舊的最大值。
     if(sp.pose==='windup'){const w=dollWind.get(h.id);if(w&&w.stamp===h.atkAt&&w.key===req.action&&t-w.t>=0&&t-w.t<.25)req.tick=Math.max(w.tick,req.tick);dollWind.set(h.id,{stamp:h.atkAt,key:req.action,tick:req.tick,t});}
     // sideHint:只給只有側面美術的 HeroLoom(上/下象限畫側面時朝哪邊);DV2 包不看它
-    const wn=req.action==='walk'&&/^walk/.test(sp.pose)?actOf(meta,sp.act)?.frames:0;   // 走路相位給 HeroLoom 自己換算格(見 heroloom-hero.js walkFrameOf)
-    const c=dollHero.compose(h,{action:req.action,tick:req.tick,walkPhase:wn>0?((((sp.i||0)%wn)+wn)%wn+.5)/wn:null,dir:dollDirName(vdir,facing),sideHint:facing<0?-1:1,hideWeapon:!partsVisible,globalTick:Math.floor(t*(data.tickRate||20))});
+    const wn=req.action==='walk'&&/^walk/.test(sp.pose)?actOf(meta,sp.act)?.frames:0;   // 走路相位給 HeroLoom 自己換算格(優先用連續距離相位 sp.walkPhase，6 格步幅均勻不滑步)
+    const walkPhase=req.action==='walk'&&/^walk/.test(sp.pose)?(Number.isFinite(sp.walkPhase)?sp.walkPhase:(wn>0?((((sp.i||0)%wn)+wn)%wn+.5)/wn:null)):null;
+    const c=dollHero.compose(h,{action:req.action,tick:req.tick,walkPhase,dir:dollDirName(vdir,facing),sideHint:facing<0?-1:1,hideWeapon:!partsVisible,globalTick:Math.floor(t*(data.tickRate||20))});
     if(!c)return null;
     heroLodUse['1x']++;   // 紙娃娃沒有 @2x;計數照算,LOD 切換邏輯不受影響
     const W=c.cv.width,H=c.cv.height,k=(HERO_H/c.heroHeight)*scale,dw=Math.round(W*k),dh=Math.round(H*k);
@@ -2293,7 +2385,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     // 狀態保持:走路 0.18 s、戰鬥 0.3 s。
     // 模擬的 status 會在同一場戰鬥裡 戰鬥中↔追擊中 每幾幀跳一次,位移也常常一幀有、一幀沒有;
     // 直接拿當幀的值決定「walk/idle」「側面/上下待機」就會每幀換一格 → 角色看起來在原地抖。
-    const nowT=state.time||0,walkUntil=step>.0008?nowT+.18:(old?.walkUntil||0);
+    const nowT=state.time||0,walkUntil=step>.0008?nowT+.08*Math.max(1,state.speed||1):(old?.walkUntil||0);
     const fightUntil=h.status==='戰鬥中'?nowT+.3:(old?.fightUntil||0),inFight=nowT<fightUntil;
     const target=inFight&&h.targetId?(state.enemies||[]).find(e=>e.id===h.targetId&&e.hp>0):null,pose=h.hp>0?combatPose(h,false,target):{pose:'idle',face:0,flash:0,hit:-1};
     let vdir=old?.vdir||'side';if(old&&step>.0008)vdir=moveDirStable(h.x-old.x,h.z-old.z,vdir);
@@ -2384,7 +2476,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
   // 重擊判定(只給畫面):這一刻有帶 crit/skill/heavy 的命中特效打在牠身上 = 重擊 → 3 幀抖動 + 白→種類色 2 幀閃光。
   // 讀 state.effects(獵人近戰/技能的命中特效帶 targetId;age > .5 s 的是上一下,不算)。
   function monHeavyHit(e){const fx=state.effects;if(!fx||!fx.length)return false;
-    for(let i=fx.length-1;i>=0;i--){const f=fx[i],age=f.age||0;if(age>.5)break;if(f.targetId===e.id&&(f.crit||f.skill||f.heavy))return true;}
+    for(let i=fx.length-1;i>=0;i--){const f=fx[i],age=f.age||0;if(age>.5)break;if(f.targetId===e.id&&!f.noImpact&&(f.crit||f.skill||f.heavy))return true;}
     return false;}
   // 魔物 sheet 的執行期位移/剪切(sheet 路徑以前只吃 flash,位移全被吃掉 → 受擊/蓄力看不出來):
   // 蓄力 = 往攻擊方向前傾 1px + 影子收緊(在 drawEnemy 的 contact);出手 = 朝目標微衝;受擊 = 2–3px 後退 + 發抖;
@@ -2435,7 +2527,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
       const k=Math.max(0,Math.min(1,pose.k??0));
       return[R.act,Math.max(0,Math.min(Math.max(0,R.rel-1),Math.floor(k*R.rel)))];}
     if(pose.pose==='hurt')return['hurt',Math.floor(Math.max(0,pose.hit)/m.hurt.frameTime)];
-    if(walking){const w=m['walk'+D]?'walk'+D:'walk';return[w,gaitFrame('e'+e.id,e.x,e.z,m[w],(hash(e.id)%97)/97)];}
+    if(walking){const w=m['walk'+D]?'walk'+D:'walk';return[w,gaitFrame('e'+e.id,e.x,e.z,m[w],(hash(e.id)%97)/97,e.type)];}
     const id=m['idle'+D]&&!e.engaged?'idle'+D:'idle';return[id,Math.floor(elapsed/m[id].frameTime+hash(e.id))%m[id].frames];}
   function drawEnemy(e){
     if(!Number.isFinite(e.x)||!Number.isFinite(e.z)||e.hp<=0)return;
@@ -2445,7 +2537,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     if(p0.behind||p0.x<-360*DPRK||p0.x>width+360*DPRK||p0.y<-420*DPRK||p0.y>height+420*DPRK)return;
     if(pendingMon(e.type))return;const p=p0,boss=e.type==='boss',sz=ENEMY_SIZE(e.type),seed=hash(e.id)%97;
     const old=previousPositions.get('enemy:'+e.id),step=old?Math.hypot(e.x-old.x,e.z-old.z):0,moving=!!old&&step>.003,pose=combatPose(e,true,null);
-    const nowT=state.time||0,walkUntil=step>.0006?nowT+.2:(old?.walkUntil||0);
+    const nowT=state.time||0,walkUntil=step>.0006?nowT+.10*Math.max(1,state.speed||1):(old?.walkUntil||0);
     // 2026-10-31 修正「魔物突然左右抖動」:以前每幀看單幀位移的 (dx-dz) 正負決定鏡像,
     // 魔物朝正上/正下(等角畫面上幾乎沒有左右分量)走、或站在獵人正上下方時,正負會在 0 附近跳 → 每幀閃面。
     // 現在用 4 象限 + 遲滯(moveDirStable):側面列的鏡像跟方向走,朝上下時維持原本面向;外觀性的鏡像(上/下列、受擊)至少鎖 0.12 秒。
@@ -2503,15 +2595,17 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     const timeStopped=!!(e.buffs?.timeStop?.left>0),frozenNow=!!e.statuses?.frozen||timeStopped;
     const breathe=frozenNow?0:Math.sin(elapsed*(e.type==='slime'?5:3)+seed),amp=e.type==='slime'?.07:.025;pose.sy*=1+amp*breathe;pose.sx*=1-amp*.6*breathe;
     // 走路:狼/魔像/領主一直用側面走路圖(3),配步伐上下起伏;史萊姆是跳躍——著地時用壓扁圖(3),騰空時用圓圖(0)。
-    const stride=frozenNow?0:Math.sin(elapsed*(e.type==='wolf'?11:e.type==='slime'?6:7)+seed);
     const walking=!frozenNow&&(moving||nowT<walkUntil);   // 停一格不算停(見 walkUntil);有動就播走路
-    if(walking&&pose.pose==='idle'){pose.oy-=Math.abs(stride)*(e.type==='slime'?4:e.type==='wolf'?1.8:1);if(e.type!=='slime'){pose.sy*=1-.03*Math.abs(stride);pose.lean+=(flip?-1:1)*.04;}}
+    const hasMonSheet=!!MON_SHEET(e.type);
+    const gaitPh=(!hasMonSheet&&walking&&pose.pose==='idle')?gaitPhase('e'+e.id,e.x,e.z,MON_STRIDE_BY_TYPE[e.type]||MON_WALK_STRIDE,(hash(e.id)%97)/97):0;
+    const stride=frozenNow?0:Math.sin(gaitPh*Math.PI*2);
+    if(!hasMonSheet&&walking&&pose.pose==='idle'){pose.oy-=Math.abs(stride)*(e.type==='slime'?4:e.type==='wolf'?1.8:1);if(e.type!=='slime'){pose.sy*=1-.03*Math.abs(stride);pose.lean+=(flip?-1:1)*.04;}}
     // 0 待機、1 蓄力、2 出手、3 走路、4 受擊(l0veyou monsteratk 圖集)
     // 0 待機/5 呼吸、1 蓄力、2 出手/7 收招、3·6 走路兩格(史萊姆:騰空 0、著地 3、壓扁 6)、4/8 受擊兩格(第四批 monsters 圖集 5–9)
     const has=i=>!!detailFrameFor(e.type+i);
     const frame=frozenNow?0:pose.pose==='strike'?(pose.atk>.2&&has(7)?7:2):pose.pose==='windup'?1:pose.pose==='hurt'?(pose.hit>.16&&has(8)?8:4)
-      // 走路:四格循環 3 → 6 → 10 → 11(接地/經過/另一腳接地/經過;史萊姆是壓扁/伸長/騰空/落地),每種魔物自己的步頻
-      :walking?(has(11)?[3,6,10,11][Math.floor(elapsed*({wolf:10,slime:6,golem:6,boss:5}[e.type]||7)+seed)%4]:e.type==='slime'?(Math.abs(stride)<.25?(has(6)?6:3):Math.abs(stride)<.5?3:0):(stride>0||!has(6)?3:6))
+      // 走路:四格循環 3 → 6 → 10 → 11(依實際地面距離步相推進，不滑步)
+      :walking?(has(11)?[3,6,10,11][Math.floor(gaitPh*4)%4]:e.type==='slime'?(Math.abs(stride)<.25?(has(6)?6:3):Math.abs(stride)<.5?3:0):(stride>0||!has(6)?3:6))
       :(Math.floor(elapsed*1.4+seed*.13)%2&&has(5)?5:0);
     // 被獵人鎖定:腳下紅色目標圈(誰在打誰一眼看得出來)。
     const targeted=(state.hunters||[]).some(h=>h.targetId===e.id&&h.status==='戰鬥中');
@@ -2701,7 +2795,8 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
   // 暴擊的白光一閃(只給畫面,不動傷害)
   function pixelFlash(x,y,r,a){if(a<=0)return;g.save();g.globalAlpha=Math.min(.9,.85*a);g.fillStyle='#fff';g.beginPath();g.arc(R(x),R(y),r*scale,0,Math.PI*2);g.fill();g.restore();}
   // 箭矢命中:iso 版 hit-spark(胸口高度,地板火花環貼地)。暴擊同一張表放大 35% + 白光一閃
-  function drawArrowHit(e,age,p){if(age<0)return;const crit=e.crit&&!e.skill,cy=p.y-11*scale;
+  function drawArrowHit(e,age,p){if(age<0)return;
+    const crit=e.crit&&!e.skill,cy=p.y-11*scale;
     if(drawHitSpark(age,p.x,p.y,crit?1.35:1)&&age<.1)pixelFlash(p.x,cy,crit?7:4.5,(1-age/.1)*(crit?1:.7));}
   const ARROW_VFX_K=0.19;   // pixelfx arrow 表:普攻的箭放大(原本 0.12)
   let arrowLast=null;
