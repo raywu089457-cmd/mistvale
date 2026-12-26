@@ -1,7 +1,7 @@
 // z2a-hunter.js — Z2A(圖鑑規格 v2 的 f、g、j 節):獵人卡(C 視窗內容)、名冊卡、新獵人到訪暗帶(D)的 HTML。
 // 只產生字串;狀態(游標位置、哪張子頁籤)放在這裡的 hc／vb,事件接線在 pixel-ui.js 的 doAction。
 import {tipAttr,tipGradeName} from './ui-tip.js';
-import {GEAR_SLOTS,EQUIP_SLOTS,MATERIALS,GEAR_TIER_MAX,GEAR_TIERS,gearItemView,canWield} from './pixel-data.js';
+import {GEAR_SLOTS,EQUIP_SLOTS,MATERIALS,GEAR_TIER_MAX,GEAR_TIERS,GEAR_SETS,GEAR_STAR_MAX,gearItemView,canWield} from './pixel-data.js';
 import {specsOf,specOf,heroSkills,SPEC_SWITCH_LV,SCHOOL_COLORS,STATUS_DEFS,skillSlotMult,skillSlotCd} from './pixel-skills.js';
 let C=null;   // { esc, fmt, iconHTML, portrait, game:()=>game, RARITIES, CLASSES, TRAITS }
 export const initHunterUI=ctx=>{C=ctx;};
@@ -19,23 +19,35 @@ const STARS=5,STEP=4;   // 轉世 4 次點亮 1 顆星,20 次滿 5 星
 const SLOT_LABEL={weapon:'武器',helm:'頭盔',chest:'胸甲',belt:'腰帶',legs:'腿甲',boots:'靴子',gloves:'手套'};
 const itemIn=(h,slot)=>h&&h.gear&&h.gear[slot]?gearItemView(h.gear[slot]):null;
 const craftGrade=it=>it&&it.tier==='craft'?it.grade||1:0;
+const itemGradeTone=it=>it?(it.tier==='unique'?(it.rarity||'heroic'):(craftGrade(it)?TIER_GRADE[craftGrade(it)]||'superior':'normal')):'normal';
 const TIER_GRADE=['normal','normal','rare','superior','heroic','legendary'];   // 階級 → tooltip 品質色
 const upNote=t=>t<GEAR_TIER_MAX?'鐵匠鋪有更高階的庫存時，獵人回村會自己花錢換新':'已是最高階 Ⅴ';
 // 2026-11-16 裝備縮圖(使用者 m03470):build.mjs 把 assets/gear-icons/<itemId>.png 內嵌成
 // window.PIXEL_ASSETS.gearIcons;沒有 key 時回傳空字串,呼叫端退回文字/圖示(不顯示破圖)。
 export const gearIconSrc=id=>{const m=globalThis.PIXEL_ASSETS&&globalThis.PIXEL_ASSETS.gearIcons;return m&&id&&m[id]?m[id]:'';};
 export function gearIconHTML(it,size=28,extra=''){const src=it&&gearIconSrc(it.id);return src?`<img class="gico${extra?' '+extra:''}" src="${src}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async">`:'';}
-const statLine=it=>{const s=(it&&it.stats)||{},parts=[];if(s.atk)parts.push(`攻擊 +${s.atk}`);if(s.hp)parts.push(`生命 +${s.hp}`);if(s.def)parts.push(`防禦 +${s.def}`);return parts.length?parts.join(' · '):'沒有數值加成';};
+const pct=v=>Math.round(v*100)+'%';
+const statLine=it=>{const s=(it&&it.stats)||{},parts=[];
+  if(s.atk)parts.push(`攻擊 +${s.atk}`);if(s.hp)parts.push(`生命 +${s.hp}`);if(s.def)parts.push(`防禦 +${s.def}`);
+  if(s.atkPct)parts.push(`攻擊 +${pct(s.atkPct)}`);if(s.hpPct)parts.push(`生命 +${pct(s.hpPct)}`);
+  if(s.crit)parts.push(`暴擊 +${pct(s.crit)}`);if(s.critDmg)parts.push(`暴傷 +${pct(s.critDmg)}`);
+  if(s.atkSpd)parts.push(`攻速 +${pct(s.atkSpd)}`);if(s.skillPct)parts.push(`技能 +${pct(s.skillPct)}`);
+  if(s.healPct)parts.push(`治療 +${pct(s.healPct)}`);if(s.shieldBonus)parts.push(`減傷 +${pct(s.shieldBonus)}`);
+  if(s.lifesteal)parts.push(`吸血 +${pct(s.lifesteal)}`);if(s.goldPct)parts.push(`金幣 +${pct(s.goldPct)}`);
+  if(s.cdr)parts.push(`冷卻 -${pct(s.cdr)}`);if(s.dmgRed)parts.push(s.dmgRed>0?`全減傷 +${pct(s.dmgRed)}`:`受擊增傷 +${pct(-s.dmgRed)}`);
+  if(s.thorns)parts.push(`反傷 +${pct(s.thorns)}`);if(s.bossDmg)parts.push(`首領傷 +${pct(s.bossDmg)}`);
+  if(s.xpPct)parts.push(`經驗 +${pct(s.xpPct)}`);
+  return parts.length?parts.join(' · '):'沒有數值加成';};
 // 2026-11-16 裝備經濟:滑過裝備格就看得到「賣價與分解產出」
 const salvageLine=it=>Object.entries(it.salvage||{}).map(([k,n])=>`${(MATERIALS[k]||{}).name||k}×${n}`).join('、')||'—';
 const gearValueLine=it=>`售 ${it.sell} 金 · 分解 ${salvageLine(it)}`;
-function gearSlotTip(h,slot){const it=itemIn(h,slot),t=craftGrade(it);
- return it?{name:it.name,grade:t?TIER_GRADE[t]||'superior':'normal',icon:slot==='weapon'?'swords':'def',stats:[['位置',SLOT_LABEL[slot]],...(t?[['階級',it.numeral]]:[]),['攻擊','+'+(it.stats.atk||0)],['生命','+'+(it.stats.hp||0)],['防禦','+'+(it.stats.def||0)]],lines:[['pos',statLine(it)],['note',gearValueLine(it)],['note',t?upNote(t):'鐵匠鋪製造升級件後，獵人回村會用個人金幣換上']]}
+function gearSlotTip(h,slot){const it=itemIn(h,slot),t=craftGrade(it),setDef=it&&it.setId&&GEAR_SETS[it.setId];
+ return it?{name:it.name,grade:itemGradeTone(it),icon:slot==='weapon'?'swords':'def',stats:[['位置',SLOT_LABEL[slot]],...(it.qualityName?[['品質',it.qualityName]]:it.tier==='unique'?[['品質',tipGradeName(it.rarity||'heroic')]]:t?[['階級',it.numeral]]:[]),...(it.stars?[['星級',`${it.stars}/${GEAR_STAR_MAX}★`]]:[]),...(it.affixName?[['前綴',it.affixName]]:[]),...(it.suffixName?[['後綴',it.suffixName]]:[]),['攻擊','+'+(it.stats.atk||0)],['生命','+'+(it.stats.hp||0)],['防禦','+'+(it.stats.def||0)]],lines:[['pos',statLine(it)],it.lore?['note',it.lore]:null,it.affixDesc?['pos',`前綴：${it.affixDesc}`]:null,it.suffixDesc?['pos',`後綴：${it.suffixDesc}`]:null,setDef?['pos',`套裝：${setDef.name}（${setDef.bonuses.map(b=>`${b.need}件 ${b.desc}`).join('／')}）`]:null,['note',gearValueLine(it)],['note',it.tier==='unique'?(it.iconic?'奇物散件（不綁套裝・不會被自動賣出）':'稀有主題裝備（不會被自動賣出）'):t?upNote(t):'鐵匠鋪製造升級件後，獵人回村會用個人金幣換上']].filter(Boolean)}
   :{name:`${SLOT_LABEL[slot]}（空）`,grade:'normal',icon:slot==='weapon'?'swords':'def',stats:[['狀態','未穿戴']],lines:[['neg','這個位置沒有數值加成'],['note',`倉庫裡有${SLOT_LABEL[slot]}時可以在裝備頁穿上`]]};}
-function weaponTip(h){const lv=h.weaponLevel||0,it=itemIn(h,'weapon'),on=!!(it||h.equipment?.weapon),fine=!!h.equipment?.weapon,g=gradeOfLv(fine?lv:0),atk=it?(it.stats&&it.stats.atk)||0:7,t=fine?craftGrade(it)||1:0,num=GEAR_TIERS[Math.max(1,t)-1].numeral;
+function weaponTip(h){const lv=h.weaponLevel||0,it=itemIn(h,'weapon'),on=!!(it||h.equipment?.weapon),fine=!!h.equipment?.weapon,isUniq=it?.tier==='unique',g=isUniq?(it.rarity||'legendary'):gradeOfLv(fine?lv:0),atk=it?(it.stats&&it.stats.atk)||0:7,t=fine&&!isUniq?craftGrade(it)||1:0,num=t?GEAR_TIERS[Math.max(1,t)-1].numeral:'傳說';
  return on&&!fine?{name:it.name,grade:'normal',icon:'swords',stats:[['位置','武器'],['攻擊','+'+atk]],lines:[['note','初始武器：只有外觀，沒有數值加成'],['note','鐵匠鋪製造精鐵武器後，獵人回村會用個人金幣購買（之後才能強化）']]}
   :on?{name:it?it.name:'精鐵武器',grade:g,icon:'swords',stars:Math.ceil(lv/2),level:'+'+lv,stats:[['品質',tipGradeName(g)],['階級',num],['強化',`+${lv} / 10`],['攻擊','+'+atk]],
-   lines:[['pos',`攻擊 +${atk}（第 ${num} 階）`],lv?['pos',`強化 +${lv}：攻擊再 +${lv*7}%`]:null,lv<10?['note','強化精煉所可以繼續強化']:['note','已強化到最高 +10'],['note',upNote(t)]]}
+   lines:[['pos',statLine(it)],it?.affixDesc?['pos',`詞綴效果：${it.affixDesc}`]:null,lv?['pos',`強化 +${lv}：攻擊再 +${lv*(5+0.5*Math.max(0,(C.game().state.buildings?.enhancement||1)-1))}%`]:null,lv<10?['note','強化精煉所或星輝磨刀石可以繼續強化']:['note','已強化到最高 +10'],['note',isUniq?'傳說專武（不會被自動換掉）':upNote(t)]].filter(Boolean)}
   :{name:'武器（空）',grade:'normal',icon:'swords',stats:[['狀態','未穿戴']],lines:[['neg','少了 攻擊 +7'],['note','在鐵匠鋪製造武器後，獵人回村會用個人金幣購買']]};}
 
 const SLOT_GLYPH={helm:'盔',chest:'甲',belt:'腰',legs:'腿',boots:'靴',gloves:'手'};
@@ -76,10 +88,13 @@ function rowHTML({icon,name,tone,desc,cost,reason,btn}){const I=C.iconHTML;
 function merchantRowBtn(action,id,label,cost){const g=C.game(),q=g.merchantQuote?.(cost);if(!q||!q.ok||!Object.keys(q.short).length)return '';return `<button type="button" class="pixel-button z2-rowbtn merchant-btn" data-action="${action}" data-id="${id}" data-zb="teal" title="向交易所行商補鐵礦 ${q.short.ore||0}"><span>${label}</span><small>${C.iconHTML('gold',true)}${C.fmt(q.total)}</small></button>`;}
 function rowBtn(action,id,label,ok){return `<button type="button" class="pixel-button z2-rowbtn${ok?'':' locked'}" data-action="${action}" data-id="${id}" data-zb="gold"${ok?'':' aria-disabled="true"'}>${ok?'':'<i class="hv-lock" aria-hidden="true"></i>'}<span>${label}</span></button>`;}
 
-function skillPanel(h){const s=C.game().state,lv=h.skillLevel||0,cost=C.game().skillCost?.(h.id)||{gold:80+lv*50,ore:8+lv*4};let reason='',ok=true,btn='學習';
+function skillPanel(h){const s=C.game().state,lv=h.skillLevel||0,cost=C.game().skillCost?.(h.id)||{gold:80+lv*50,herb:6+lv*3,cloth:4+lv*2};let reason='',ok=true,btn='學習';
+ const costEntries=Object.entries(cost).filter(([,v])=>v>0);
+ const missingCost=costEntries.filter(([k,v])=>(s[k]||0)<v);
  if(lv>=5){ok=false;btn='MAX';reason='<span class="ok">戰鬥技能已達 Lv.5（全 4 招已解鎖）</span>';}
  else if(!s.buildings.academy){ok=false;reason='<span class="no">要先建造學院</span>';}
- else if(s.gold<cost.gold||s.ore<cost.ore){ok=false;reason=need('金幣',s.gold,cost.gold)+' '+need('鐵礦',s.ore,cost.ore);}
+ else if(missingCost.length){ok=false;reason=costEntries.map(([k,v])=>need(k==='gold'?'金幣':(MATERIALS[k]?.name||k),s[k]||0,v)).join(' ');}
+ const costLine=lv<5?`費用 ${costEntries.map(([k,v])=>k==='gold'?`${C.iconHTML('gold',true)} ${C.fmt(v)}`:`${MATERIALS[k]?.name||k} ${v}`).join(' · ')}`:'';
  const mBtn=!ok&&s.buildings.academy&&lv<5?merchantRowBtn('merchantSkill',h.id,'補料學習',cost):'';
  const spList=specsOf(h.classId),curSp=specOf(h),canSwitch=!!s.buildings.academy&&lv>=SPEC_SWITCH_LV;
  const switchHint=!s.buildings.academy?'<span class="no">建造學院並學至 Lv.1 後開放免費切換</span>':lv<SPEC_SWITCH_LV?`<span class="no">戰鬥技能 Lv.${SPEC_SWITCH_LV} 後可免費隨時切換流派</span>`:'<span class="ok">學院已開放 · 免費隨時切換</span>';
@@ -99,31 +114,41 @@ function skillPanel(h){const s=C.game().state,lv=h.skillLevel||0,cost=C.game().s
    +`<p class="z2-skdesc">${C.esc(sk.desc)}</p></div>`;
  }).join('');
  return `<div class="z2-list">`
-  +rowHTML({icon:'scroll',name:`戰鬥技能 Lv.${lv}/5`,desc:'每級攻擊 +10%；Lv.1 開放換流派，Lv.2／4／5 解鎖 S2–S4 技能',cost:lv<5?`費用 ${C.iconHTML('gold',true)} ${C.fmt(cost.gold)} · 鐵礦 ${cost.ore}`:'',reason,btn:btn==='MAX'?'':(mBtn||rowBtn('learnSkill',h.id,btn,ok))})
+  +rowHTML({icon:'scroll',name:`戰鬥技能 Lv.${lv}/5`,desc:'每級攻擊 +10%；Lv.1 開放換流派，Lv.2／4／5 解鎖 S2–S4 技能',cost:costLine,reason,btn:btn==='MAX'?'':(mBtn||rowBtn('learnSkill',h.id,btn,ok))})
   +`<div class="z2-specs" style="--spec:${curSp.color}"><div class="z2-specs-h"><b>專精流派</b><small class="z2-specs-hint">${switchHint}</small></div><div class="z2-spec-tabs" role="group" aria-label="專精流派">${specPills}</div><p class="z2-spec-meta"><b>${C.esc(curSp.tag)}</b> · ${C.esc(curSp.desc)}</p></div>`
   +`<div class="z2-sklist">${skCards}</div>`
   +`</div>`;}
 function gearBtn(action,id,slot,label,tone){return `<button type="button" class="pixel-button z2-rowbtn"${slot?` data-slot="${slot}"`:''} data-action="${action}" data-id="${id}" data-zb="${tone||'ghost'}"><span>${label}</span></button>`;}
 // 一格一列真實物品：有穿→名稱/數值/卸下·出售·分解(存倉跟卸下重複,2026-11-18 拿掉);沒穿→倉庫同位置候選直接穿上
-function gearRow(h,slot){const it=itemIn(h,slot),s=C.game().state,I=C.iconHTML,t=craftGrade(it);
- if(it){const stats=statLine(it),desc=it.name.includes(SLOT_LABEL[slot])?stats:`${SLOT_LABEL[slot]} · ${stats}`;
-  return `<div class="z2-row gear-slot" data-slot="${slot}"><i class="z2-row-ic gico-box" aria-hidden="true">${gearIconHTML(it,32)||I(slot==='weapon'?'swords':'def',true)}</i>`
-   +`<div class="z2-row-b"><b class="z2-row-n"${t?` data-grade="${TIER_GRADE[t]||'superior'}"`:''}>${C.esc(it.name)}</b><small class="z2-row-d">${desc}</small>${t?`<small class="z2-row-w"><span class="ok">${t<GEAR_TIER_MAX?'有更高階庫存時會自己換新':'已是最高階 Ⅴ'}</span></small>`:''}<div class="gear-btns">`
-   +gearBtn('gearUnequip',h.id,slot,'卸下')+gearBtn('gearSell',h.id,slot,'出售','red')+gearBtn('gearSalvage',h.id,slot,'分解')
+function gearRow(h,slot){const it=itemIn(h,slot),s=C.game().state,I=C.iconHTML,t=craftGrade(it),stones=s.items?.reforge_stone||0,starStones=s.items?.star_stone||0,sufScrolls=s.items?.suffix_scroll||0;
+ if(it){const stats=statLine(it),setDef=it.setId&&GEAR_SETS[it.setId],desc=it.name.includes(SLOT_LABEL[slot])?stats:`${SLOT_LABEL[slot]} · ${stats}`;
+  const tags=(setDef?`<em class="eq-set-tag" data-grade="${setDef.rarity}">${C.esc(setDef.name)}</em>`:'')+(it.affixName?`<em class="eq-affix">前綴：${C.esc(it.affixName)}</em>`:'')+(it.suffixName?`<em class="eq-suffix">後綴：${C.esc(it.suffixName)}</em>`:'');
+  const reforgeBtn=it.tier!=='starter'&&stones>0?gearBtn('gearReforge',h.id,slot,`洗鍊(${stones})`,'teal'):'';
+  const starBtn=it.tier!=='starter'&&starStones>0&&(it.stars||0)<GEAR_STAR_MAX?gearBtn('gearStarUp',h.id,slot,`升星(${starStones})`,'gold'):'';
+  const sufBtn=it.tier!=='starter'&&sufScrolls>0?gearBtn('gearSuffix',h.id,slot,`銘刻(${sufScrolls})`,'teal'):'';
+  return `<div class="z2-row gear-slot${it.tier==='unique'?' is-unique':''}" data-slot="${slot}"${it.tier==='unique'?` data-rarity="${it.rarity||'heroic'}"`:''}><i class="z2-row-ic gico-box" aria-hidden="true">${gearIconHTML(it,32)||I(slot==='weapon'?'swords':'def',true)}</i>`
+   +`<div class="z2-row-b"><b class="z2-row-n" data-grade="${itemGradeTone(it)}">${C.esc(it.name)}${tags}</b><small class="z2-row-d">${desc}</small>${t?`<small class="z2-row-w"><span class="ok">${t<GEAR_TIER_MAX?'有更高階庫存時會自己換新':'已是最高階 Ⅴ'}</span></small>`:it.tier==='unique'?`<small class="z2-row-w"><span class="ok">稀有主題裝備 · 不會被自動賣出</span></small>`:''}<div class="gear-btns">`
+   +starBtn+reforgeBtn+sufBtn+gearBtn('gearUnequip',h.id,slot,'卸下')+gearBtn('gearSell',h.id,slot,'出售','red')+gearBtn('gearSalvage',h.id,slot,'分解')
    +`</div></div></div>`;}
  const cands=(s.gearStorage||[]).map(g=>{const i=gearItemView(g);return i&&i.slot===slot&&canWield(g.itemId,h.classId)?{uid:g.uid,it:i}:null;}).filter(Boolean);   // 2026-11-24 只列這個職業拿得動的武器
  const body=cands.length?cands.map(c=>`<button type="button" class="pixel-button z2-rowbtn gear-cand" data-action="gearEquip" data-id="${h.id}" data-uid="${c.uid}" data-zb="olive" aria-label="穿上${C.esc(c.it.name)}"><span>穿上 · ${C.esc(c.it.name)}</span></button>`).join(''):`<small class="z2-row-w">倉庫沒有可穿的${SLOT_LABEL[slot]}</small>`;
  return `<div class="z2-row gear-slot empty" data-slot="${slot}"><i class="z2-row-ic" aria-hidden="true">${I(slot==='weapon'?'swords':'def',true)}</i>`
   +`<div class="z2-row-b"><b class="z2-row-n">未穿戴</b><small class="z2-row-d">${SLOT_LABEL[slot]} · 沒有數值加成</small><div class="gear-btns">${body}</div></div></div>`;}
-function gearPanel(h){const s=C.game().state,wl=h.weaponLevel||0,cost=C.game().enhanceCost?.(h.id)||{gold:60+wl*30,ore:6+wl*3},wIt=itemIn(h,'weapon'),hasWeapon=!!h.equipment?.weapon;let reason='',ok=true,btn='強化';
- if(!hasWeapon){ok=false;reason='<span class="no">'+(wIt?'初始武器不能強化：':'還沒有武器：')+'穿上倉庫裡的精鐵武器，或讓獵人買鐵匠鋪的武器</span>';}
+function gearPanel(h){const s=C.game().state,wl=h.weaponLevel||0,cost=C.game().enhanceCost?.(h.id)||{gold:60+wl*30,ore:6+wl*3},wIt=itemIn(h,'weapon'),hasWeapon=!!h.equipment?.weapon,whetstones=s.items?.whetstone||0;let reason='',ok=true,btn='強化';
+ const costEntries=Object.entries(cost).filter(([,v])=>v>0),missingCost=costEntries.filter(([k,v])=>(s[k]||0)<v);
+ if(!hasWeapon){ok=false;reason='<span class="no">'+(wIt?'初始武器不能強化：':'還沒有武器：')+'穿上倉庫裡的精鐵或傳說武器，或讓獵人買鐵匠鋪的武器</span>';}
  else if(wl>=10){ok=false;btn='MAX';reason='<span class="ok">武器已強化到 +10</span>';}
  else if(!s.buildings.enhancement){ok=false;reason='<span class="no">要先建造強化精煉所</span>';}
- else if(s.gold<cost.gold||s.ore<cost.ore){ok=false;reason=need('金幣',s.gold,cost.gold)+' '+need('鐵礦',s.ore,cost.ore);}
+ else if(missingCost.length){ok=false;reason=costEntries.map(([k,v])=>need(k==='gold'?'金幣':(MATERIALS[k]?.name||k),s[k]||0,v)).join(' ');}
  const mBtn=!ok&&h.equipment.weapon&&wl<10&&s.buildings.enhancement?merchantRowBtn('merchantEnhance',h.id,'補料強化',cost):'';
+ const whetBtn=hasWeapon&&wl<10&&whetstones>0?`<button type="button" class="pixel-button z2-rowbtn" data-action="whetstoneHunter" data-id="${h.id}" data-zb="teal" title="消耗 1 顆星輝磨刀石免費強化 +1"><span>磨刀石 +1 (${whetstones})</span></button>`:'';
+ const enhCostLine=hasWeapon&&wl<10?`費用 ${costEntries.map(([k,v])=>k==='gold'?`${C.iconHTML('gold',true)} ${C.fmt(v)}`:`${MATERIALS[k]?.name||k} ${v}`).join(' · ')}`:'';
+ const sets=C.game().activeSetsOf?.(h.id)||[];
+ const setBox=sets.length?`<div class="gear-set-box">${sets.map(st=>{const def=GEAR_SETS[st.setId];return `<div class="gear-set-item" data-grade="${st.rarity}"><b>${C.esc(st.name)}（${st.count}/4）</b><small>${def.bonuses.map(b=>`<span class="${st.count>=b.need?'ok':'dim'}">${b.need}件：${C.esc(b.desc)}</span>`).join(' · ')}</small></div>`;}).join('')}</div>`:'';
  return `<div class="z2-list">`
-  +rowHTML({icon:'swords',name:hasWeapon?`${wIt?wIt.name:'精鐵武器'} +${wl}`:wIt?`${wIt.name}（初始）`:'未裝備武器',tone:hasWeapon?gradeOfLv(wl):'',desc:hasWeapon||!wIt?`攻擊 +${wIt?(wIt.stats&&wIt.stats.atk)||0:7}，每級強化再 +7%`:'初始武器沒有數值加成；精鐵武器 攻擊 +7，可強化',cost:hasWeapon&&wl<10?`費用 ${C.iconHTML('gold',true)} ${C.fmt(cost.gold)} · 鐵礦 ${cost.ore}`:'',reason,btn:btn==='MAX'?'':(mBtn||rowBtn('enhanceHunter',h.id,btn,ok))})
-  +`<p class="gear-hint">裝備可以卸下（放回倉庫）、出售或分解。倉庫有更高階的，獵人會自己花錢換上。</p>`
+  +rowHTML({icon:'swords',name:hasWeapon?`${wIt?wIt.name:'精鐵武器'} +${wl}`:wIt?`${wIt.name}（初始）`:'未裝備武器',tone:hasWeapon?itemGradeTone(wIt):'',desc:hasWeapon||!wIt?`${statLine(wIt)} · 強化每級 +${5+0.5*Math.max(0,(s.buildings?.enhancement||1)-1)}%`:'初始武器沒有數值加成；精鐵或傳說武器可強化至 +10',cost:enhCostLine,reason,btn:(btn==='MAX'?'':(mBtn||rowBtn('enhanceHunter',h.id,btn,ok)))+whetBtn})
+  +setBox
+  +`<p class="gear-hint">裝備可卸下、出售、分解，或用「鍛造秘石」洗鍊詞綴。收集同系列 2／4 件可啟用套裝加成！</p>`
   +EQUIP_SLOTS.map(slot=>gearRow(h,slot)).join('')
   +`</div>`;}
 function rebirthPanel(h){const ready=h.level>=100,maxed=h.rebirths>=20,busy=h.hp<=0?'倒下了，復活後才能轉世':h.task==='dungeon'?'還在地下城裡，先撤退回村才能轉世':h.task==='arena'?'競技場打完才能轉世':'';   // 2026-11-18 跟 reincarnate 的拒絕條件一致,不要顯示「可以轉世」卻按了被拒

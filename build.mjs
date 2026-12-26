@@ -123,12 +123,15 @@ try{assetScript+=`window.PIXEL_ASSETS=window.PIXEL_ASSETS||{};window.PIXEL_ASSET
  {const md=path.join(root,'assets/monsters3'),hd=path.join(root,'assets/heroloom-monsters3');
   const ids=new Set();
   for(const d of [hd,md]){let fsList=[];try{fsList=await fs.readdir(d);}catch{}for(const f of fsList)if(f.endsWith('.json'))ids.add(f.slice(0,-5));}
+  const HERO_MON_FT={idle:0.20,walk:0.09,attack:0.07,hurt:0.10,death:0.10};
   const ms={};
   for(const id of [...ids].sort()){
     const hpng=path.join(hd,id+'.png'),hjson=path.join(hd,id+'.json');
     const useLoom=(await existsFile(hpng))&&(await existsFile(hjson));
     const src=useLoom?hd:md,dest=useLoom?`heroloom-monsters3/${id}.png`:`monsters3/${id}.png`;
-    ms[id]={img:await media(path.join(src,id+'.png'),dest),meta:JSON.parse(await fs.readFile(path.join(src,id+'.json'),'utf8'))};}
+    const meta=JSON.parse(await fs.readFile(path.join(src,id+'.json'),'utf8'));
+    if(meta?.actions){for(const [k,v] of Object.entries(meta.actions)){if(!v||typeof v!=='object')continue;const base=k.replace(/(DownRight|UpRight|DownLeft|UpLeft|Down|Up|Left|Right)$/,'');if(HERO_MON_FT[base]!=null)v.frameTime=HERO_MON_FT[base];}}
+    ms[id]={img:await media(path.join(src,id+'.png'),dest),meta};}
   assetScript+=`window.PIXEL_ASSETS.monsterSheets=${JSON.stringify(ms)};`;}}
 
 // 2026-10-28:PixelLab 生的 UI 零件（assets/ui/,每個 0.3–0.8 KB → 直接內嵌成 data URI）

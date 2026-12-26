@@ -4,7 +4,7 @@
 //            stats:[['品質','稀有'],['道具等級','+3']](右上的標籤／數值列), lines:[['pos'|'neg'|'note', '文字'], …](正面藍／負面紅／備註金) }
 // 用法:import {tipAttr} from './ui-tip.js';  `<button class="…" ${tipAttr({name:'…',lines:[['pos','攻擊 +7']]})}>…</button>`;initTips() 由 pixel-ui.js 啟動一次。
 let tipEl=null,anchor=null,pinned=false,deps={esc:s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),iconHTML:null,setIcons:null};
-const GRADE_NAME={normal:'普通',rare:'稀有',superior:'超級稀有',heroic:'英雄',legendary:'傳說'};
+const GRADE_NAME={normal:'普通',common:'普通',uncommon:'精良',rare:'稀有',superior:'超級稀有',heroic:'英雄',legendary:'傳說',mythic:'神話'};
 const LINE_CLS={pos:'pos',neg:'neg',note:'note'};
 export const tipAttr=spec=>` data-tip="${deps.esc(JSON.stringify(spec))}"`;
 export const tipGradeName=g=>GRADE_NAME[g]||GRADE_NAME.normal;

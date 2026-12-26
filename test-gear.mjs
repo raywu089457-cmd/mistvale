@@ -1,7 +1,8 @@
 // 2026-11-15 裝備物品化測試:目錄完整性、初始套裝、卸下/出售/分解/倉庫、外觀連動、存檔遷移。
 import assert from 'node:assert/strict';
 import { createGame } from './src/pixel-game.js';
-import { EQUIPMENT, CLASS_STARTER, EQUIP_SLOTS, GEAR_SLOTS, CLASSES, MATERIALS, RECIPES, GEAR_DROP, GEAR_SELL_RATE, GEAR_CRAFT_POOL, GEAR_STARTER_POOL, craftWeaponFor, CRAFT_WEAPON_ITEMS, LEGACY_CRAFT_WEAPON } from './src/pixel-data.js';
+import { EQUIPMENT, CLASS_STARTER, EQUIP_SLOTS, GEAR_SLOTS, CLASSES, MATERIALS, RECIPES, GEAR_DROP, GEAR_SELL_RATE, GEAR_CRAFT_POOL, GEAR_STARTER_POOL, craftWeaponFor, CRAFT_WEAPON_ITEMS, LEGACY_CRAFT_WEAPON, GEAR_SETS, GEAR_AFFIXES, GEAR_SUFFIXES, GEAR_QUALITIES, GEAR_BY_RARITY, ADVANCED_CRAFT_SERIES, CONSUMABLES, CONSUMABLE_KEYS, gearItemView, canWield } from './src/pixel-data.js';
+import { skillSlotCd } from './src/pixel-skills.js';
 import { heroloomLook, CLASS_LOOK } from './src/heroloom.js';
 
 let passed = 0;
@@ -223,6 +224,11 @@ eq(g4.state.gearStorage.at(-1).itemId, 'paladin_plate', 'the replaced starter ch
     ok(it.sell > 0 && it.sell < it.price, `${it.id} sell is between 0 and price`);
     if (it.tier === 'starter') {
       eq(it.sell, Math.round(it.price * GEAR_SELL_RATE), `${it.id} starter sell = round(price*0.4)`);
+    } else if (it.tier === 'unique') {
+      ok(typeof it.rarity === 'string' && it.rarity.length > 0, `${it.id} unique has rarity`);
+      if (it.setId) ok(!!GEAR_SETS[it.setId], `${it.id} setId ${it.setId} exists in GEAR_SETS`);
+      if (it.slot === 'weapon') ok(typeof it.wtype === 'string' && it.wtype.length > 0, `${it.id} unique weapon has wtype`);
+      ok(it.sell > materialValue(it.salvage) * 0.75, `${it.id} selling beats salvaging for unique gear`);
     } else {
       const recipe = recipes[it.recipe || it.slot];   // 2026-11-24 精鐵武器五種類型各有自己的配方(it.recipe)
       const value = materialValue(recipe.cost);
@@ -264,6 +270,151 @@ eq(g4.state.gearStorage.at(-1).itemId, 'paladin_plate', 'the replaced starter ch
   ok(src.includes('function grantGear(') && src.includes('state.gearStorage.push(inst)'), 'grantGear puts drops into the village gear warehouse');
   ok(src.includes("rollGearDrop('boss')") && src.includes("rollGearDrop('monster')") && src.includes("rollGearDrop('dungeon')"), 'boss/monster/dungeon drop hooks exist');
   ok(src.includes('GEAR_DROP.quest[state.quest.index]'), 'chapter quests grant their assigned gear');
+}
+
+// ── 11. 2026-12-25 全職業專屬套裝＋原創高自由度散裝＋完整六階金字塔：382 件裝備、42 套裝、18×18 雙詞綴與 5 大進階詞條 ──
+{
+  const uniques = Object.values(EQUIPMENT).filter(it => it.tier === 'unique');
+  ok(Object.keys(EQUIPMENT).length >= 382, `at least 382 total equipment items (got ${Object.keys(EQUIPMENT).length})`);
+  ok(uniques.length >= 329, `at least 329 non-starter non-iron items (got ${uniques.length})`);
+  const iconicStandalones = uniques.filter(it => it.iconic && !it.setId);
+  const allStandalones = uniques.filter(it => !it.setId);
+  ok(iconicStandalones.length >= 30, `at least 30 original iconic standalone pieces (got ${iconicStandalones.length})`);
+  ok(allStandalones.length >= 130, `at least 130 standalone non-set pieces (got ${allStandalones.length})`);
+  // 確保每一件非初始裝備都有實際正向用途（沒有 0 數值廢裝）
+  for (const it of uniques) {
+    const s = it.stats || {};
+    const posPower = (s.atk || 0) + (s.hp || 0) + (s.def || 0)
+      + Object.entries(s).filter(([k, v]) => !['atk', 'hp', 'def'].includes(k) && v > 0).length * 10;
+    ok(posPower > 0, `${it.id} has meaningful positive stats (not junk)`);
+  }
+  ok(Object.keys(GEAR_SETS).length === 42, '42 themed & class gear sets defined');
+  ok(Object.keys(GEAR_AFFIXES).length === 18, '18 gear prefixes defined');
+  ok(Object.keys(GEAR_SUFFIXES).length === 18, '18 gear suffixes defined');
+  ok(Object.keys(GEAR_QUALITIES).length === 6, '6 gear quality tiers defined');
+  ok(ADVANCED_CRAFT_SERIES.length === 5, '5 advanced craft series (bronze/runesteel/mithril/dragonscale/celestial)');
+  ok(CONSUMABLE_KEYS.length === 16, '16 usable consumable items defined');
+  for (const rKey of ['common', 'uncommon', 'rare', 'heroic', 'legendary', 'mythic']) {
+    ok((GEAR_BY_RARITY[rKey] || []).length >= 6, `rarity pool ${rKey} has items (${(GEAR_BY_RARITY[rKey] || []).length})`);
+  }
+  // 每個職業都必須有初階(uncommon)→中階(rare)→高階(heroic)→神話(mythic)四階專屬裝備
+  for (const c of CLASSES) {
+    for (const rar of ['uncommon', 'rare', 'heroic', 'mythic']) {
+      const clsItems = uniques.filter(it => it.classId === c.id && it.rarity === rar);
+      ok(clsItems.length >= 4, `${c.id} has 4+ class-exclusive ${rar} pieces (got ${clsItems.length})`);
+    }
+  }
+
+  const gx = createGame();
+  const berserker = gx.state.hunters.find(h => h.classId === 'berserker');
+  const baseAtk = berserker.attack, baseHp = berserker.maxHp;
+
+  // 穿上神話終極武器（帶品質+星級+雙詞綴）+ 4 件混沌神域套裝 → 驗證所有層次正確疊加
+  gx.state.gearStorage.push(
+    { uid: 'u1', itemId: 'mythic_excalibur', affix: 'fierce', suffix: 'eclipse', quality: 'mythic', stars: 3 },
+    { uid: 'u2', itemId: 'chaos_helm' },
+    { uid: 'u3', itemId: 'chaos_chest' },
+    { uid: 'u4', itemId: 'chaos_legs' },
+    { uid: 'u5', itemId: 'chaos_gloves' },
+  );
+  for (const uid of ['u1', 'u2', 'u3', 'u4', 'u5']) ok(gx.equipFromStorage(berserker.id, uid).ok, `equip unique ${uid}`);
+  ok(berserker.equipment.weapon === true, 'mythic weapon enables enhancement flag');
+  ok(berserker.attack > baseAtk * 3, 'mythic weapon + quality + stars + dual affixes + chaos 4pc boosts attack significantly');
+  ok(berserker.maxHp > baseHp, 'chaos armor raises maxHp');
+  const sets = gx.activeSetsOf(berserker.id);
+  eq(sets.length, 1, '1 active set');
+  eq(sets[0].setId, 'chaos', 'chaos set detected');
+  eq(sets[0].count, 4, '4 pieces worn');
+  eq(sets[0].active.length, 2, 'both 2pc and 4pc bonuses active');
+  const wv = gearItemView(berserker.gear.weapon);
+  eq(wv.affix, 'fierce', 'gearItemView resolves prefix on unique item');
+  eq(wv.suffix, 'eclipse', 'gearItemView resolves suffix on unique item');
+  eq(wv.quality, 'mythic', 'gearItemView resolves quality on unique item');
+  eq(wv.stars, 3, 'gearItemView resolves stars on unique item');
+
+  // 道具製作、全村增益藥劑、星輝磨刀石、升星結晶、鍛造秘石、後綴銘刻卷軸、秘傳鍛造、神話寶箱與圖鑑收集
+  gx.cheat('resources');
+  gx.cheat('buildings');
+  gx.state.dungeon.bestFloor = 50;
+  ok(gx.craftAdvancedGear('celestial_sword').ok, 'craftAdvancedGear unlocks and forges celestial_sword');
+  ok(gx.gearCodexSummary().count >= 1, 'craftAdvancedGear records item in gearCodex');
+
+  ok(gx.craftItem('atk_elixir', 2).ok, 'craft atk_elixir');
+  eq(gx.state.items.atk_elixir, 2, 'atk_elixir stored in state.items');
+  const atkBeforeBuff = berserker.attack;
+  ok(gx.useItem('atk_elixir').ok, 'use atk_elixir activates village buff');
+  ok(gx.state.villageBuffs.atk && gx.state.villageBuffs.atk.left > 0, 'villageBuffs.atk active');
+  ok(berserker.attack > atkBeforeBuff, 'atk_elixir raises hunter attack');
+
+  ok(gx.craftItem('whetstone', 1).ok, 'craft whetstone');
+  ok(gx.useItem('whetstone', berserker.id).ok, 'whetstone enhances mythic weapon');
+  eq(berserker.weaponLevel, 1, 'weaponLevel incremented to +1');
+
+  ok(gx.craftItem('star_stone', 1).ok, 'craft star_stone');
+  ok(gx.starUpGear({ hunterId: berserker.id, slot: 'weapon' }).ok, 'starUpGear raises weapon stars');
+  eq(berserker.gear.weapon.stars, 4, 'weapon stars incremented 3 -> 4');
+
+  ok(gx.craftItem('reforge_stone', 1).ok, 'craft reforge_stone');
+  const rf = gx.reforgeGear({ hunterId: berserker.id, slot: 'helm' });
+  ok(rf.ok && !!berserker.gear.helm.affix, 'reforge_stone assigns prefix to equipped helm');
+
+  ok(gx.craftItem('suffix_scroll', 1).ok, 'craft suffix_scroll');
+  const sf = gx.engraveSuffix({ hunterId: berserker.id, slot: 'helm' });
+  ok(sf.ok && !!berserker.gear.helm.suffix, 'suffix_scroll engraves suffix onto equipped helm');
+
+  ok(gx.craftItem('mythic_chest', 1).ok, 'craft mythic_chest');
+  const beforeStorage = gx.state.gearStorage.length;
+  const openRes = gx.useItem('mythic_chest');
+  ok(openRes.ok && gx.state.gearStorage.length === beforeStorage + 1, 'opening mythic_chest adds gear to warehouse');
+  const dropped = gx.state.gearStorage.at(-1);
+  ok(!!dropped.affix && !!dropped.suffix && !!dropped.quality, 'mythic_chest gear rolls quality + dual affixes');
+
+  ok(gx.craftItem('traveler_chest', 1).ok, 'craft traveler_chest');
+  ok(gx.useItem('traveler_chest').ok, 'open traveler_chest succeeds');
+
+  // 白裝可正常裝備並提供基礎數值（高於 0 數值初始裝），但不會計入稀有圖鑑加成
+  const codexBeforeWhite = gx.gearCodexSummary().count;
+  const archer = gx.state.hunters.find(h => h.classId === 'archer');
+  const archerBaseAtk = archer.attack;
+  gx.state.gearStorage.push({ uid: 'w1', itemId: 'white_bow' });
+  ok(gx.equipFromStorage(archer.id, 'w1').ok, 'equip white_bow');
+  ok(archer.attack > archerBaseAtk, 'white_bow increases archer attack above starter');
+  eq(gx.gearCodexSummary().count, codexBeforeWhite, 'common white gear does not inflate rare gearCodex');
+
+  // 職業專屬防具限制與 5 大進階詞條屬性（cdr, dmgRed, thorns, bossDmg, xpPct）驗證
+  const pal = gx.state.hunters.find(h => h.classId === 'paladin');
+  const sor = gx.state.hunters.find(h => h.classId === 'sorcerer');
+  ok(canWield('cls_pal_4_chest', 'paladin'), 'paladin can wield paladin-exclusive mythic chest');
+  ok(!canWield('cls_pal_4_chest', 'sorcerer'), 'sorcerer cannot wield paladin-exclusive chest');
+  gx.state.gearStorage.push(
+    { uid: 'cp1', itemId: 'cls_pal_4_weapon', affix: 'slayer', suffix: 'chronos' },
+    { uid: 'cp2', itemId: 'cls_pal_4_helm', affix: 'aegis', suffix: 'sage' },
+    { uid: 'cp3', itemId: 'cls_pal_4_chest' },
+    { uid: 'cp4', itemId: 'cls_pal_4_legs' },
+  );
+  ok(!gx.equipFromStorage(sor.id, 'cp3').ok, 'equipFromStorage rejects cross-class exclusive armor');
+  const cdBefore = skillSlotCd(pal, { slot: 0, cd: 12 });
+  for (const uid of ['cp1', 'cp2', 'cp3', 'cp4']) ok(gx.equipFromStorage(pal.id, uid).ok, `paladin equips ${uid}`);
+  ok(pal.cdr > 0.25, 'paladin mythic set + chronos grants high CDR');
+  ok(skillSlotCd(pal, { slot: 0, cd: 12 }) < cdBefore, 'CDR actively reduces skillSlotCd');
+  ok(pal.dmgRed > 0.25, 'paladin mythic set + aegis grants dmgRed');
+  ok(pal.thorns > 0.5, 'paladin mythic set grants thorns');
+  ok(pal.bossDmg > 0.3, 'paladin weapon + slayer grants bossDmg');
+  ok(pal.xpPct >= 0.22, 'sage suffix grants xpPct');
+
+  // Save/load preserves quality, stars, prefix, suffix, items, villageBuffs, and gearCodex
+  const snap = gx.serialize();
+  const gx2 = createGame(snap);
+  const b2 = gx2.state.hunters.find(h => h.id === berserker.id);
+  eq(b2.gear.weapon.affix, 'fierce', 'equipped weapon prefix survives save/load');
+  eq(b2.gear.weapon.suffix, 'eclipse', 'equipped weapon suffix survives save/load');
+  eq(b2.gear.weapon.quality, 'mythic', 'equipped weapon quality survives save/load');
+  eq(b2.gear.weapon.stars, 4, 'equipped weapon stars survive save/load');
+  eq(b2.gear.helm.affix, berserker.gear.helm.affix, 'reforged helm prefix survives save/load');
+  eq(b2.gear.helm.suffix, berserker.gear.helm.suffix, 'engraved helm suffix survives save/load');
+  eq(gx2.state.items.atk_elixir, 1, 'state.items survives save/load');
+  ok(gx2.state.villageBuffs.atk && gx2.state.villageBuffs.atk.left > 0, 'state.villageBuffs survives save/load');
+  ok(gx2.gearCodexSummary().count >= 5, 'gearCodex survives save/load and backfills equipped unique gear');
 }
 
 console.log(`test-gear: ${passed} passed`);

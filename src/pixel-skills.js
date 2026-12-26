@@ -23,7 +23,7 @@ export const SCHOOL_COLORS = Object.freeze({
 export const STATUS_DEFS = Object.freeze({
   bleeding: { id: 'bleeding', name: '流血', fxId: 'status/bleeding', color: '#e45c5c', kind: 'dot', dotAtk: 0.28, maxStacks: 2, desc: '持續流血，每秒受到攻擊力 28% 傷害' },
   burning:  { id: 'burning',  name: '灼燒', fxId: 'status/burning',  color: '#ff9044', kind: 'dot', dotAtk: 0.32, defMult: 0.9, desc: '烈焰燃燒，每秒受到攻擊力 32% 傷害並略降防禦' },
-  poisoned: { id: 'poisoned', name: '中毒', fxId: 'status/poisoned', color: '#7ee068', kind: 'dot', dotHp: 0.025, bossDotHp: 0.006, capAtk: 0.9, desc: '劇毒侵蝕，每秒扣除最大生命 2.5%（首領減弱）' },
+  poisoned: { id: 'poisoned', name: '中毒', fxId: 'status/poisoned', color: '#7ee068', kind: 'dot', dotHp: 0.025, bossDotHp: 0.012, capAtk: 1.0, desc: '劇毒侵蝕，每秒扣除最大生命 2.5%（首領 1.2%）' },
   slowed:   { id: 'slowed',   name: '緩速', fxId: 'status/slowed',   color: '#7fdcff', kind: 'debuff', speedMult: 0.55, atkCdMult: 1.25, bossScale: 0.5, desc: '移速 −45%、攻擊間隔 +25%' },
   frozen:   { id: 'frozen',   name: '冰凍', fxId: 'status/frozen',   color: '#a8f0ff', kind: 'cc', stop: true, shatterBonus: 0.2, bossFallback: 'slowed', desc: '完全凍結無法行動，受重擊碎冰追加 20% 傷害' },
   stunned:  { id: 'stunned',  name: '暈眩', fxId: 'status/stunned',  color: '#ffe26a', kind: 'cc', stop: true, bossScale: 0.5, bossImmuneCd: 10, desc: '無法移動與攻擊' },
@@ -69,7 +69,7 @@ export const SPECS = Object.freeze([
     id: 'paladin_aegis', classId: 'paladin', name: '聖盾守護', school: 'holy', color: '#daaf48',
     tag: '群體聖盾・挑釁・力場', desc: '以團隊減傷聖盾與折射力場守護後排，關鍵時刻化為霸體坦住首領。',
     skills: [
-      { id: 'divine_shield', slot: 0, unlockLv: 0, name: '聖盾祈禱', school: 'holy', fxId: 'holy/divine-shield-iso', kind: 'allyShield', cd: 12, heal: 0.25, shieldDr: 0.3, shieldDur: 4, radius: 4.0, delay: 0.1, lock: 0.7, release: 0.2, shapeTag: '群盾', desc: '回復自身 25% 生命，並替 4 格內友軍套上 4 秒減傷 30% 聖盾。' },
+      { id: 'divine_shield', slot: 0, unlockLv: 0, name: '聖盾祈禱', school: 'holy', fxId: 'holy/divine-shield-iso', kind: 'allyShield', cd: 11, heal: 0.25, shieldDr: 0.3, shieldDur: 5, radius: 4.0, delay: 0.1, lock: 0.7, release: 0.2, shapeTag: '群盾', desc: '回復自身 25% 生命，並替 4 格內友軍套上 5 秒減傷 30% 聖盾。' },
       { id: 'smite_taunt', slot: 1, unlockLv: 2, name: '聖光審判', school: 'holy', fxId: 'holy/smite-iso', kind: 'aoe', cd: 10, mult: 1.65, radius: 1.9, delay: 0.22, lock: 0.7, release: 0.2, tauntRadius: 3.5, shapeTag: '挑釁', desc: '落下光錘造成 165% 傷害，並強制吸引 3.5 格內魔物攻擊自己。' },
       { id: 'force_field', slot: 2, unlockLv: 4, name: '折射力場', school: 'arcane', fxId: 'scifi/force-field-iso', kind: 'selfBuff', cd: 15, rangedDr: 0.5, buffDur: 4, delay: 0.08, lock: 0.6, release: 0.18, trigger: 'nearEnemy', shapeTag: '防禦', desc: '展開 4 秒全方位折射力場，遠程與法術傷害減免 50%。' },
       { id: 'holy_pillar', slot: 3, unlockLv: 5, name: '天罰聖柱', school: 'holy', fxId: 'holy/holy-pillar-iso', kind: 'aoe', cd: 22, mult: 2.6, radius: 2.1, delay: 0.28, lock: 0.9, release: 0.25, selfStatus: 'petrified', selfStatusDur: 4, shapeTag: '終結技', desc: '召喚聖光巨柱轟炸 260% 傷害，並賦予自身 4 秒霸體（減傷 45%）。' },
@@ -79,7 +79,7 @@ export const SPECS = Object.freeze([
     id: 'paladin_crusader', classId: 'paladin', name: '雷錘先鋒', school: 'blade', color: '#f0c65a',
     tag: '荊棘反傷・重錘群暈', desc: '兼具坦度與前排破陣力，靠荊棘聖甲反傷流血、審判巨錘砸暈全場。',
     skills: [
-      { id: 'divine_shield_c', slot: 0, unlockLv: 0, name: '聖盾祈禱', school: 'holy', fxId: 'holy/divine-shield-iso', kind: 'allyShield', cd: 12, heal: 0.2, shieldDr: 0.25, shieldDur: 4, radius: 4.0, delay: 0.1, lock: 0.7, release: 0.2, shapeTag: '群盾', desc: '回復自身 20% 生命，替 4 格內友軍套上 4 秒減傷 25% 聖盾。' },
+      { id: 'divine_shield_c', slot: 0, unlockLv: 0, name: '聖盾祈禱', school: 'holy', fxId: 'holy/divine-shield-iso', kind: 'allyShield', cd: 11, heal: 0.2, shieldDr: 0.25, shieldDur: 5, radius: 4.0, delay: 0.1, lock: 0.7, release: 0.2, shapeTag: '群盾', desc: '回復自身 20% 生命，替 4 格內友軍套上 5 秒減傷 25% 聖盾。' },
       // 2026-11-23/24 長槍橫掃依「武器類型」換招(類型見 pixel-data WEAPON_TYPES / weaponTypeOf;技能 id/格位/冷卻不變,存檔不用遷移)。
       //   2026-11-24 使用者:「聖騎士只能裝備錘 劍類是給狂戰士」→ 聖騎士只會拿錘,這一格只剩震地掃:基底就是震地掃,
       //   byWeaponType 只留 blunt(機制保留,之後聖騎士若多一種武器類型再加一行);沒裝武器/不認得的類型 → 基底 = 也是震地掃。
@@ -125,7 +125,7 @@ export const SPECS = Object.freeze([
       { id: 'lightning_strike', slot: 0, unlockLv: 0, name: '天雷落擊', school: 'storm', fxId: 'lightning/lightning-strike-iso', kind: 'single', cd: 8, mult: 1.85, radius: 1.7, delay: 0.28, lock: 0.7, release: 0.22, status: 'stunned', statusDur: 0.8, shapeTag: '單體', desc: '召喚落雷劈擊目標造成 185% 傷害並短暫暈眩 0.8 秒。' },
       { id: 'charge_up', slot: 1, unlockLv: 2, name: '超載蓄電', school: 'storm', fxId: 'lightning/charge-up-iso', kind: 'selfBuff', cd: 13, chargeBonus: 0.5, buffDur: 5, delay: 0.1, lock: 0.55, release: 0.15, shapeTag: '增益', desc: '聚集雷能 5 秒，下一次技能傷害提高 50% 並必定暴擊。' },
       { id: 'mana_burst', slot: 2, unlockLv: 4, name: '秘法魔爆', school: 'arcane', fxId: 'arcane/mana-burst-iso', kind: 'aoe', cd: 11, mult: 1.65, radius: 2.55, delay: 0.22, lock: 0.7, release: 0.2, knockback: 1.3, shapeTag: '範圍', desc: '釋放高壓雷能震爆 165% 傷害並擊退近身敵人。' },
-      { id: 'chain_lightning', slot: 3, unlockLv: 5, name: '連鎖閃電', school: 'storm', fxId: 'lightning/chain-lightning-iso', kind: 'chain', targets: 5, falloff: 0.85, cd: 18, mult: 2.4, radius: 5.5, delay: 0.2, lock: 0.85, release: 0.24, status: 'stunned', statusDur: 0.8, shapeTag: '連鎖', desc: '電弧自動跳躍最多 5 隻敵人（首擊 240%，每跳 ×0.85）並麻痺暈眩。' },
+      { id: 'chain_lightning', slot: 3, unlockLv: 5, name: '連鎖閃電', school: 'storm', fxId: 'lightning/chain-lightning-iso', kind: 'chain', targets: 5, falloff: 0.92, cd: 18, mult: 2.4, radius: 5.5, delay: 0.2, lock: 0.85, release: 0.24, status: 'stunned', statusDur: 0.8, shapeTag: '連鎖', desc: '電弧自動跳躍最多 5 隻敵人（首擊 240%，每跳 ×0.92）並麻痺暈眩。' },
     ],
   },
   {
@@ -133,8 +133,8 @@ export const SPECS = Object.freeze([
     tag: '追蹤彈幕・時間靜止', desc: '掌控時空與星辰的秘法師，能讓整片戰場時間停滯再降下星雨。',
     skills: [
       { id: 'magic_missile', slot: 0, unlockLv: 0, name: '秘法飛彈', school: 'arcane', fxId: 'projectiles/magic-missile-iso', kind: 'single', cd: 6, mult: 1.5, radius: 2.0, delay: 0.18, lock: 0.55, release: 0.18, shapeTag: '追蹤', desc: '發射必中的秘法追蹤彈，造成 150% 傷害且冷卻極短。' },
-      { id: 'arcane_missiles', slot: 1, unlockLv: 2, name: '奧術彈幕', school: 'arcane', fxId: 'arcane/arcane-missiles-iso', kind: 'multi', targets: 3, cd: 10, mult: 1.15, radius: 6.5, delay: 0.18, lock: 0.7, release: 0.22, shapeTag: '彈幕', desc: '齊射追蹤奧術飛彈，同時打擊 3 個目標各造成 115% 傷害。' },
-      { id: 'time_stop', slot: 2, unlockLv: 4, name: '時間靜止', school: 'arcane', fxId: 'arcane/time-stop-iso', kind: 'timeStop', cd: 18, mult: 0.9, radius: 2.8, delay: 0.18, lock: 0.75, release: 0.2, stopDur: 2.5, vulnBonus: 0.2, shapeTag: '時停', desc: '凍結 2.8 格內時間 2.5 秒：魔物完全定格且承受傷害 +20%。' },
+      { id: 'arcane_missiles', slot: 1, unlockLv: 2, name: '奧術彈幕', school: 'arcane', fxId: 'arcane/arcane-missiles-iso', kind: 'multi', targets: 4, cd: 10, mult: 1.15, radius: 6.5, delay: 0.18, lock: 0.7, release: 0.22, shapeTag: '彈幕', desc: '齊射追蹤奧術飛彈，同時打擊 4 個目標各造成 115% 傷害。' },
+      { id: 'time_stop', slot: 2, unlockLv: 4, name: '時間靜止', school: 'arcane', fxId: 'arcane/time-stop-iso', kind: 'timeStop', cd: 18, mult: 0.9, radius: 2.8, delay: 0.18, lock: 0.75, release: 0.2, stopDur: 2.5, vulnBonus: 0.25, shapeTag: '時停', desc: '凍結 2.8 格內時間 2.5 秒：魔物定格且承受傷害 +25%（首領與競技場亦套用易傷）。' },
       { id: 'star_fall', slot: 3, unlockLv: 5, name: '群星殞落', school: 'arcane', fxId: 'arcane/star-fall-iso', castCircle: true, kind: 'aoe', cd: 23, mult: 3.0, radius: 3.4, delay: 0.4, lock: 0.95, release: 0.3, finisher: true, beat: BEAT_FROST, shapeTag: '終結技', desc: '召喚星雨轟炸 3.4 格區域，造成 300% 毀滅性奧術傷害。' },
     ],
   },
@@ -144,7 +144,7 @@ export const SPECS = Object.freeze([
     id: 'archer_gale', classId: 'archer', name: '嵐風遊俠', school: 'nature', color: '#3fa7a0',
     tag: '箭雨・根鬚定身・貫穿', desc: '結合疾風箭雨與自然根鬚定身，遠程拉打與直線貫穿兼備。',
     skills: [
-      { id: 'gale_volley', slot: 0, unlockLv: 0, name: '疾風箭雨', school: 'nature', fxId: 'nature/leaf-storm-iso', kind: 'multi', targets: 3, cd: 8, mult: 1.3, radius: 3.0, delay: 0.2, lock: 0.8, release: 0.32, impact: 'leaf', galeShots: true, shapeTag: '連射', desc: '捲起落葉疾風同時射出 3 支風箭，各造成 130% 傷害。' },
+      { id: 'gale_volley', slot: 0, unlockLv: 0, name: '疾風箭雨', school: 'nature', fxId: 'nature/leaf-storm-iso', kind: 'multi', targets: 3, cd: 8, mult: 1.3, radius: 3.0, delay: 0.2, lock: 0.8, release: 0.32, impact: 'leaf', galeShots: true, teamHaste: 0.10, teamHasteDur: 4, shapeTag: '連射', desc: '捲起落葉疾風同時射出 3 支風箭，各造成 130% 傷害並賦予隊伍 4 秒攻速 +10%。' },
       { id: 'root_snare', slot: 1, unlockLv: 2, name: '樹根纏繞', school: 'nature', fxId: 'nature/root-snare-iso', kind: 'aoe', cd: 11, mult: 1.35, radius: 1.9, delay: 0.2, lock: 0.65, release: 0.2, impact: 'vine', status: 'slowed', statusDur: 3.0, rootDur: 2.0, shapeTag: '控場', desc: '召喚樹根纏住敵人造成 135% 傷害並定身緩速，拉開安全距離。' },
       { id: 'earth_spike', slot: 2, unlockLv: 4, name: '地刺貫穿', school: 'nature', fxId: 'nature/earth-spike-iso', kind: 'band', band: [4.4, 0.9], cd: 13, mult: 1.75, radius: 4.4, delay: 0.3, lock: 0.75, release: 0.22, impact: 'earth', shapeTag: '直線穿透', desc: '向前方轟出 4.4 格地刺直線帶，穿透整排目標造成 175% 傷害。' },
       { id: 'nature_tornado', slot: 3, unlockLv: 5, name: '自然颶風', school: 'nature', fxId: 'nature/tornado-iso', secondaryFxId: 'nature/boulder-iso', kind: 'aoe', cd: 20, mult: 2.55, radius: 2.4, delay: 0.35, lock: 0.9, release: 0.28, impact: 'stone', status: 'stunned', statusDur: 1.2, shapeTag: '終結技', desc: '捲起風龍捲並砸落巨岩，造成 255% 範圍傷害與 1.2 秒暈眩。' },
@@ -188,8 +188,8 @@ export const SPECS = Object.freeze([
     id: 'priest_light', classId: 'priest', name: '聖光大祭司', school: 'holy', color: '#6df2bd',
     tag: '群補・淨化・戰場復活', desc: '全村最強續航核心，兼具群體補血、驅散負面狀態與戰場直接復活。',
     skills: [
-      { id: 'heal_aoe', slot: 0, unlockLv: 0, name: '暗癒禱言', school: 'holy', fxId: 'holy/heal-aoe-iso', kind: 'allyHeal', singleTarget: true, cd: 10, heal: 0.28, below: 0.9, radius: 3.4, delay: 0.25, lock: 0.7, release: 0.25, shapeTag: '治療', desc: '於傷員腳下展開聖癒環，精準回復最危急隊友 28% 最大生命。' },
-      { id: 'healing_bloom', slot: 1, unlockLv: 2, name: '治癒綻放', school: 'nature', fxId: 'nature/healing-bloom-iso', kind: 'allyHeal', cd: 12, heal: 0.18, cleanse: true, below: 0.96, radius: 3.4, delay: 0.22, lock: 0.7, release: 0.22, shapeTag: '淨化', desc: '綻放自然之花群補 18% 生命，並立即清除範圍內友軍所有負面狀態。' },
+      { id: 'heal_aoe', slot: 0, unlockLv: 0, name: '暗癒禱言', school: 'holy', fxId: 'holy/heal-aoe-iso', kind: 'allyHeal', cd: 10, heal: 0.22, below: 0.9, radius: 3.4, delay: 0.25, lock: 0.7, release: 0.25, shapeTag: '群補', desc: '於傷員腳下展開聖癒環，回復範圍內受傷友軍 22% 最大生命。' },
+      { id: 'healing_bloom', slot: 1, unlockLv: 2, name: '治癒綻放', school: 'nature', fxId: 'nature/healing-bloom-iso', kind: 'allyHeal', cd: 12, heal: 0.18, cleanse: true, teamAtkBonus: 0.12, teamAtkDur: 5, below: 0.96, radius: 3.4, delay: 0.22, lock: 0.7, release: 0.22, shapeTag: '淨化', desc: '綻放自然之花群補 18% 生命、驅散負面狀態，並賦予全隊 5 秒攻擊 +12%。' },
       { id: 'holy_charm', slot: 2, unlockLv: 4, name: '神聖魅語', school: 'holy', fxId: 'holy/smite-iso', kind: 'single', cd: 14, mult: 1.4, radius: 2.0, delay: 0.22, lock: 0.65, release: 0.2, status: 'charmed', statusDur: 2.0, shapeTag: '魅惑', desc: '以聖光威懾目標造成 140% 傷害並魅惑 2 秒，阻止其攻擊隊友。' },
       { id: 'resurrection', slot: 3, unlockLv: 5, name: '聖光復甦', school: 'holy', fxId: 'holy/resurrection-iso', kind: 'revive', cd: 30, heal: 0.35, reviveHp: 0.5, cleanse: true, radius: 4.5, delay: 0.3, lock: 0.95, release: 0.3, shapeTag: '復活', desc: '直接拉起 4.5 格內倒地隊友（回復 50% 血）；無人倒地時全隊大補 35% 並淨化。' },
     ],
@@ -198,7 +198,7 @@ export const SPECS = Object.freeze([
     id: 'priest_shadow', classId: 'priest', name: '暗影神官', school: 'shadow', color: '#b56fd6',
     tag: '詛咒・吸血奶・黑洞聚怪', desc: '光暗雙修的戰術神官，以詛咒削弱敵人、吸血轉補隊友、黑洞聚怪做球。',
     skills: [
-      { id: 'heal_aoe_s', slot: 0, unlockLv: 0, name: '暗癒禱言', school: 'holy', fxId: 'holy/heal-aoe-iso', kind: 'allyHeal', cd: 10, heal: 0.24, below: 0.9, radius: 3.4, delay: 0.25, lock: 0.7, release: 0.25, shapeTag: '群補', desc: '替範圍內受傷友軍回復 24% 生命。' },
+      { id: 'heal_aoe_s', slot: 0, unlockLv: 0, name: '暗癒禱言', school: 'holy', fxId: 'holy/heal-aoe-iso', kind: 'allyHeal', singleTarget: true, cd: 10, heal: 0.26, below: 0.9, radius: 3.4, delay: 0.25, lock: 0.7, release: 0.25, shapeTag: '單補', desc: '精準回復最危急友軍 26% 生命。' },
       { id: 'hex_sigil', slot: 1, unlockLv: 2, name: '厄運咒印', school: 'shadow', fxId: 'shadow/hex-sigil-iso', secondaryFxId: 'shadow/grasping-hands-iso', kind: 'aoe', cd: 11, mult: 1.35, radius: 2.1, delay: 0.35, lock: 0.7, release: 0.22, status: 'cursed', statusDur: 5, rootDur: 1.5, shapeTag: '詛咒', desc: '刻下厄運咒印並召喚鬼手，造成 135% 傷害、定身並降敵攻防 20%（5 秒）。' },
       { id: 'life_steal', slot: 2, unlockLv: 4, name: '生命汲取', school: 'shadow', fxId: 'shadow/life-steal-iso', secondaryFxId: 'shadow/soul-drain-iso', kind: 'aoe', cd: 12, mult: 1.7, radius: 3.55, delay: 0.2, lock: 0.75, release: 0.22, allyLifesteal: 0.6, shapeTag: '吸血奶', desc: '汲取敵方生命造成 170% 傷害，並將 60% 傷害轉為治療最殘血的隊友。' },
       { id: 'black_hole', slot: 3, unlockLv: 5, name: '深淵黑洞', school: 'shadow', fxId: 'shadow/black-hole-iso', secondaryFxId: 'shadow/necro-skulls-iso', kind: 'pull', cd: 24, mult: 2.5, radius: 3.8, delay: 0.35, lock: 0.95, release: 0.28, pullStrength: 2.2, status: 'slowed', statusDur: 3.5, shapeTag: '聚怪', desc: '展開 3.8 格深淵黑洞將周圍魔物拉向中心，造成 250% 傷害並緩速，替隊友做球清場。' },
@@ -269,5 +269,6 @@ export function skillSlotMult(h, sk) {
 export function skillSlotCd(h, sk) {
   let cd = sk.cd || 10;
   if ((h?.rebirths || 0) >= 1 && sk.slot === 3) cd *= 0.85;
+  if (h?.cdr > 0) cd *= (1 - Math.min(0.40, h.cdr));
   return Math.max(2, Math.round(cd * 10) / 10);
 }

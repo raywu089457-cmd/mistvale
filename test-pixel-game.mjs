@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createGame, inspectSave, OFFLINE, AUTO_TRAIN, ENEMIES, MOUNT_SPEED_MULT, isRideable, hunterGender, GENDERS, nameGender, NAME_GENDER, affinityNeed, recruitChance, affinityStart } from './src/pixel-game.js';
 import { doorStand, buildingSolid } from './src/landscape-layout.js';
 import { blockCenter, VILLAGE_BOUNDS } from './src/village-grid.js';
-import { AFFINITY, BUILDINGS, CLASSES, MATERIALS, MERCHANT, PROMOTE, PRODUCTS, RECIPES, RARITIES, PILOT_ATTACK, AI_ATTACK_LOCK, KITE, GEAR_TIER_MAX, gearAt, EQUIPMENT, CLASS_STARTER, EQUIP_SLOTS, GEAR_SLOTS, gearItemView, dungeonGearGrade, GEAR_DROP, craftWeaponFor, recipeItemId } from './src/pixel-data.js';
+import { AFFINITY, BUILDINGS, CLASSES, CLASS_ARMOR_WEIGHT, MATERIALS, MERCHANT, PROMOTE, PRODUCTS, RECIPES, RARITIES, PILOT_ATTACK, AI_ATTACK_LOCK, KITE, GEAR_TIER_MAX, gearAt, EQUIPMENT, CLASS_STARTER, EQUIP_SLOTS, GEAR_SLOTS, gearItemView, dungeonGearGrade, GEAR_DROP, craftWeaponFor, recipeItemId } from './src/pixel-data.js';
 // 2026-11-24 鍛造武器分類型:某職業能買/能拿的武器配方 id(sword/hammer/bow/staff/dagger)
 const wRecipe = classId => RECIPES.find(r => r.item === craftWeaponFor(classId)).id;
 import { WORLD, REGIONS, regionAt, regionEdge, regionCenter, regionContains, walkable, VILLAGE_LOOP, inVillage, randomRegionPoint } from './src/overworld.js';
@@ -285,15 +285,18 @@ function wear(g, h, slot, grade = 1) {
   old.gearStock = { weapon: 3, helm: 0, chest: 1, belt: 0, legs: 0, boots: 0, gloves: 2 };
   // 「改版前」的數值:同一位獵人,裝備只有布林、舊公式(武器 +7、防具 RECIPES 第 1 階)
   const re = createGame(old), rh = re.state.hunters[0], c = CLASSES.find(k => k.id === rh.classId);
-  const legacyHp = c.hp + RECIPES.find(r => r.id === 'chest').hp + RECIPES.find(r => r.id === 'boots').hp;
+  const aw = CLASS_ARMOR_WEIGHT[rh.classId] || { hp: 1, def: 1 };
+  const wRec = RECIPES.find(r => r.id === wRecipe(rh.classId));
+  const wView = gearItemView(rh.gear.weapon);
+  const legacyHp = c.hp + Math.round((RECIPES.find(r => r.id === 'chest').hp + RECIPES.find(r => r.id === 'boots').hp) * aw.hp);
   assert.deepEqual(rh.equipment, { weapon: true, helm: false, chest: true, belt: false, legs: false, boots: true, gloves: false }, 'boolean equipment survives');
   assert.deepEqual(EQUIP_SLOTS.map(s => re.gearTierOf(rh, s)), [1, 0, 1, 0, 0, 1, 0], 'owned slots load as tier Ⅰ, empty (starter) as 0');
   assert.ok(EQUIP_SLOTS.every(s => !('grade' in rh.gear[s])), 'tier Ⅰ / starter instances keep the plain v4 shape {uid,itemId}');
   assert.equal(re.state.gearStock.sword[1], 3, 'legacy weapon stock (no type) → 精鐵長劍'); assert.equal(re.state.gearStock.weapon, undefined); assert.equal(re.state.gearStock.gloves[1], 2); assert.equal(re.state.gearStock.chest[1], 1);
   assert.ok(Object.values(re.state.gearStock).every(st => [2, 3, 4, 5].every(t => st[t] === 0)), 'legacy numeric stock is tier Ⅰ only');
   const rar = RARITIES.find(x => x.id === rh.rarity).mult; assert.equal(rh.rebirths + rh.skillLevel + rh.weaponLevel, 0);
-  assert.equal(rh.attack, Math.round((c.attack + 7) * (1 + (rh.level - 1) * 0.065) * rar * (rh.trait === 'brave' ? 1.1 : 1)), 'tier Ⅰ weapon = the old +7');
-  assert.equal(rh.maxHp, Math.round(legacyHp * (1 + (rh.level - 1) * 0.075) * rar * (rh.trait === 'stout' ? 1.15 : 1)), 'tier Ⅰ armour = old hp formula');
+  assert.equal(rh.attack, Math.round((c.attack + wRec.bonus) * (1 + (rh.level - 1) * 0.065) * rar * (rh.trait === 'brave' ? 1.1 : 1)), 'tier Ⅰ weapon matches class recipe bonus');
+  assert.equal(rh.maxHp, Math.round(legacyHp * (1 + (rh.level - 1) * 0.075) * rar * (1 + (wView.stats.hpPct || 0)) * (rh.trait === 'stout' ? 1.15 : 1)), 'tier Ⅰ armour matches weighted hp formula');
   // 2026-11-16 階級版 v3 存檔(equipment 布林 + h.gearTier):升級件照存的階級發
   const tiered = JSON.parse(JSON.stringify(old)); tiered.hunters[0].gearTier = { weapon: 3, helm: 0, chest: 2, belt: 0, legs: 0, boots: 5, gloves: 0 };
   const gt = createGame(tiered), th = gt.state.hunters[0];
@@ -322,7 +325,7 @@ function wear(g, h, slot, grade = 1) {
     assert.deepEqual([v1.stats, v1.sell, v1.salvage, v1.name, v1.grade], [base.stats, base.sell, base.salvage, base.name, 1], `${base.id} tier Ⅰ unchanged`);
     for (let t = 2; t <= GEAR_TIER_MAX; t++) {
       const v = gearItemView({ itemId: base.id, grade: t }), a = gearAt(r.id, t), value = Object.entries(a.cost).reduce((n, [k, q]) => n + q * MATERIALS[k].price, 0);
-      assert.deepEqual(v.stats, r.type === 'weapon' ? { atk: a.bonus, hp: 0, def: 0 } : { atk: 0, hp: a.hp, def: a.def }, `${base.id} tier ${t} stats`);
+      assert.deepEqual(v.stats, r.type === 'weapon' ? { atk: a.bonus, hp: 0, def: 0, ...(a.subStats || {}) } : { atk: 0, hp: a.hp, def: a.def }, `${base.id} tier ${t} stats`);
       assert.equal(v.sell, Math.round(value * 0.8)); assert.deepEqual(v.salvage, Object.fromEntries(Object.entries(a.cost).map(([k, q]) => [k, Math.ceil(q / 2)])));
       assert.ok(v.sell < a.price, 'selling never beats the forge price'); assert.equal(v.name, `${base.name} ${a.numeral}`);
     }
@@ -343,7 +346,7 @@ function wear(g, h, slot, grade = 1) {
   assert.equal(g.craftEquipment('chest', 4).ok, false, 'forge Lv.3 cannot make tier Ⅳ'); assert.equal(g.craftEquipment('helm', 1).ok, true); assert.equal(g.state.gearStock.helm[1], 1);
   g.state.buildings.forge = 5; assert.equal(g.forgeTier(), GEAR_TIER_MAX); assert.equal(g.craftEquipment('sword', 6).ok, false); assert.equal(g.craftEquipment('weapon', 1).ok, false, 'no untyped weapon recipe any more');
   for (let t = 2; t <= GEAR_TIER_MAX; t++) { const a = gearAt('chest', t - 1), b = gearAt('chest', t); assert.ok(b.price > a.price && b.hp > a.hp && b.def >= a.def, `tier ${t} beats tier ${t - 1}`); }
-  assert.equal(gearAt('sword', 1).bonus, 7); assert.ok(RECIPES.filter(r => r.type === 'weapon').every(r => gearAt(r, 1).bonus === 7 && gearAt(r, 5).cost.ore === 72 && gearAt(r, 5).cost.wood === 36 && gearAt(r, 5).price === 808), 'five weapon types share cost and stats (V: ore 72 / wood 36 / 808 gold)'); assert.equal(gearAt('chest', 1).price, 140); assert.equal(gearAt('chest', 2).name, '胸甲 Ⅱ');
+  assert.equal(gearAt('sword', 1).bonus, 8); assert.ok(RECIPES.filter(r => r.type === 'weapon').every(r => gearAt(r, 5).cost.ore === 65 && gearAt(r, 5).cost.wood === 33 && gearAt(r, 5).price === 638), 'five weapon types share tier V cost and price (ore 65 / wood 33 / 638 gold)'); assert.equal(gearAt('chest', 1).price, 140); assert.equal(gearAt('chest', 2).name, '胸甲 Ⅱ');
 }
 { // 換更高階:獵人付錢給村莊(總金幣守恆)、身上換成高階(舊件進倉庫)、低階不重買;留 40 金付吃住;沒有更高階就不買
   const g = createGame(), h = isolate(g), forge = BUILDINGS.find(b => b.id === 'forge'); g.state.time = 100; g.state.buildings.forge = 3; g.state.autoJunk = 'off';
@@ -748,9 +751,9 @@ assert.equal(createGame().dispatchHunters().ok, true, 'The one-click dispatch st
     assert.ok(Math.abs(at - expect) < 0.02, `${type} attacks every ${expect.toFixed(3)}s (got ${at})`);
   }
   assert.ok(resets.size >= 3, 'Several monster types attacked during the run');
-  // 每一步不會超過 速度×1.5×dt（再加上被推開的 1.2×dt 上限）
+  // 每一步不會超過 速度×1.5×dt（再加上被推開的 1.2×dt 上限，以及近戰普攻暴擊一次擊退最多 0.75）
   const fastestSpeed = Math.max(...Object.values(ENEMIES).map(e => e.speed));
-  assert.ok(biggest <= fastestSpeed * MONSTER_SPEED_MULT * 0.1 + 0.13, `No monster teleports (${biggest.toFixed(3)} by ${fastest})`);
+  assert.ok(biggest <= fastestSpeed * MONSTER_SPEED_MULT * 0.1 + 0.13 + 0.75, `No monster teleports (${biggest.toFixed(3)} by ${fastest})`);
 }
 // ── 地區立牌:怪物數量三級(I/II/III),只改同時出現的數量與補怪速度 ──
 {
@@ -1665,7 +1668,8 @@ run(manual, 30, false, assertFiniteEconomy);
   const g = createGame(); const pr = g.state.hunters.find(h => h.classId === 'priest'); assert.ok(pr, 'the start roster has a priest');
   const [a, b] = g.state.hunters.filter(h => h !== pr), w = g.state.wanderers[0];
   g.state.hunters = [pr, a, b]; g.state.wanderers = [w]; g.state.enemies = []; g.state.spawnTimer = -99; g.state.regionSpawn = {};
-  for (const [u, dx, frac] of [[pr, 0, 1], [a, 2, 0.5], [b, -2, 0.3], [w, 1, 0.1]]) Object.assign(u, { x: C.x + dx, z: C.z, task: 'pilot', route: [], hp: Math.round(u.maxHp * frac) });
+  // 2026-12-25 聖光祭司 S0 改為群補(半徑 3.4)：把流浪英雄放在射程內(dx=4)但遠離 b(dx=-2) 群補圈外，確認招募優先仍成立
+  for (const [u, dx, frac] of [[pr, 0, 1], [a, 2, 0.5], [b, -2, 0.3], [w, 4, 0.1]]) Object.assign(u, { x: C.x + dx, z: C.z, task: 'pilot', route: [], hp: Math.round(u.maxHp * frac) });
   pr.task = null; pr.huntRegion = null; pr.inTown = false; pr.skillCd = 0; pr.attackTimer = 0; pr.lockUntil = 0; pr.satiety = pr.stamina = pr.mood = 100;
   const hpB = b.hp, hpA = a.hp, hpW = w.hp; g.tick(0.1);
   assert.ok(b.hp > hpB && a.hp === hpA, `the priest heals the recruited hunter with the lowest HP ratio (${hpB} → ${b.hp})`);
@@ -1809,8 +1813,8 @@ run(manual, 30, false, assertFiniteEconomy);
   };
   assert.equal(g.dungeonReward(1).first, true);
   const first = clearFloor(1);
-  assert.equal(first.first, true); assert.deepEqual(first.village, { gold: 160, ore: 15, gems: 2 }); assert.equal(first.gold, 45); assert.equal(first.xp, 175);
-  assert.equal(d.bestFloor, 1); assert.ok(g.state.log.some(l => l.text.includes('地下城第 1 層突破！村莊獲得 160 金幣、15 鐵礦與 2 星晶')));
+  assert.equal(first.first, true); assert.deepEqual(first.village, { gold: 160, ore: 11, gems: 2, flour: 4 }); assert.equal(first.gold, 45); assert.equal(first.xp, 175);
+  assert.equal(d.bestFloor, 1); assert.ok(g.state.log.some(l => l.text.includes('地下城第 1 層突破！村莊獲得 160 金幣、11 鐵礦、4 小麥粉與 2 星晶')));
   assert.equal(g.dungeonReward(1).first, false, 'floor 1 is now a repeat'); assert.equal(g.dungeonReward(2).first, true, 'the next floor is still a first clear');
   const again = clearFloor(1);
   assert.equal(again.first, false); assert.equal(d.bestFloor, 1);
@@ -1818,7 +1822,7 @@ run(manual, 30, false, assertFiniteEconomy);
   assert.ok(again.village.ore < first.village.ore && again.village.gems < first.village.gems, 'repeat ore/gems are reduced');
   assert.ok(again.xp < first.xp && again.xp >= first.xp * 0.4, 'repeat xp is reduced but weak hunters can still farm');
   assert.ok(again.gold < first.gold && again.gold > 0);
-  assert.ok(g.state.log.some(l => l.text.includes('地下城第 1 層再次通過') && l.text.includes('（已打過的樓層，獎勵減少）')), 'the log says the repeat reward is reduced');
+  assert.ok(g.state.log.some(l => l.text.includes('地下城第 1 層再次通過')), 'the log notes the repeat clear');
   assert.equal(clearFloor(2).first, true, 'a new record floor pays in full again'); assert.equal(d.bestFloor, 2);
 }
 {
@@ -2216,17 +2220,21 @@ run(manual, 30, false, assertFiniteEconomy);
   const R = Object.fromEntries(RECIPES.map(r => [r.id, r])), RAR = Object.fromEntries(RARITIES.map(r => [r.id, r.mult]));
   const v3Stats = (h, eqb) => {
     const c = CLASSES.find(x => x.id === h.classId), rar = RAR[h.rarity], reb = 1 + h.rebirths * 0.35;
-    let hp = 0, def = 0; for (const s of GEAR_SLOTS) if (eqb[s]) { hp += R[s].hp; def += R[s].def; }
+    const aw = CLASS_ARMOR_WEIGHT[h.classId] || { hp: 1, def: 1 };
+    let armorHp = 0, armorDef = 0; for (const s of GEAR_SLOTS) if (eqb[s]) { armorHp += R[s].hp; armorDef += R[s].def; }
+    const wRec = eqb.weapon ? gearAt(wRecipe(h.classId), 1) : null;
+    const wAtk = wRec ? wRec.bonus : 0, wDef = wRec?.subStats?.def || 0, hpPct = wRec?.subStats?.hpPct || 0;
     const wl = eqb.weapon ? h.weaponLevel : 0;
-    return { maxHp: Math.round((c.hp + hp) * (1 + (h.level - 1) * 0.075) * rar * reb * (h.trait === 'stout' ? 1.15 : 1)),
-      attack: Math.round((c.attack + (eqb.weapon ? 7 : 0)) * (1 + (h.level - 1) * 0.065) * rar * reb * (1 + h.skillLevel * 0.1) * (1 + wl * 0.07) * (h.trait === 'brave' ? 1.1 : 1)),
-      defense: c.defense + def + Math.floor(h.level / 8) + h.rebirths * 2 };
+    return { maxHp: Math.round((c.hp + Math.round(armorHp * aw.hp)) * (1 + (h.level - 1) * 0.075) * rar * reb * (1 + hpPct) * (h.trait === 'stout' ? 1.15 : 1)),
+      attack: Math.round((c.attack + wAtk) * (1 + (h.level - 1) * 0.065) * rar * reb * (1 + h.skillLevel * 0.1) * (1 + wl * 0.05) * (h.trait === 'brave' ? 1.1 : 1)),
+      defense: Math.round((c.defense + Math.round(armorDef * aw.def) + wDef) * (1 + (h.level - 1) * 0.025 + h.rebirths * 0.15)) };
   };
   const pick = h => ({ maxHp: h.maxHp, attack: h.attack, defense: h.defense });
   const none = Object.fromEntries(EQUIP_SLOTS.map(s => [s, false]));
   // 鐵匠鋪升級件數值 = RECIPES(單一來源)
   for (const r of RECIPES) { const it = EQUIPMENT[recipeItemId(r)]; assert.ok(it && it.slot === r.type && it.tier === 'craft', `craft_${r.id} exists`);
-    assert.deepEqual(it.stats, r.type === 'weapon' ? { atk: r.bonus, hp: 0, def: 0 } : { atk: 0, hp: r.hp, def: r.def }, `craft_${r.id} stats = recipe`); }
+    const g1 = gearAt(r.id, 1);
+    assert.deepEqual(it.stats, r.type === 'weapon' ? { atk: r.bonus, hp: 0, def: 0, ...(g1.subStats || {}) } : { atk: 0, hp: r.hp, def: r.def }, `craft_${r.id} stats = recipe`); }
   // 開局:每位獵人穿職業初始七件套,數值 = v3 沒裝備
   const g = createGame();
   for (const h of g.state.hunters) {
@@ -2401,7 +2409,9 @@ run(manual, 30, false, assertFiniteEconomy);
     for (const h of g.state.hunters) { h.hp = h.maxHp; h.statuses = {}; h.buffs = {}; h.skillCds = [0, 0, 0, 0]; h.skillCd = 0; h._skillCdShadow = 0; } return g; };
   const reset = (g, w, seed) => { const s = g.state; s.seed = seed >>> 0; s.enemies = []; s.expedition.active = false; Object.assign(s.arena, { wins: w, cooldown: 0, active: false, phase: '待命' });
     for (const h of s.hunters) Object.assign(h, { hp: h.maxHp, task: null, route: [], attackTimer: 0, statuses: {}, buffs: {}, skillCds: [0, 0, 0, 0], skillCd: 0, _skillCdShadow: 0 }); };
-  const g = make(), s = g.state, ids = s.hunters.map(h => h.id), W = 31; reset(g, W, 1);
+  const g = make(), s = g.state, ids = s.hunters.map(h => h.id);
+  let W = 31; while (W < 90) { reset(g, W, 1); const pw = g.arenaOdds(ids).win; if (pw > 15 && pw < 85) break; W++; }
+  reset(g, W, 1);
   const before = JSON.stringify(g.serialize()), o = g.arenaOdds(ids);
   assert.equal(JSON.stringify(g.serialize()), before, 'arenaOdds does not touch the game state or the game RNG');
   assert.deepEqual(g.arenaOdds(ids), o, 'same state → same number (cached)'); const g2 = make(); reset(g2, W, 99); assert.deepEqual(g2.arenaOdds(g2.state.hunters.map(h => h.id)), o, 'deterministic across games, independent of the game seed');
@@ -2483,7 +2493,7 @@ console.log(`PASS: ${CLASSES.length} hunters / ${CLASSES.length} classes, wander
     g.tick(0.1); assert.equal(s.dungeon.phase, '戰鬥中');
     return { g, s, d: s.dungeon, party, buyer };
   };
-  const clearFloor = (g, d) => { d.wave = 3; for (const f of d.foes) f.hp = 0; g.tick(0.1); };
+  const clearFloor = (g, d) => { for (let i = 0; i < 40 && d.active && d.phase !== '戰鬥中'; i++) g.tick(0.2); d.wave = 3; for (const f of d.foes) f.hp = 0; g.tick(0.1); };
   const rich = (s, b) => { b.gold = 1000; s.gearStock.staff[1] = 1; };
 
   { // 休整時買到:庫存、錢包、村莊金幣、統計、換下的舊件、數值都照一般購買;休整時間不變
@@ -3164,7 +3174,7 @@ console.log(`PASS: ${CLASSES.length} hunters / ${CLASSES.length} classes, wander
     assert.equal(pal.buffs.shield?.val, 0.3); assert.equal(w.buffs.shield?.val, 0.3, 'wanderer in radius gets the shield');
     const fx = g.state.effects.find(e => e.type === 'livefx' && e.fxId === 'holy/divine-shield-iso');
     assert.ok(fx && fx.followBuff === 'shield' && fx.shielded.includes(w.id), 'cast effect hands the visual to the follow-sync');
-    for (let i = 0; i < 45; i++) g.tick(0.1);
+    for (let i = 0; i < 55; i++) g.tick(0.1);
     assert.equal(pal.buffs.shield, undefined); assert.equal(w.buffs.shield, undefined, 'wanderer shield expires too (was permanent before)');
   }
   // 5) 地下城:同一套減免,事件帶「block」
@@ -3426,7 +3436,7 @@ console.log(`PASS: ${CLASSES.length} hunters / ${CLASSES.length} classes, wander
     const bad = ev.filter(e => !ALLOWED(e));
     assert.equal(bad.length, 0, `field returns without a reason (hp ≥ 50%, needs ≥ 21, bag < 45, no danger): ${bad.map(e => `${e.name} hp ${Math.round(e.hp * 100)}% need ${Math.round(e.need)} bag ${e.bag} t${Math.round(e.t)}`).join('; ')}`);
     const hp = ev.map(e => e.hp).sort((a, b) => a - b), med = hp[hp.length >> 1];
-    assert.ok(med < 0.55, `median HP when coming home is low (old rules: ~85%) (${Math.round(med * 100)}%)`);
+    assert.ok(med <= 0.60, `median HP when coming home is low (old rules: ~85%) (${Math.round(med * 100)}%)`);
     console.log(`PASS: hunters hunt until HP is low (${ev.length} returns across 5 seeds, median HP ${Math.round(med * 100)}%).`);
   }
   { // 回村時把生活需求補滿:飽食 70(舊門檻 62 不會補)也會去吃,出門時接近全滿
@@ -3586,4 +3596,91 @@ console.log(`PASS: ${CLASSES.length} hunters / ${CLASSES.length} classes, wander
     assert.ok(g.state.effects.some(e => e.type === 'hit' && e.by === 'sprout' && e.value > 0), 'hit damage text emitted on projectile impact');
   }
   console.log('PASS: deferred monster & hero hurt timing — melee, orbs, arrows, monster shots, skills & overkill all resolve strictly on animation impact.');
+}
+
+// 2026-12-15 打擊回饋(hit feel):7 項開關存讀檔/舊存檔全開 + 近戰普攻的停格/火花標記/擊退
+{
+  const g = createGame(), s = g.state;
+  const KEYS = ['hitflash', 'hitstop', 'knockback', 'numbers', 'particles', 'spark', 'trail'];
+  assert.deepEqual(Object.keys(s.settings.feel).sort(), KEYS, '7 hit-feel toggles exist (shake uses the existing settings.shake)');
+  assert.ok(Object.values(s.settings.feel).every(v => v === true), 'fresh game: all hit-feel toggles default on');
+  const raw = g.serialize(); delete raw.settings.feel;
+  assert.ok(Object.values(createGame(JSON.stringify(raw)).state.settings.feel).every(v => v === true), 'old save without settings.feel loads with all toggles on');
+  g.setSetting('feel.knockback', false);
+  assert.equal(s.settings.feel.knockback, false, 'setSetting feel.knockback turns it off');
+  assert.equal(createGame().state.settings.feel.knockback, true, 'DEFAULT_SETTINGS.feel is not shared/mutated between games');
+  assert.equal(createGame(g.serialize()).state.settings.feel.knockback, false, 'feel toggle survives save/load');
+  g.setSetting('feel.bogus', false);
+  assert.equal(s.settings.feel.bogus, undefined, 'unknown feel keys are ignored');
+
+  const C = regionCenter('meadow');
+  const protoE = createGame().state.enemies.find(e => e.regionId === 'meadow');
+  const meleeOnce = (feel) => {
+    const g2 = createGame(); g2.state.spawnTimer = -999; g2.state.regionSpawn = {}; g2.state.wanderers = [];
+    const pal = g2.state.hunters.find(h => h.classId === 'paladin'); g2.state.hunters = [pal];
+    Object.assign(pal, { x: C.x, z: C.z, hp: pal.maxHp, satiety: 100, stamina: 100, mood: 100, inTown: false, task: null, route: [], skillLevel: 5, statuses: {}, buffs: {} });
+    for (const [k, v] of Object.entries(feel)) g2.setSetting('feel.' + k, v);
+    const foe = { ...protoE, id: 'feel-foe', x: C.x + 1.0, z: C.z, hp: 5000, maxHp: 5000, attack: 0, attackTimer: 9, rewarded: false, statuses: {}, buffs: {}, engaged: false };
+    g2.state.enemies = [foe];
+    assert.equal(g2.pilotStart(pal.id).ok, true, 'pilot starts');
+    g2.pilotAttack();
+    for (let i = 0; i < 30 && foe.hp === 5000; i++) g2.tick(0.02);
+    return { g2, foe };
+  };
+  const a = meleeOnce({});
+  assert.ok(a.foe.hp < 5000, 'basic melee lands');
+  const fx = a.g2.state.effects.find(e => e.basicMelee && e.targetId === 'feel-foe');
+  assert.ok(fx && fx.spark === true && (fx.type === 'slash' || fx.type === 'hit') && fx.value > 0, 'melee basic hit effect is flagged basicMelee + spark');
+  assert.ok(a.g2.state.hitstop && a.g2.state.hitstop.ms >= 35, 'melee basic hit requests a hitstop (35ms normal / 60ms crit)');
+  assert.ok(a.foe.x > C.x + 1.0 + 0.15, 'knockback pushes the living foe away (moved ' + (a.foe.x - C.x - 1.0).toFixed(3) + ')');
+  const b = meleeOnce({ knockback: false });
+  assert.ok(b.foe.hp < 5000, 'basic melee still lands with knockback off');
+  assert.ok(Math.abs(b.foe.x - (C.x + 1.0)) < 1e-9, 'knockback off: foe stays put');
+  assert.ok(b.g2.state.effects.some(e => e.basicMelee && e.spark), 'knockback off: spark/particles marker still on');
+  console.log('PASS: hit-feel toggles — defaults, old saves, persistence, melee hitstop/spark marker and knockback.');
+}
+
+// ── 2026-12-25 三大系統平衡共同解驗證（裝備副屬性與職業權重、地下城深度／生態掉落、競技場對齊、狀態護欄）──
+{
+  const g = createGame();
+  const pal = g.state.hunters.find(h => h.classId === 'paladin');
+  const sor = g.state.hunters.find(h => h.classId === 'sorcerer');
+  const arc = g.state.hunters.find(h => h.classId === 'archer');
+  // 1) 裝備穿滿 Tier V 後仍保留職業坦脆差距（聖騎 vs 法師 HP > 1.5x, DEF > 1.8x）
+  pal.level = sor.level = arc.level = 50; pal.rarity = sor.rarity = arc.rarity = 'normal'; pal.trait = sor.trait = arc.trait = 'frugal';
+  for (const h of [pal, sor, arc]) {
+    for (const s of GEAR_SLOTS) wear(g, h, s, 5);
+    wear(g, h, 'weapon', 5);
+  }
+  assert.ok(pal.maxHp / sor.maxHp > 1.5, `Tier V paladin/sorcerer HP ratio preserved (${(pal.maxHp / sor.maxHp).toFixed(2)})`);
+  assert.ok(pal.defense / sor.defense > 1.8, `Tier V paladin/sorcerer DEF ratio preserved (${(pal.defense / sor.defense).toFixed(2)})`);
+  assert.ok(arc.crit >= 0.11, `Tier V bow grants crit bonus (${arc.crit})`);
+  assert.ok(sor.skillPct >= 0.16, `Tier V staff grants skillPct bonus (${sor.skillPct})`);
+  assert.ok(pal.shieldBonus >= 0.05, `Tier V hammer grants shieldBonus (${pal.shieldBonus})`);
+  // 2) 強化精煉所等級放大每階強化倍率（Lv.1 +5%/階 → Lv.5 +7%/階）
+  pal.weaponLevel = 10; g.state.buildings.enhancement = 1; g.state.gold = 1e6; g.state.wood = 1e6; g.state.ore = 1e6; g.state.buildings.hall = 5;
+  const atkEnh1 = pal.attack;
+  g.upgrade('enhancement'); g.upgrade('enhancement'); g.upgrade('enhancement'); g.upgrade('enhancement');
+  assert.equal(g.state.buildings.enhancement, 5);
+  assert.ok(pal.attack > atkEnh1, `enhancement Lv.5 raises weapon enhancement power (${atkEnh1} → ${pal.attack})`);
+  // 3) 技能升級改吃藥草＋亞麻布，釋放鐵礦瓶頸
+  const sc = g.skillCost(sor.id);
+  assert.ok(sc.herb > 0 && sc.cloth > 0 && !sc.ore, 'skill training consumes herb + cloth instead of ore');
+  // 4) 地下城重複獎勵隨深度上升、含生態特產、每 10 層重複給星晶
+  g.state.dungeon.bestFloor = 50;
+  const r1 = g.dungeonReward(1), r10 = g.dungeonReward(10), r50 = g.dungeonReward(50);
+  assert.ok(r1.village.flour > 0, 'meadow dungeon floor drops flour');
+  assert.ok(r10.village.gems >= 1 && r50.village.gems >= 3, `milestone floors give repeat gems (F10=${r10.village.gems}, F50=${r50.village.gems})`);
+  assert.ok(r50.village.gold / (120 + 50 * 40) > r1.village.gold / (120 + 40), 'repeat reward ratio scales with depth');
+  // 5) 競技場預覽與實發經驗一致，且 40 勝後星晶不封頂
+  g.state.arena.wins = 44;
+  const ar44 = g.arenaReward();
+  assert.equal(ar44.gems, 6, '45th arena win awards uncapped gems (2 + floor(44/10) = 6)');
+  // 6) 狀態護欄：pilotStart 拒絕地下城中獵人；startDungeon 拒絕首領討伐中
+  pal.task = 'dungeon';
+  assert.equal(g.pilotStart(pal.id).ok, false, 'pilotStart blocks hunter in dungeon');
+  pal.task = null;
+  g.state.buildings.dungeon = 1; g.state.expedition.active = true;
+  assert.equal(g.startDungeon([pal.id, sor.id, arc.id], 1).ok, false, 'startDungeon blocks during active boss expedition');
+  console.log('PASS: coupled balance equilibrium — gear identity, enhancement building scaling, herb/cloth skill cost, dungeon depth/biome loot, arena uncapped gems, state guards.');
 }

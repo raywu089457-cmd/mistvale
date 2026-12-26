@@ -914,6 +914,7 @@ export function createWorld(canvas,{onSelect=()=>{},onPlace=()=>{},getState=()=>
     if(!onSrc&&!onDst)return false;
     const spec=basicAttackFxSpec(cls,{craft,crit});
     if(!spec)return false;
+    if(!spec.projectile&&!feelOn('trail'))return false;   // 打擊回饋・刀光軌跡:只擋近戰刀光弧,法球/箭照畫
     const dAim=camDirVec(dx,dz);
     let fxScale=spec.fxScale,tune=liveTuneOf(spec.fxId)*fxScale;
     let rel=worldToFxRel(dAim.x,dAim.z,tune);
@@ -1334,13 +1335,14 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
   let shakeBase=0,shakeMs=0,shakeT=0,shakeX=0,shakeY=0,lastShakeSeq=0;
   let reduceMotion=false;
   try{const mq=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');if(mq){reduceMotion=!!mq.matches;mq.addEventListener?.('change',e=>{reduceMotion=!!e.matches;});}}catch{}
+  const feelOn=k=>state.settings?.feel?.[k]!==false;   // 2026-12-15 打擊回饋開關(舊存檔/沒設定=全開)
   const shakeAllowed=()=>state.settings?.shake!==false&&!reduceMotion;
   // T106:重擊停格(hitstop)。世界端只做一件事:這段毫秒數內整幀不重畫,canvas 停在「打下去」那一格。
   // elapsed、鏡頭 lerp、戰鬥結算都不推進(重畫才推進),恢復後不會補跳;跟震動同一個開關與 reduced-motion。
   let hitStopUntil=0,hitStopSeq=-1,hitStopCount=0,hitStopSkipped=0,hitStopPainted=-1;
   // 2026-11-24:請求可帶 delay(秒,遊戲時間):技能砸地那一刻才震/停格(pixel-game impactFeel)。暫停時不倒數。
   let pendingShake=null,pendingStop=null;
-  const hitStopAllowed=()=>state.settings?.shake!==false&&!reduceMotion;
+  const hitStopAllowed=()=>feelOn('hitstop')&&!reduceMotion;   // 停格有自己的開關,不再跟鏡頭震動綁在一起
   const shakeAmpNow=()=>shakeMs>0?shakeBase*Math.pow(1-Math.min(1,shakeT/shakeMs),2):0;   // 目前的震幅(px,純量;不是 hypot)
   function shake(amp,ms){
     if(!shakeAllowed()||!(amp>0)||!(ms>0)){shakeBase=shakeMs=shakeT=shakeX=shakeY=0;return 0;}
@@ -1987,7 +1989,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
       out.ox+=d.x*3.2*k+Math.sin(hit*95)*.9*k;out.oy+=d.y*1.6*k;out.lean+=d.x*.14*k;
       // 受擊圖是「被右邊打到、往左退」:受擊時一律面向打來的那一側(不然從背後被打會朝攻擊者縮)。
       if(out.pose!=='strike'){out.pose='hurt';if(Math.abs(d.x)>.15)out.face=-d.x;}
-      out.flash=hit<.14?1-hit/.14:0;out.flashColor=isEnemy?'#ffffff':'#ff6a52';}
+      out.flash=feelOn('hitflash')?(hit<.14?1-hit/.14:0):0;out.flashColor=isEnemy?'#ffffff':'#ff6a52';}
     return out;
   }
   // 受擊閃光:同剪影上色(快取),drawSprite/drawAtlasMonster 畫完本體後疊上去。
@@ -2047,12 +2049,14 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
   // HeroLoom 英雄一輪 6 格步幅 ~24 美術 px × (21/30) ÷ 12.73 邏輯 px/格 ≈ 1.42 世界格/輪（2.7 u/s 時約 87ms/格，對齊原始 90ms/格）。
   const gait=new Map();
   const HERO_WALK_STRIDE=1.42;
-  const MON_WALK_STRIDE=1.20;
+  // 魔物走路步幅對齊英雄撥放速度（HERO_SPEED=2.7 / (1.42/6) = 11.41 fps ≈ 87.7 ms/格）：
+  // 魔物全速追擊速度 = ENEMIES[type].speed × MONSTER_SPEED_MULT(1.5)，8 格循環 → stride = 8 × speed × 1.5 / 11.41 ≈ 1.05 × speed。
+  const MON_WALK_STRIDE=1.05;
   const MON_STRIDE_BY_TYPE={
-    birchling:0.95,boar:1.24,boulder:1.15,cactus:1.15,floraspirit:1.0,goat:1.05,
-    icebeetle:1.24,kobold:1.45,mole:1.05,moss:1.15,mummy:1.15,ram:1.15,
-    scorpion:1.5,shroom:0.95,snowhare:1.05,snowman:0.95,sprout:1.4,stag:1.2,
-    treant:1.5,boss:1.5,vine:1.25,wolfman:1.5,yeti:1.05,
+    birchling:0.89,boar:1.58,boulder:0.53,cactus:0.53,floraspirit:1.37,goat:1.47,
+    icebeetle:0.63,kobold:1.16,mole:0.84,moss:0.74,mummy:0.95,ram:1.31,
+    scorpion:1.10,shroom:0.74,snowhare:1.89,snowman:0.79,sprout:0.95,stag:1.58,
+    treant:0.89,boss:0.89,vine:0.65,wolfman:1.63,yeti:0.68,
   };
   function gaitPhase(key,x,z,strideWorld,seed){
     let g=gait.get(key);
@@ -2406,20 +2410,26 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
       ad.mode='strike';
     }
     const vMove=vdir;   // 移動方向(走路列用)
-    if(armed)vdir=ad.dir;
-    else if(winding){
-      // 蓄力:進入時算一次;蓄力中目標走開就跟著換象限(10° 遲滯,不會在邊界上抖)。出手(armed)之後就不再改。
+    const faceWindup=()=>{
       if(ad.mode!=='windup'){ad.mode='windup';ad.dir=moveDir(target.x-h.x,target.z-h.z,ad.dir);}
       else ad.dir=moveDirStable(target.x-h.x,target.z-h.z,ad.dir);
       ad.sx=sideOf(h,target.x,target.z,ad.sx);
       vdir=ad.dir;
-    }else ad.mode='';   // 攻擊結束後「方向不動」:維持出手/走路時鎖定的方向,下一個動作(出手或起步)才重算
+    };
+    if(armed)vdir=ad.dir;
+    else if(winding)faceWindup();
+    else ad.mode='';   // 攻擊結束後「方向不動」:維持出手/走路時鎖定的方向,下一個動作(出手或起步)才重算
     atkDirs.set(h.id,ad);
     const walking=(moving||nowT<walkUntil)&&h.hp>0;   // 有動就播走路(含戰鬥中被推開);停下來 0.18 s 內還算走,免得每幀互換
     {const tg=h.targetId,prev=heroMemo.get(h.id);if(prev&&prev.tg&&prev.tg!==tg&&!(state.enemies||[]).some(e=>e.id===prev.tg&&e.hp>0)&&(state.time||0)-(h.atkAt??-99)<.8)heroMemo.set(h.id,{...prev,tg,cheer:(state.time||0)+.9});else heroMemo.set(h.id,{...prev,tg,cheer:prev?.cheer??-1});}
     const cheering=(state.time||0)<(heroMemo.get(h.id)?.cheer??-1)&&!walking;
     // 出手方向只給攻擊列:armed(0.46 s)比攻擊列長,攻擊列播完就走路的那幾幀要用移動方向(不然會朝攻擊方向「橫著走」)。
     let sp0=sheetPose(h,pose,walking,cheering,vdir);
+    // A new windup can start before the previous attack's direction lock expires.
+    // Keep the lock for actual strike frames; a new windup faces its current target.
+    if(armed&&target&&sp0.pose==='windup'){
+      faceWindup();sp0=sheetPose(h,pose,walking,cheering,vdir);
+    }
     if(vdir!==vMove&&/^walk/.test(sp0.act)){vdir=vMove;sp0=sheetPose(h,pose,walking,cheering,vdir);}
     const sp=noSkip(h,sp0);
     if(/^attack/.test(sp.act))vdir=ad.dir;   // 攻擊列(含 noSkip 把攻擊列播完的那幾格):方向一律是出手/蓄力時鎖的
@@ -2795,9 +2805,21 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
   // 暴擊的白光一閃(只給畫面,不動傷害)
   function pixelFlash(x,y,r,a){if(a<=0)return;g.save();g.globalAlpha=Math.min(.9,.85*a);g.fillStyle='#fff';g.beginPath();g.arc(R(x),R(y),r*scale,0,Math.PI*2);g.fill();g.restore();}
   // 箭矢命中:iso 版 hit-spark(胸口高度,地板火花環貼地)。暴擊同一張表放大 35% + 白光一閃
-  function drawArrowHit(e,age,p){if(age<0)return;
+  function drawArrowHit(e,age,p){if(age<0||!feelOn('spark'))return;
     const crit=e.crit&&!e.skill,cy=p.y-11*scale;
     if(drawHitSpark(age,p.x,p.y,crit?1.35:1)&&age<.1)pixelFlash(p.x,cy,crit?7:4.5,(1-age/.1)*(crit?1:.7));}
+  // 2026-12-15 打擊回饋・命中火花:近戰普攻(slash/hit)打中魔物時畫同一張 iso hit-spark,暴擊放大 35% + 白光一閃
+  function drawMeleeHitSpark(e,age,p){if(!feelOn('spark')||age<0||age>HIT_SPARK.to)return;
+    const crit=!!e.crit,cy=p.y-11*scale;
+    if(drawHitSpark(age,p.x,p.y,crit?1.35:1)&&age<.1)pixelFlash(p.x,cy,crit?7:4.5,(1-age/.1)*(crit?1:.7));}
+  // 2026-12-15 打擊回饋・粒子:每一下近戰命中噴 8 顆(暴擊 12 顆)小火花。亂數由 effect id 決定、不存任何狀態,同一擊每幀位置一致
+  function drawHitParticles(e,age,p){if(!feelOn('particles')||reduceMotion||age<0||age>=.42)return;
+    const h=hash(e.id)>>>0,n=e.crit?12:8,tl=age/.42,ps=p.s||scale,c1=e.crit?'#ffe066':'#fff3d0',c2=e.crit?'#ffb347':'#ffd08a';
+    g.save();
+    for(let i=0;i<n;i++){const r1=((h>>>(i*3))&255)/255,r2=((h>>>(i*5+4))&255)/255,ang=r2*6.2832,spd=(18+r1*30)*ps;
+      const px=p.x+Math.cos(ang)*spd*age,py=p.y-9*ps+Math.sin(ang)*spd*age+70*ps*age*age,a=1-tl*tl,sz=Math.max(1,Math.round((e.crit?2:1.5)*(1-tl*.5)*ps));
+      g.globalAlpha=a;g.fillStyle=tl<.4?c1:c2;g.fillRect(Math.round(px),Math.round(py),sz,sz);}
+    g.restore();}
   const ARROW_VFX_K=0.19;   // pixelfx arrow 表:普攻的箭放大(原本 0.12)
   let arrowLast=null;
   globalThis.__mistvaleArrow=()=>({last:arrowLast});   // 驗收用:弓箭手箭矢的螢幕位置
@@ -2842,11 +2864,12 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
     if(p.behind||occFx){if(e.type==='livefx'&&!e._liveSpawned)spawnLiveEffect(e);return;}
     const s0=scale;if(p.s)scale=p.s;
     try{
-    if(e.type==='livefx'){if(!e._liveSpawned)spawnLiveEffect(e);if(age>=0&&age<1.5&&(e.value||e.text))damageText(e,age,p);g.globalAlpha=1;return;}
+    if(e.type==='livefx'){if(!e._liveSpawned)spawnLiveEffect(e);if(feelOn('numbers')&&age>=0&&age<1.5&&(e.value||e.text))damageText(e,age,p);g.globalAlpha=1;return;}
     if(e.type==='death'){if(age>=0)drawDeath(e,age,p);g.globalAlpha=1;return;}
     if(e.type==='arrow'&&!e.noImpact)drawArrowHit(e,age,p);
+    if((e.type==='slash'||e.type==='hit')&&e.basicMelee&&!e.noImpact){drawMeleeHitSpark(e,age,p);drawHitParticles(e,age,p);}
     if(e.type==='skillName'){if(age>=0&&age<1.1){const a=Math.min(1,(1.1-age)*3);g.globalAlpha=a;textLabel(e.text,p.x,p.y-(30+age*10)*scale,{size:11,color:e.color||'#bdf4ff'});g.globalAlpha=1;}return;}
-    if(age>=0&&age<1.5&&(e.value||e.text)&&!e.noImpact)damageText(e,age,p);
+    if(feelOn('numbers')&&age>=0&&age<1.5&&(e.value||e.text)&&!e.noImpact)damageText(e,age,p);
     g.globalAlpha=1;
     }finally{scale=s0;}
   }
@@ -2909,6 +2932,8 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
   globalThis.__mistvaleShake=()=>({x:+shakeX.toFixed(3),y:+shakeY.toFixed(3),amp:+shakeAmpNow().toFixed(3)});
   // T106:驗收用 —— 停格狀態(次數、被跳過的重畫幀數、還剩幾毫秒)。
   globalThis.__mistvaleHitstop=()=>({seq:hitStopSeq,count:hitStopCount,skipped:hitStopSkipped,frozen:performance.now()<hitStopUntil,left:+Math.max(0,hitStopUntil-performance.now()).toFixed(1)});
+  // 2026-12-15 驗收用:目前 8 項打擊回饋的開關狀態
+  globalThis.__mistvaleFeel=()=>{const s=state.settings||{};return{shake:s.shake!==false,hitstop:s.feel?.hitstop!==false,hitflash:s.feel?.hitflash!==false,knockback:s.feel?.knockback!==false,spark:s.feel?.spark!==false,particles:s.feel?.particles!==false,trail:s.feel?.trail!==false,numbers:s.feel?.numbers!==false};};
   globalThis.__mistvaleHD2D=()=>hd2d?hd2d.stats():{mode:glr?'gl2d':'2d'};
   globalThis.__mistvaleMesh3D=v=>hd2d?(v===undefined?hd2d.meshStats():hd2d.setMesh3D(v)):null;   // 除錯/效能對照:開關真 3D 建築與物件(關掉 = 回到立牌)
   globalThis.__mistvaleCW=v=>{if(!hd2d)return null;if(v===undefined)return hd2d.cwStats();if(typeof v==='boolean'){hd2d.setCinderwatch(v);render();return hd2d.cwStats();}if(v&&typeof v==='object'){const st=hd2d.setCwOptions(v);render();return st;}return hd2d.cwStats();};

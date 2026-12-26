@@ -4,7 +4,7 @@ import {WORLD,REGIONS,RING_ORDER,walkable,inVillage,regionAt,regionContains,regi
 import {VILLAGE_BOUNDS,EXITS,blockAt,BUILDING_NUDGE,BUILDING_SLOTS,blockCenter,BLOCK_PLAN,rectOnMainRoad,onMainRoad,legacyBlockIndex} from './village-grid.js';
 import {wildProps,signProps,villageProps,createPropIndex,UNIT_R} from './world-props.js';
 import {sfx} from './sfx.js';
-import { SKILLS, BUILDINGS, CLASSES, RARITIES, PROMOTE, TRAITS, AFFINITY, MATERIALS, PRODUCTS, RECIPES, GEAR_SLOTS, EQUIP_SLOTS, GEAR_TIERS, GEAR_TIER_MAX, gearAt, DIFFICULTIES, CAMP, HUNT_ZONE, PILOT_ATTACK, PILOT_ORB, MERCHANT, TRADE_RESERVE, AI_ATTACK_LOCK, KITE, PROVOKE, MONSTER_RANGED, LEGACY_LAYOUT_V14, LEGACY_LAYOUT_V15, LEGACY_LAYOUT_V16, ART_LAYOUT_HISTORY, REGION_DENSITY, DEFAULT_REGION_DENSITY, MONSTER_POP, MONSTER_SPEED_MULT, MONSTER_ATTACK_RATE, EQUIPMENT, CLASS_STARTER, GEAR_DROP, gearItemView, gearGradeOf, dungeonGearGrade, recipeItemId, recipesForSlot, canWield, migrateGearId, craftWeaponFor, LEGACY_CRAFT_WEAPON, CRAFT_WEAPON_ITEMS, CLASS_WEAPON_TYPES, WEAPON_TYPES, academySkillMult, REALTIME } from './pixel-data.js';
+import { SKILLS, BUILDINGS, CLASSES, RARITIES, PROMOTE, TRAITS, AFFINITY, MATERIALS, PRODUCTS, RECIPES, GEAR_SLOTS, EQUIP_SLOTS, GEAR_TIERS, GEAR_TIER_MAX, CLASS_ARMOR_WEIGHT, gearAt, DIFFICULTIES, CAMP, HUNT_ZONE, PILOT_ATTACK, PILOT_ORB, MERCHANT, TRADE_RESERVE, AI_ATTACK_LOCK, KITE, PROVOKE, MONSTER_RANGED, LEGACY_LAYOUT_V14, LEGACY_LAYOUT_V15, LEGACY_LAYOUT_V16, ART_LAYOUT_HISTORY, REGION_DENSITY, DEFAULT_REGION_DENSITY, MONSTER_POP, MONSTER_SPEED_MULT, MONSTER_ATTACK_RATE, EQUIPMENT, CLASS_STARTER, GEAR_DROP, gearItemView, gearGradeOf, dungeonGearGrade, recipeItemId, recipesForSlot, canWield, migrateGearId, craftWeaponFor, LEGACY_CRAFT_WEAPON, CRAFT_WEAPON_ITEMS, CLASS_WEAPON_TYPES, WEAPON_TYPES, academySkillMult, REALTIME, GEAR_SETS, GEAR_AFFIXES, GEAR_AFFIX_KEYS, GEAR_UNIQUE_BY_BIOME, GEAR_RELIC_WEAPONS, GEAR_BY_RARITY, GEAR_CHEST_POOLS, CONSUMABLES, CONSUMABLE_KEYS, ADVANCED_CRAFT_SERIES, GEAR_QUALITIES, GEAR_QUALITY_KEYS, GEAR_STAR_MAX, GEAR_SUFFIXES, GEAR_SUFFIX_KEYS } from './pixel-data.js';
 import { SPECS, SPEC_BY_ID, STATUS_DEFS, SPEC_SWITCH_LV, SCHOOL_COLORS, defaultSpecOf, specsOf, specOf, unlockedSkills, heroSkills, skillSlotMult as skillSlotMultBase, skillSlotCd, heroWeaponType } from './pixel-skills.js';
 
 // 村莊版面版本:3 = 2026-10-19 緊湊棋盤,4 = 2026-11-28 十字大街,5 = 2026-11-28 圍欄外擴＋全建地四面環路(讀檔時 ≤4 的存檔照街區編號搬到新建地,見 migrateLayoutV3)
@@ -39,24 +39,84 @@ const GEAR_ONE_OFF = new Set(['gearSold', 'gearUpgrades', 'gearIncome', 'autoJun
 // weapon = 是否穿著鐵匠鋪武器:只有這時武器強化(weaponLevel)才生效,跟 v3「沒買武器就不能強化」相同。
 const EQUIP = mapById(Object.values(EQUIPMENT));
 const gearItemOf = inst => (inst && EQUIP[inst.itemId] ? gearItemView(inst) : null);
-// 獵人某一格的鐵匠鋪升級件階級:0 = 沒有升級件(空格或初始件);沒有 h.gear 的暫時物件看 equipment 布林值(= 第 1 階)。
+// 獵人某一格的裝備階級:0 = 沒有升級件(空格或初始件);
+// 白裝(common) = 0.5、非套裝綠裝(uncommon) = 1.5、非套裝藍裝(rare) = 2.5，獵人會自動往更高階換裝;
+// 套裝件與藍紫/史詩/傳說/神話裝備視作 GEAR_TIER_MAX + 1，永不被鐵匠鋪精鐵覆蓋。
 function gearTierOf(h, slot) {
   if (!h) return 0;
-  if (h.gear) { const it = gearItemOf(h.gear[slot]); return it && it.tier === 'craft' ? it.grade || 1 : 0; }
+  if (h.gear) {
+    const it = gearItemOf(h.gear[slot]);
+    if (!it) return 0;
+    if (it.tier === 'unique') {
+      if (it.setId || it.iconic) return GEAR_TIER_MAX + 1;
+      if (it.rarity === 'common') return 0.5;
+      if (it.rarity === 'uncommon') return 1.5;
+      if (it.rarity === 'rare') return 2.5;
+      return GEAR_TIER_MAX + 1;
+    }
+    return it.tier === 'craft' ? it.grade || 1 : 0;
+  }
   return h.equipment?.[slot] === true ? 1 : 0;
 }
-function gearBonus(h) {
-  let atk = 0, hp = 0, def = 0, weapon = false;
+function activeSetsFor(h) {
+  const counts = {};
   const g = h && h.gear;
   if (g) {
-    for (const slot of EQUIP_SLOTS) { const it = gearItemOf(g[slot]); if (it) { atk += it.stats.atk || 0; hp += it.stats.hp || 0; def += it.stats.def || 0; } }
-    weapon = gearItemOf(g.weapon)?.tier === 'craft';
+    for (const slot of EQUIP_SLOTS) {
+      const it = gearItemOf(g[slot]);
+      if (it && it.setId && GEAR_SETS[it.setId]) counts[it.setId] = (counts[it.setId] || 0) + 1;
+    }
+  }
+  const out = [];
+  for (const [setId, count] of Object.entries(counts)) {
+    const def = GEAR_SETS[setId];
+    const active = def.bonuses.filter(b => count >= b.need);
+    out.push({ setId, name: def.name, rarity: def.rarity, count, active });
+  }
+  return out;
+}
+function gearBonus(h) {
+  let atk = 0, armorHp = 0, armorDef = 0, weaponDef = 0, hpPct = 0, atkPct = 0, crit = 0, critDmg = 0, skillPct = 0, healPct = 0, shieldBonus = 0, atkSpd = 0, lifesteal = 0, goldPct = 0, cdr = 0, dmgRed = 0, thorns = 0, bossDmg = 0, xpPct = 0, weapon = false;
+  const g = h && h.gear;
+  if (g) {
+    for (const slot of EQUIP_SLOTS) {
+      const it = gearItemOf(g[slot]); if (!it) continue;
+      const st = it.stats || {};
+      atk += st.atk || 0;
+      hpPct += st.hpPct || 0; atkPct += st.atkPct || 0;
+      crit += st.crit || 0; critDmg += st.critDmg || 0;
+      skillPct += st.skillPct || 0; healPct += st.healPct || 0;
+      shieldBonus += st.shieldBonus || 0; atkSpd += st.atkSpd || 0;
+      lifesteal += st.lifesteal || 0; goldPct += st.goldPct || 0;
+      cdr += st.cdr || 0; dmgRed += st.dmgRed || 0; thorns += st.thorns || 0; bossDmg += st.bossDmg || 0; xpPct += st.xpPct || 0;
+      if (slot === 'weapon') {
+        weaponDef += st.def || 0;
+      } else {
+        armorHp += st.hp || 0; armorDef += st.def || 0;
+      }
+    }
+    for (const s of activeSetsFor(h)) {
+      for (const b of s.active) {
+        const st = b.stats || {};
+        atk += st.atk || 0; armorHp += st.hp || 0; weaponDef += st.def || 0;
+        hpPct += st.hpPct || 0; atkPct += st.atkPct || 0;
+        crit += st.crit || 0; critDmg += st.critDmg || 0;
+        skillPct += st.skillPct || 0; healPct += st.healPct || 0;
+        shieldBonus += st.shieldBonus || 0; atkSpd += st.atkSpd || 0;
+        lifesteal += st.lifesteal || 0; goldPct += st.goldPct || 0;
+        cdr += st.cdr || 0; dmgRed += st.dmgRed || 0; thorns += st.thorns || 0; bossDmg += st.bossDmg || 0; xpPct += st.xpPct || 0;
+      }
+    }
+    const wTier = gearItemOf(g.weapon)?.tier;
+    weapon = wTier === 'craft' || wTier === 'unique';
   } else {
     const eq = (h && h.equipment) || {}, legacyArmor = eq.armor === true;
-    if (eq.weapon === true) { atk += RECIPE.sword.bonus; weapon = true; }   // 五種精鐵武器的攻擊相同
-    for (const slot of GEAR_SLOTS) if (eq[slot] === true || legacyArmor) { hp += RECIPE[slot].hp || 0; def += RECIPE[slot].def || 0; }
+    if (eq.weapon === true) { atk += RECIPE.sword.bonus; weapon = true; }
+    for (const slot of GEAR_SLOTS) if (eq[slot] === true || legacyArmor) { armorHp += RECIPE[slot].hp || 0; armorDef += RECIPE[slot].def || 0; }
   }
-  return { atk, hp, def, weapon };
+  const aw = CLASS_ARMOR_WEIGHT[h?.classId] || { hp: 1, def: 1 };
+  const hp = Math.round(armorHp * aw.hp), def = Math.round(armorDef * aw.def) + weaponDef;
+  return { atk, hp, def, hpPct, atkPct, crit, critDmg, skillPct, healPct, shieldBonus, atkSpd, lifesteal, goldPct, cdr, dmgRed, thorns, bossDmg, xpPct, weapon };
 }
 const RESOURCE_KEYS = ['gold', 'wood', 'ore', 'herb', 'cloth', 'flour', 'leather', 'gems'];
 // 建築升級成本每級的倍率。2026-11-16:1.6 → 1.75(progression-sim 14 天:加了行商與服務漲價後,1.6 會在第 14 天就把全村升滿 70/70)。
@@ -271,7 +331,11 @@ function sanitizeAffLast(v, now, oldDay) {
 }
 
 // 2026-11-26 拿掉日夜:「夜晚變暗」(night)設定一起拿掉;舊存檔的 settings.night 讀檔時直接丟掉
-const DEFAULT_SETTINGS = { quality: 'high', dpr: 'auto', fps: 30, shadows: true, shake: true, dither: false, cwMode: true, camPitch: 32.1, dof: 100, uiScale: 'auto', pilotNoCd: false };   // camPitch = 3D 鏡頭俯仰(度,13~68;預設 32.1° = 0.56 rad);dof = 景深強度 %(0 關,100 = 原本強度,最多 125);cwMode = Cinderwatch 實驗渲染管線
+// 2026-12-15 打擊回饋:8 項可各自開關(鏡頭震動沿用 settings.shake,其餘 7 項在 settings.feel);舊存檔沒有 feel 一律全開
+const FEEL_KEYS = ['hitstop', 'hitflash', 'knockback', 'spark', 'particles', 'trail', 'numbers'];
+const DEFAULT_FEEL = { hitstop: true, hitflash: true, knockback: true, spark: true, particles: true, trail: true, numbers: true };
+function normalizeFeel(raw) { const f = { ...DEFAULT_FEEL }; if (raw && typeof raw === 'object') for (const k of FEEL_KEYS) if (typeof raw[k] === 'boolean') f[k] = raw[k]; return f; }
+const DEFAULT_SETTINGS = { quality: 'high', dpr: 'auto', fps: 30, shadows: true, shake: true, dither: false, cwMode: true, camPitch: 32.1, dof: 100, uiScale: 'auto', pilotNoCd: false, feel: { ...DEFAULT_FEEL } };   // camPitch = 3D 鏡頭俯仰(度,13~68;預設 32.1° = 0.56 rad);dof = 景深強度 %(0 關,100 = 原本強度,最多 125);cwMode = Cinderwatch 實驗渲染管線
 // Additional dynamic counter keys written during gameplay that are not initialized in fresh().
 const EXTRA_COUNT_KEYS = ['autoJunk', 'autoJunkGold', 'gemsBought', 'gemsBoughtGold', 'matSold', 'matSoldGold', 'merchantBuys', 'promoted', 'skills', 'tradeGold', 'wandererPurchases', 'recruitDeclined'];
 // Legacy class IDs removed on 2026-10-24 (ranger/witchhunter -> archer) and 2026-11-22 (traveler -> berserker).
@@ -358,6 +422,7 @@ function normalizeSettings(raw) {
     if (Number.isFinite(raw.dof)) s.dof = Math.round(Math.max(0, Math.min(125, raw.dof)));
     if (raw.uiScale === 'auto') s.uiScale = 'auto'; else if (Number.isFinite(raw.uiScale)) s.uiScale = [1, 1.15, 1.3, 1.5].reduce((a, b) => Math.abs(b - raw.uiScale) < Math.abs(a - raw.uiScale) ? b : a);   /* 2026-11-11:介面只放大不縮小,舊的 0.75/0.85 落到 1 */   // '自動' 或級距(0.75/0.85/1/1.15/1.3/1.5)；舊存檔的數字(0.95、1.4…)夾到最近級距，其他一律 'auto'
   }
+  s.feel = normalizeFeel(raw && typeof raw === 'object' ? raw.feel : null);   // 新物件,不共用 DEFAULT_SETTINGS.feel
   return s;
 }
 // opts.now:真實時間的時鐘(回傳毫秒,預設 Date.now)。2026-11-26 起「隔天」類規則(流浪英雄補人、婉拒冷卻、好感度上次變化的時間)
@@ -366,8 +431,8 @@ export function createGame(saved = null, opts = {}) {
   const state = {};
   let clock = typeof opts?.now === 'function' ? opts.now : () => Date.now();
   const realNow = () => { const v = Number(clock()); return Number.isFinite(v) ? v : Date.now(); };
-  // 2026-11-24 學院等級加成(C3):所有技能傷害倍率都經過這一個入口(地圖、地下城、競技場、預估共用);流浪英雄不算。
-  const skillSlotMult = (h, sk) => skillSlotMultBase(h, sk) * ((state.wanderers || []).includes(h) ? 1 : academySkillMult(state.buildings?.academy));
+  // 2026-11-24 學院等級加成(C3) + 2026-12-25 武器法杖技能增傷(skillPct):所有技能傷害倍率都經過這一個入口(地圖、地下城、競技場、預估共用)。
+  const skillSlotMult = (h, sk) => skillSlotMultBase(h, sk) * ((state.wanderers || []).includes(h) ? 1 : academySkillMult(state.buildings?.academy)) * (1 + (h?.skillPct || 0));
   let rects = [], roads = [], ponds = [], nav = { nodes: [], edges: [], thru: null }, vnav = null;
   // 地圖物件的碰撞(src/world-props.js 是唯一來源):野外物件與地區立牌固定不變(建一次),村裡的物件跟著建築位置重建(rebuildNavigation)。
   const wildIndex = createPropIndex([...wildProps(), ...signProps()]);
@@ -396,7 +461,9 @@ export function createGame(saved = null, opts = {}) {
   // 所以暴擊從來不會發生——暴擊傷害字、crit-spray 粒子、暴擊音效、鏡頭震動的暴擊格、T106 的停格全是死碼。
   // 補上真正的骰子:15% 機率 1.5 倍傷害(平均輸出 +7.5%)。
   const CRIT_CHANCE = 0.15, CRIT_MULT = 1.5;
-  const rollCrit = () => random() < CRIT_CHANCE;
+  const heroCrit = h => Math.min(0.75, CRIT_CHANCE + (h?.crit || 0));
+  const heroCritMult = h => CRIT_MULT + (h?.critDmg || 0);
+  const rollCrit = (h = null, rnd = random) => rnd() < heroCrit(h);
   // 2026-11-24:技能自帶的打擊感(sk.impactFeel = { amp: 震動 px, ms: 震動毫秒, stop: 停格毫秒 }),排在命中那一刻(delay 秒後,世界端倒數)。
   // 只給畫面用(state.shake / state.hitstop 不存檔),不動傷害與時序。同一 tick 已有更大的震動/停格就不蓋掉。
   function impactFeel(f, delay = 0) {
@@ -421,8 +488,8 @@ export function createGame(saved = null, opts = {}) {
     }
     // T106:重擊的停格請求(hitstop)。和震動用同一張事件表:技能命中/王打中獵人 90ms、暴擊 60ms,普通命中不停。
     // 只給畫面用——世界端只是「這幾毫秒不重畫」,state.time 與傷害結算照常,戰鬥時序與平衡不變。
-    const hsMs = amp >= 3.5 ? 90 : amp === 2 ? 60 : 0;
-    if (hsMs > 0 && !(state.hitstop && state.hitstop.t === state.time)) state.hitstop = { ms: hsMs, seq: (state.hitstop?.seq || 0) + 1, t: state.time };
+    const hsMs = amp >= 3.5 ? 90 : amp === 2 ? 60 : extra.basicMelee && extra.value > 0 ? 35 : 0;   // 2026-12-15 近戰普攻也給短停格 35ms;暴擊 60ms/技能 90ms 不變
+    if (hsMs > (state.hitstop && state.hitstop.t === state.time ? state.hitstop.ms : 0)) state.hitstop = { ms: hsMs, seq: (state.hitstop?.seq || 0) + 1, t: state.time };   // 同一 tick 取最大的,不被先結算的小停格蓋掉
     // T105:命中音效。用和震動同一張事件表,只挑有份量的:(暴擊)>命中>技能>治療>金幣>升級>倒地。
     // 音效完全在畫面層(node 測試沒有 AudioContext 時 sfx 自己跳過),不動傷害與戰鬥時序。
     if (!extra.noImpact && (extra.value > 0 || extra.crit || extra.healSfx || type === 'heal' || type === 'loot' || type === 'level' || type === 'death')) {
@@ -812,31 +879,106 @@ export function createGame(saved = null, opts = {}) {
     return true;
   }
 
+  function villageBuffVal(key) {
+    const b = state.villageBuffs && state.villageBuffs[key];
+    return b && b.left > 0 ? b : null;
+  }
+  // 裝備圖鑑只收錄「稀有(藍)以上」或「套裝件」（白裝與非套裝綠裝不計入，避免開局隨手掉就白拿滿額圖鑑加成）
+  const isCodexItem = it => !!(it && it.tier === 'unique' && (it.setId || !['common', 'uncommon'].includes(it.rarity)));
+  const UNIQUE_GEAR_IDS = Object.values(EQUIPMENT).filter(isCodexItem).map(it => it.id);
+  function gearCodexBonus() {
+    const n = state.gearCodex ? Object.keys(state.gearCodex).length : 0;
+    return Math.min(0.30, Math.floor(n / 5) * 0.02);   // 每收集 5 件不同稀有／套裝／神鑄裝備：全村獵人攻擊與生命 +2%，上限 +30%
+  }
+  function recordGearCodex(itemId) {
+    if (!itemId || !isCodexItem(EQUIP[itemId])) return false;
+    state.gearCodex ??= {};
+    if (state.gearCodex[itemId]) return false;
+    const prevBonus = gearCodexBonus();
+    state.gearCodex[itemId] = true;
+    const nextBonus = gearCodexBonus();
+    if (nextBonus > prevBonus) {
+      for (const h of state.hunters) updateStats(h, true);
+      log(`裝備圖鑑達成 ${Object.keys(state.gearCodex).length} 件！全體獵人永久攻擊與生命 +${Math.round(nextBonus * 100)}%。`, 'success');
+    }
+    return true;
+  }
   function updateStats(h, preserveRatio = false) {
     const ratio = h.maxHp > 0 ? clamp(h.hp / h.maxHp, 0, 1) : 1;
     const c = CLASS[h.classId], rarity = RARITY[h.rarity].mult, rebirth = 1 + h.rebirths * 0.35;
-    // 裝備數值由穿在身上的物品加總(gearBonus):初始套裝 0 數值,鐵匠鋪升級件 = RECIPES 數值(全套 生命 +50、防禦 +10、攻擊 +7)。
-    // 武器強化倍率只在穿著鐵匠鋪武器時生效(v3 也是「沒武器就是 +0」)。
+    // 2026-12-25 平衡共同解 + 主題套裝/雙詞綴/品質/升星/圖鑑收集/全村增益藥劑
     const bonus = gearBonus(h), weaponLevel = bonus.weapon ? h.weaponLevel || 0 : 0;
-    h.maxHp = Math.round((c.hp + bonus.hp) * (1 + (h.level - 1) * 0.075) * rarity * rebirth * (h.trait === 'stout' ? 1.15 : 1));
-    h.attack = Math.round((c.attack + bonus.atk) * (1 + (h.level - 1) * 0.065) * rarity * rebirth * (1 + h.skillLevel * 0.1) * (1 + weaponLevel * 0.07) * (h.trait === 'brave' ? 1.1 : 1));
-    h.defense = c.defense + bonus.def + Math.floor(h.level / 8) + h.rebirths * 2;
-    h.range = Math.max(c.range, 1.75); h.speed = c.speed;  // 近戰距離配合角色圖寬(21/28–33 世界像素),不然兩邊疊成一團
+    const enhPerLv = 0.05 + 0.005 * Math.max(0, (state.buildings?.enhancement || 1) - 1);
+    const codexPct = gearCodexBonus();
+    const vbAtk = villageBuffVal('atk')?.val || 0;
+    const vbDef = villageBuffVal('def')?.val || 0;
+    const vbHpPct = villageBuffVal('def')?.hpPct || 0;
+    const vbSwift = villageBuffVal('swift')?.val || 0;
+    const vbCrit = villageBuffVal('swift')?.crit || 0;
+    h.maxHp = Math.round((c.hp + bonus.hp) * (1 + (h.level - 1) * 0.075) * rarity * rebirth * (1 + (bonus.hpPct || 0) + vbHpPct + codexPct) * (h.trait === 'stout' ? 1.15 : 1));
+    h.attack = Math.round((c.attack + bonus.atk) * (1 + (h.level - 1) * 0.065) * rarity * rebirth * (1 + h.skillLevel * 0.1) * (1 + weaponLevel * enhPerLv) * (1 + (bonus.atkPct || 0) + vbAtk + codexPct) * (h.trait === 'brave' ? 1.1 : 1));
+    h.defense = Math.round((c.defense + bonus.def) * (1 + (h.level - 1) * 0.025 + h.rebirths * 0.15) * (1 + vbDef));
+    h.crit = (bonus.crit || 0) + vbCrit; h.critDmg = bonus.critDmg || 0; h.skillPct = bonus.skillPct || 0; h.healPct = bonus.healPct || 0; h.shieldBonus = bonus.shieldBonus || 0;
+    h.atkSpd = (bonus.atkSpd || 0) + vbSwift; h.lifesteal = bonus.lifesteal || 0; h.goldPct = bonus.goldPct || 0;
+    h.cdr = bonus.cdr || 0; h.dmgRed = bonus.dmgRed || 0; h.thorns = bonus.thorns || 0; h.bossDmg = bonus.bossDmg || 0; h.xpPct = bonus.xpPct || 0;
+    h.range = Math.max(c.range, 1.75); h.speed = c.speed;
     h.hp = preserveRatio ? Math.round(h.maxHp * ratio) : clamp(h.hp ?? h.maxHp, 0, h.maxHp);
   }
 
-  // ── 2026-11-15 裝備物品化:物品實例 {uid,itemId[,grade]}、同步 h.equipment 布林值與數值、初始套裝 ──
-  // grade 只出現在鐵匠鋪升級件(tier='craft')上,而且只在第 2 階以上才寫 → 第 1 階/初始件的實例跟 v4 原格式一模一樣。
-  function newGearItem(itemId, grade) {
+  // ── 2026-11-15 裝備物品化:物品實例 {uid,itemId[,grade][,affix][,suffix][,quality][,stars]} ──
+  function newGearItem(itemId, grade, affix, opts = null) {
     const inst = { uid: 'g' + (state.gearSeq = (state.gearSeq || 0) + 1), itemId };
-    if (EQUIP[itemId]?.tier === 'craft' && grade != null) { const g = clampTier(grade); if (g > 1) inst.grade = g; }
+    const base = EQUIP[itemId];
+    if (base?.tier === 'craft' && grade != null) { const g = clampTier(grade); if (g > 1) inst.grade = g; }
+    if (typeof affix === 'string' && own(GEAR_AFFIXES, affix)) inst.affix = affix;
+    if (opts && typeof opts === 'object') {
+      if (typeof opts.suffix === 'string' && own(GEAR_SUFFIXES, opts.suffix)) inst.suffix = opts.suffix;
+      if (typeof opts.quality === 'string' && opts.quality !== 'normal' && own(GEAR_QUALITIES, opts.quality)) inst.quality = opts.quality;
+      if (base && base.tier !== 'starter' && Number.isFinite(opts.stars)) {
+        const st = Math.min(GEAR_STAR_MAX, Math.max(0, Math.floor(opts.stars)));
+        if (st > 0) inst.stars = st;
+      }
+    }
     return inst;
+  }
+  // Quality roll tables by source tier (higher tiers shift odds toward epic/legendary/mythic)
+  const QUALITY_TABLES = {
+    forge: [[0.58, 'normal'], [0.82, 'fine'], [0.95, 'rare'], [1.0, 'epic']],
+    bronze: [[0.50, 'normal'], [0.85, 'fine'], [0.97, 'rare'], [1.0, 'epic']],
+    runesteel: [[0.25, 'normal'], [0.65, 'fine'], [0.92, 'rare'], [1.0, 'epic']],
+    traveler: [[0.55, 'normal'], [0.85, 'fine'], [0.97, 'rare'], [1.0, 'epic']],
+    mithril: [[0.30, 'fine'], [0.70, 'rare'], [0.93, 'epic'], [1.0, 'legendary']],
+    dragonscale: [[0.15, 'rare'], [0.65, 'epic'], [0.92, 'legendary'], [1.0, 'mythic']],
+    celestial: [[0.35, 'epic'], [0.80, 'legendary'], [1.0, 'mythic']],
+    relic: [[0.35, 'fine'], [0.75, 'rare'], [0.95, 'epic'], [1.0, 'legendary']],
+    abyss: [[0.20, 'rare'], [0.65, 'epic'], [0.92, 'legendary'], [1.0, 'mythic']],
+    mythic: [[0.25, 'epic'], [0.70, 'legendary'], [1.0, 'mythic']],
+  };
+  function rollQualityFrom(tableKey, r) {
+    const tab = QUALITY_TABLES[tableKey] || QUALITY_TABLES.forge;
+    for (const [cut, q] of tab) if (r < cut) return q === 'normal' ? undefined : q;
+    return undefined;
+  }
+  // Deterministic hash helper so affix/bonus rolls during shop or wild kills never shift core RNG sequences
+  function detHash01(seed) {
+    let x = (Math.floor(seed) ^ 0x9e3779b9) >>> 0;
+    x = Math.imul(x ^ (x >>> 16), 0x85ebca6b) >>> 0;
+    x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35) >>> 0;
+    return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+  }
+  function rollAffixDet(chance, salt) {
+    const r = detHash01(salt);
+    if (r >= chance) return undefined;
+    const idx = Math.floor(detHash01(salt * 31 + 17) * GEAR_AFFIX_KEYS.length);
+    return GEAR_AFFIX_KEYS[Math.min(GEAR_AFFIX_KEYS.length - 1, idx)];
   }
   function syncGear(h) {
     const g = h.gear || (h.gear = {});
-    // h.equipment = 「這格穿著鐵匠鋪升級件(有數值)」。DV2/舊精靈表外觀、武器強化門檻、立繪快取鍵都讀這組布林值,語意跟 v3 相同;
-    // 初始套裝(0 數值)只出現在 h.gear 與 HeroLoom 紙娃娃上。
-    h.equipment = Object.fromEntries(EQUIP_SLOTS.map(slot => [slot, gearItemOf(g[slot])?.tier === 'craft']));
+    // h.equipment = 「這格穿著升級件或主題傳說裝備(有數值)」;初始套裝(0 數值)維持 false。
+    h.equipment = Object.fromEntries(EQUIP_SLOTS.map(slot => {
+      const t = gearItemOf(g[slot])?.tier;
+      return [slot, t === 'craft' || t === 'unique'];
+    }));
     updateStats(h, true);
   }
   function giveStarterGear(h) {
@@ -858,7 +1000,7 @@ export function createGame(saved = null, opts = {}) {
       for (const slot of EQUIP_SLOTS) {
         // 2026-11-24 退役/拆分的物品 id 先換新(聖騎士劍 → 戰錘;舊精鐵武器 → 這位職業的類型),階級照帶
         const inst = raw.gear[slot], id = inst && typeof inst.itemId === 'string' ? migrateGearId(inst.itemId, h.classId) : null, item = id ? EQUIP[id] : null;
-        if (item && item.slot === slot) h.gear[slot] = newGearItem(item.id, inst.grade);
+        if (item && item.slot === slot) h.gear[slot] = newGearItem(item.id, inst.grade, inst.affix, inst);
         else if (migratedStarter && migratedStarter[slot] && EQUIP[migratedStarter[slot]]) h.gear[slot] = newGearItem(migratedStarter[slot]);
         else h.gear[slot] = null;
       }
@@ -891,14 +1033,23 @@ export function createGame(saved = null, opts = {}) {
   // ── 2026-11-16 裝備經濟(docs/EQUIPMENT-ECONOMY.md):掉落/獎勵直接進村莊裝備倉庫,玩家再決定要穿/賣/分解 ──
   // junkable(2026-11-18):野外掉落(每隻 2.5% 的初始件)與首領寶箱(第 Ⅰ 階)若是舊裝備,照「自動整理」直接賣出/分解,不再塞滿倉庫(30 天約 200 件);
   //   地下城寶箱(依層數給階級)與委託獎勵不套用。自動整理掉的不寫日誌(野外掉落很頻繁)。
-  function grantGear(itemId, sourceLabel = '戰利品', grade, junkable = false) {
+  function grantGear(itemId, sourceLabel = '戰利品', grade, junkable = false, affix, opts = null) {
     if (itemId === LEGACY_CRAFT_WEAPON) itemId = questWeaponItem();
     if (!EQUIP[itemId]) return null;
-    const inst = newGearItem(itemId, grade), item = gearItemOf(inst);
+    const inst = newGearItem(itemId, grade, affix, opts), item = gearItemOf(inst);
+    recordGearCodex(itemId);
     if (junkable && (state.autoJunk === 'sell' || state.autoJunk === 'salvage') && isOldGear(inst)) { stashReplaced(inst); return inst; }
     state.gearStorage.push(inst);
     log(`${sourceLabel}：獲得${item.name}（已放入裝備倉庫）。`, 'loot');
     return inst;
+  }
+  function grantItem(itemId, qty = 1, sourceLabel = '') {
+    if (!own(CONSUMABLES, itemId) || !(qty > 0)) return 0;
+    const n = Math.floor(qty);
+    state.items ??= {};
+    state.items[itemId] = Math.min(999, (state.items[itemId] || 0) + n);
+    if (sourceLabel) log(`${sourceLabel}：獲得道具「${CONSUMABLES[itemId].name}」×${n}。`, 'loot');
+    return n;
   }
   function rollGearDrop(kind) {
     const rule = GEAR_DROP[kind];
@@ -1100,8 +1251,12 @@ export function createGame(saved = null, opts = {}) {
     route(h, fieldWaypoints({ x: h.x, z: h.z }, region ? region.id : 'meadow'));
   }
 
-  // 普攻間隔(秒,未含快手特性):野外 AI 與地下城共用。遠程施法較慢;祭司介於弓箭手與法師之間。
-  const attackInterval = h => (h.classId === 'sorcerer' ? 1.65 : h.classId === 'priest' ? 1.4 : h.classId === 'archer' ? 1.2 : 1.1) * (h.trait === 'swift' ? 0.9 : 1);
+  // 普攻間隔(秒):野外、地下城、競技場三模式完全統一，並吃快手特性、裝備/套裝/藥劑攻速與疾風箭雨團隊加速 buff（下限 0.45×）。
+  const attackInterval = h => {
+    const base = h.classId === 'sorcerer' ? 1.6 : h.classId === 'priest' ? 1.3 : h.classId === 'archer' ? 1.2 : 1.1;
+    const spdMult = (h.trait === 'swift' ? 0.9 : 1) / (1 + Math.max(0, h?.atkSpd || 0)) / (h?.buffs?.haste?.left > 0 ? (1 + h.buffs.haste.val) : 1);
+    return base * Math.max(0.45, spdMult);
+  };
   // 普攻特效種類與命中延遲(等揮砍／箭矢／魔法球動畫真正擊中魔物才結算傷害與受擊):手動操控、獵人 AI、流浪英雄共用。
   // 魔法球(magic-missile-iso):0.20s 手部聚氣 + 0.15s 飛行 = 0.35s 命中;近戰刀光 0.08s;流浪弓手箭矢 0.20s。
   const ATTACK_FX_DELAY = { arrow: 0.2, spell: 0.35, holy: 0.35, hit: 0.08, slash: 0.08 };
@@ -1286,8 +1441,10 @@ export function createGame(saved = null, opts = {}) {
     const rarity = roll < 0.6 ? 'normal' : roll < 0.9 ? 'rare' : 'superior';
     const region = REGIONS[1 + Math.floor(random() * Math.max(1, REGIONS.length - 1))] || REGIONS[1];
     const p = safePoint({ x: region.x - 4 + random() * 8, z: region.z - 4 + random() * 8 });
-    // 特性固定「勇敢」(2026-11-25 招募改成邀請流浪英雄時試過隨機特性:會多擲一次骰、流浪英雄變弱,離線/線上 1 小時錢包比從 0.45 掉到 0.38,先不改)
-    const w = { id: id('w'), name: freeName(Math.floor(random() * NAMES.length)), classId: c.id, rarity, trait: 'brave', level: 3 + Math.floor(random() * 6), xp: 0,
+    // 2026-12-25 流浪英雄特質改由 id 雜湊決定性分配（不額外擲骰、不破壞決定性模擬），消除寫死 brave 的系統性偏差。
+    const wid = id('w');
+    let wh = 0; for (let i = 0; i < wid.length; i++) wh = (wh * 31 + wid.charCodeAt(i)) >>> 0;
+    const w = { id: wid, name: freeName(Math.floor(random() * NAMES.length)), classId: c.id, rarity, trait: TRAITS[wh % TRAITS.length].id, level: 3 + Math.floor(random() * 6), xp: 0,
       rebirths: 0, skillLevel: 0, weaponLevel: 0, equipment: emptyEquipment(), gear: null, inventory: Object.fromEntries(MATERIAL_KEYS.map(key => [key, 0])),
       gold: WANDER_START_GOLD, satiety: 100, stamina: 100, mood: 100,
       regionId: region.id, x: p.x, z: p.z, hp: c.hp, maxHp: c.hp, attack: c.attack, defense: c.defense, range: Math.max(c.range, 1.75),
@@ -1445,8 +1602,22 @@ export function createGame(saved = null, opts = {}) {
 
   // 付給村莊的錢記到誰的帳上(離線戰報分開列「你的獵人」與「流浪英雄」帶給村莊的收入)
   function payLedger(a, gold) { const k = wandererOf(a) ? 'wanderPay' : 'hunterPay'; state.counts[k] = (state.counts[k] || 0) + gold; }
-  // 舊階裝備:初始裝備,或低於鍛造屋目前最高階的鍛造件(倉庫一鍵整理與自動整理共用同一條規則)
-  function isOldGear(g, top = forgeTier()) { if (EQUIP[g.itemId]?.tier === 'starter') return true; const gr = gearGradeOf(g); return gr > 0 && gr < top; }
+  // 舊階裝備:初始裝備、低於鐵匠鋪最高階的精鐵件，以及中後期過時的白裝(Lv.2+)/非套裝綠裝(Lv.3+)/非套裝藍裝(Lv.5+);
+  // 所有套裝件與藍紫/史詩/傳說/神話裝備永不算舊裝備！
+  function isOldGear(g, top = forgeTier()) {
+    const it = EQUIP[g.itemId];
+    if (!it) return false;
+    if (it.tier === 'starter') return true;
+    if (it.tier === 'unique') {
+      if (it.setId || it.iconic) return false;
+      if (it.rarity === 'common') return top >= 2;
+      if (it.rarity === 'uncommon') return top >= 3;
+      if (it.rarity === 'rare') return top >= 5;
+      return false;
+    }
+    const gr = gearGradeOf(g);
+    return gr > 0 && gr < top;
+  }
   // 2026-11-17 UX:獵人在鍛造屋換新裝時,換下來的舊件依「自動整理」設定直接賣出/分解,不再塞滿倉庫(30 天約 300 件);關閉時照舊進倉庫
   function stashReplaced(inst) {
     const mode = state.autoJunk, it = gearItemOf(inst);
@@ -1461,11 +1632,16 @@ export function createGame(saved = null, opts = {}) {
     if (!h.gear) giveStarterGear(h);   // 保險:沒有裝備資料的物件(舊測試/外部呼叫)先補上初始套裝
     for (const recipe of RECIPES) {
       const g = gearOffer(h, recipe); if (!g) continue;
-      const slot = recipe.type, previous = h.gear[slot], upgrade = gearTierOf(h, slot) > 0;
+      const slot = recipe.type, previous = h.gear[slot], upgrade = gearTierOf(h, slot) >= 1;
       h.gold -= g.price; state.gold += g.price; payLedger(h, g.price); state.gearStock[recipe.id][g.tier]--;
       // 換下來的舊件(初始件或低階升級件)進村莊倉庫,不是消失:玩家可以拿去賣、拆,或給別的獵人穿
       if (previous) stashReplaced(previous);
-      h.gear[slot] = newGearItem(recipeItemId(recipe), g.tier);
+      // Ⅱ 階以上鍛造裝備有機率自帶詞綴與品質（Ⅱ 28% → Ⅴ 65%）；Ⅰ 階維持純淨基準數值，仍可用鍛造秘石洗鍊。
+      const affixChance = g.tier >= 2 ? Math.min(0.65, 0.15 + 0.125 * (g.tier - 1)) : 0;
+      const salt = (state.gearSeq || 1) * 97 + g.tier * 13;
+      const rolledAffix = affixChance > 0 ? rollAffixDet(affixChance, salt) : undefined;
+      const rolledQ = g.tier >= 2 ? rollQualityFrom('forge', detHash01(salt + 41)) : undefined;
+      h.gear[slot] = newGearItem(recipeItemId(recipe), g.tier, rolledAffix, rolledQ ? { quality: rolledQ } : null);
       syncGear(h); state.counts.gearSold++; state.counts.gearIncome += g.price; if (upgrade) state.counts.gearUpgrades++;
       addAffinity(h, AFFINITY.gear, 'gear', h.gear[slot].itemId, gearItemOf(h.gear[slot])?.name);   // 流浪英雄在鐵匠鋪買到裝備 → 好感度(一次性,離線不外推)
       // 離線外推:裝備是一次性的(庫存離線不會補),取樣期買的不能乘上倍率重複算(見 offlineFinish)
@@ -1607,7 +1783,7 @@ export function createGame(saved = null, opts = {}) {
     return lowest(state.hunters) || lowest(state.wanderers || []);
   }
   function basicHeal(h, ally) {
-    const v = Math.max(2, Math.round(ally.maxHp * BASIC_HEAL));
+    const v = Math.max(2, Math.round(ally.maxHp * BASIC_HEAL * (1 + (h.healPct || 0))));
     ally.hp = Math.min(ally.maxHp, ally.hp + v);
     h.attackTimer = attackInterval(h); h.lockUntil = state.time + AI_ATTACK_LOCK;
     h.atkAt = state.time; h.atkX = ally.x; h.atkZ = ally.z;   // 讓出手動畫朝向隊友
@@ -1697,8 +1873,8 @@ export function createGame(saved = null, opts = {}) {
   const unitSpeedMult = u => u?.statuses?.slowed ? (u.type === 'boss' ? 0.75 : 0.55) : 1;
   const unitAtkCdMult = u => u?.statuses?.slowed ? (u.type === 'boss' ? 1.12 : 1.25) : 1;
   const unitAtkMult = u => {
-    const st = u?.statuses; if (!st) return 1;
-    let m = 1;
+    let m = u?.buffs?.atkUp?.left > 0 ? (1 + (u.buffs.atkUp.val || 0)) : 1;
+    const st = u?.statuses; if (!st) return m;
     if (st.cursed) m *= (u.type === 'boss' ? 0.88 : 0.8);
     if (st.charmed && u.type === 'boss') m *= 0.75;
     return m;
@@ -1710,7 +1886,17 @@ export function createGame(saved = null, opts = {}) {
     if (st.burning) m *= 0.9;
     return m;
   };
-  const unitVulnMult = u => 1 + (u?.buffs?.vuln?.val || 0);
+  // 2026-12-25 平衡共同解：敵人沒有 DEF，受 cursed/burning 降防(defMult<1)時轉為等比例易傷，讓破防詞條全模式生效。
+  const unitVulnMult = u => {
+    const dm = unitDefMult(u);
+    return 1 + (u?.buffs?.vuln?.val || 0) + (dm < 1 ? (1 - dm) : 0);
+  };
+  // 2026-12-25 三模式統一混合防禦減傷：先扣 0.5×DEF，再乘 120/(120+DEF)（百分比減傷上限 60%），讓坦職在深層地下城與噩夢維持坦度。
+  function rawDefMitigate(atkPower, def) {
+    const d = Math.max(0, Number(def) || 0);
+    const dr = Math.min(0.60, d / (d + 120));
+    return Math.max(2, Math.round(Math.max(2, atkPower - d * 0.5) * (1 - dr)));
+  }
   // 獵人／流浪英雄受到的減傷倍率(乘在「魔物攻擊 − 防禦」之後):聖盾 × 折射力場(只擋遠程) × 霸體。
   // withShield=false → 同一擊「沒有聖盾」時的倍率,用來算聖盾實際擋掉多少(mitigate)。
   const shieldMult = u => (u?.buffs?.shield?.left > 0 ? Math.max(0.2, 1 - (u.buffs.shield.val || 0)) : 1);
@@ -1724,9 +1910,11 @@ export function createGame(saved = null, opts = {}) {
   //   dmg = 有聖盾的實際傷害;bare = 同一擊沒有聖盾時的傷害(其他減傷照算);prevented = bare − dmg = 聖盾擋掉的量。
   //   聖盾只乘一次(unitDrMult 內),呼叫端不要再自己乘 → 不會重複減免。純計算:扣血成功後再呼叫 recordShield 記帳。
   function mitigate(u, raw, isRangedHit = false) {
-    const dmg = Math.max(1, Math.round(raw * unitDrMult(u, isRangedHit)));
+    const dr = clamp(u?.dmgRed || 0, -0.25, 0.35);
+    const gearDr = 1 - dr;
+    const dmg = Math.max(1, Math.round(raw * gearDr * unitDrMult(u, isRangedHit)));
     if (!(u?.buffs?.shield?.left > 0)) return { dmg, prevented: 0 };
-    const bare = Math.max(1, Math.round(raw * unitDrMult(u, isRangedHit, false)));
+    const bare = Math.max(1, Math.round(raw * gearDr * unitDrMult(u, isRangedHit, false)));
     return { dmg, prevented: Math.max(0, bare - dmg) };
   }
   // 把聖盾擋掉的量記在 buff 上,並在受擊者身上浮出「減免 N」(跟傷害數字同一套 damageText;不出音效、不震鏡頭)。
@@ -1766,7 +1954,7 @@ export function createGame(saved = null, opts = {}) {
           if (k === 'bleeding') dmg = isEnemy ? Math.max(1, Math.round((s.atk || 10) * 0.28 * (s.stacks || 1))) : Math.max(1, Math.round(Math.min(unit.maxHp * 0.02, (s.atk || 6) * 0.14)));
           else if (k === 'burning') dmg = isEnemy ? Math.max(1, Math.round((s.atk || 10) * 0.32)) : Math.max(1, Math.round(unit.maxHp * 0.02));
           else if (k === 'poisoned') {
-            if (isEnemy) dmg = Math.max(1, Math.min(Math.round((s.atk || 20) * 0.9), Math.round(unit.maxHp * (unit.type === 'boss' ? 0.006 : 0.025))));
+            if (isEnemy) dmg = Math.max(1, Math.min(Math.round((s.atk || 20) * 1.0), Math.round(unit.maxHp * (unit.type === 'boss' ? 0.012 : 0.025))));
             else dmg = Math.max(1, Math.round(unit.maxHp * 0.015));
           }
           // 2026-11-23:獵人身上的持續傷害(流血/灼燒/中毒)也吃聖盾與霸體減傷(以前完全不減);折射力場只擋遠程,這裡不算。
@@ -1997,20 +2185,22 @@ export function createGame(saved = null, opts = {}) {
     // ── 1. 治療 / 淨化 (allyHeal) ──
     if (sk.kind === 'allyHeal') {
       h.lockUntil = t + (sk.lock ?? .7);
-      const center = target || h, rad = sk.radius || 3.4;
-      const mainAmt = Math.max(2, Math.round(center.maxHp * (sk.heal || .24)));
+      const center = target || h, rad = sk.radius || 3.4, healMult = 1 + (h.healPct || 0);
+      const mainAmt = Math.max(2, Math.round(center.maxHp * (sk.heal || .24) * healMult));
       let healedAllies = [center];
       if (sk.singleTarget) {
         center.hp = Math.min(center.maxHp, center.hp + mainAmt);
+        if (sk.teamAtkBonus && sk.teamAtkDur) applyBuff(center, 'atkUp', sk.teamAtkBonus, sk.teamAtkDur);
       } else {
         const allies = [...state.hunters, ...(state.wanderers || [])].filter(u => u.hp > 0 && u.task !== 'dungeon' && u.task !== 'arena' && distance(u, center) <= rad);
         if (center.hp > 0 && !allies.includes(center)) allies.unshift(center);
         healedAllies = allies;
         for (const u of allies) {
           const ratio = u === center ? (sk.heal || .2) : (sk.heal || .2) * 0.7;
-          const v = Math.max(2, Math.round(u.maxHp * ratio));
+          const v = Math.max(2, Math.round(u.maxHp * ratio * healMult));
           u.hp = Math.min(u.maxHp, u.hp + v);
           if (sk.cleanse) clearDebuffs(u);
+          if (sk.teamAtkBonus && sk.teamAtkDur) applyBuff(u, 'atkUp', sk.teamAtkBonus, sk.teamAtkDur);
           if (u !== center) effect('dot', u, { delay: release, text: `+${v}`, color: '#9cf09a' });
         }
       }
@@ -2035,7 +2225,7 @@ export function createGame(saved = null, opts = {}) {
       const allies = [...state.hunters, ...(state.wanderers || [])].filter(u => u.hp > 0 && u.task !== 'dungeon' && u.task !== 'arena' && distance(u, center) <= (sk.radius || 4.5));
       if (!allies.includes(h)) allies.unshift(h);
       for (const u of allies) {
-        const v = Math.max(2, Math.round(u.maxHp * (sk.heal || .35)));
+        const v = Math.max(2, Math.round(u.maxHp * (sk.heal || .35) * (1 + (h.healPct || 0))));
         u.hp = Math.min(u.maxHp, u.hp + v);
         if (sk.cleanse) clearDebuffs(u);
         effect('dot', u, { delay: release, text: `+${v}`, color: '#9cf09a' });
@@ -2053,7 +2243,8 @@ export function createGame(saved = null, opts = {}) {
         const allies = [...state.hunters, ...(state.wanderers || [])].filter(u => u.hp > 0 && u.task !== 'dungeon' && u.task !== 'arena' && distance(u, h) <= (sk.radius || 4.0));
         if (!allies.includes(h)) allies.unshift(h);
         shielded = allies;
-        for (const u of allies) applyBuff(u, 'shield', sk.shieldDr, sk.shieldDur);
+        const shVal = Math.min(0.6, sk.shieldDr + (h.shieldBonus || 0));
+        for (const u of allies) applyBuff(u, 'shield', shVal, sk.shieldDur);
       }
       // 2026-11-23 聖盾跟著人走:光罩不再在施放點播一次就留在原地 —— 畫面端(pixel-world syncLiveFx)依每位單位身上的
       //   buffs.shield 掛一個跟隨光罩,聖盾到期或倒下就破掉。這裡的 livefx 只帶回血數字與音效(followBuff → 畫面不另外生一個)。
@@ -2130,9 +2321,14 @@ export function createGame(saved = null, opts = {}) {
       return true;
     }
 
-    // 自身附帶霸體 / 荊棘反傷；嘲諷吸怪改在技能命中點 (t + delay) 才生效，避免動畫還沒落下怪就先閃受擊
+    // 自身附帶霸體 / 荊棘反傷 / 團隊加速；嘲諷吸怪改在技能命中點 (t + delay) 才生效，避免動畫還沒落下怪就先閃受擊
     if (sk.selfStatus && sk.selfStatusDur) applyStatus(h, sk.selfStatus, sk.selfStatusDur, h, false);
     if (sk.thornsPct && sk.thornsDur) applyBuff(h, 'thorns', sk.thornsPct, sk.thornsDur);
+    if (sk.teamHaste && sk.teamHasteDur) {
+      const allies = [...state.hunters, ...(state.wanderers || [])].filter(u => u.hp > 0 && u.task !== 'dungeon' && u.task !== 'arena' && distance(u, h) <= 6);
+      if (!allies.includes(h)) allies.unshift(h);
+      for (const u of allies) applyBuff(u, 'haste', sk.teamHaste, sk.teamHasteDur);
+    }
 
     // 主視覺特效 (全部走實時 CQ livefx)
     // anchor:'target' = 技能自己指定落在瞄準點(審判巨錘:錘頭真的砸在目標身上,傷害/暈眩/嘲諷圓心 = 同一個 aimPt)
@@ -2314,17 +2510,56 @@ export function createGame(saved = null, opts = {}) {
     const data = ENEMIES[enemy.type], multiplier = DIFFICULTIES[state.difficulty].mult;
     // 2026-11-18 生態區危險度:魔物生命與攻擊本來就乘 region.risk,金幣與經驗原本沒跟上(山麓每點生命的金幣只有草原的一半)→ 金幣、經驗也乘危險度;掉落材料只有首領乘
     const zoneRk = bossRiskOf(enemy.regionId), bossRk = enemy.type === 'boss' ? zoneRk : 1, bossGems = Math.round(5 * bossRk);
-    const gold = Math.round(data.gold * Math.sqrt(multiplier) * zoneRk); hunter.gold += gold; state.counts.hunterGold = (state.counts.hunterGold || 0) + gold;   // 離線戰報分開記「你的獵人」與流浪英雄
-    for (const [key, amount] of Object.entries(data.drops)) { const n = Math.round(dropAmount(amount) * bossRk); hunter.inventory[key] += n; ledgerGot(hunter, key, n); }
+    const diffReward = Math.pow(multiplier, 0.75);
+    const goldBuff = 1 + (hunter?.goldPct || 0) + (villageBuffVal('gold')?.val || 0);
+    const xpBuff = 1 + (villageBuffVal('xp')?.val || 0);
+    const gold = Math.round(data.gold * diffReward * zoneRk * goldBuff); hunter.gold += gold; state.counts.hunterGold = (state.counts.hunterGold || 0) + gold;   // 離線戰報分開記「你的獵人」與流浪英雄
+    for (const [key, amount] of Object.entries(data.drops)) { const n = Math.round(dropAmount(amount) * bossRk * (villageBuffVal('gold') ? (1 + villageBuffVal('gold').val) : 1)); hunter.inventory[key] += n; ledgerGot(hunter, key, n); }
     effect('death', enemy, { enemyType: enemy.type, flipHint: (enemy.hitFromX ?? enemy.x) - (enemy.hitFromZ ?? enemy.z) < enemy.x - enemy.z });  // 打的人在左邊 → 翻面朝左(面向打倒牠的人)
     effect('loot', enemy, { text: `+${gold}`, color: '#efcd82', delay: 0.35 });
-    for (const h of state.hunters) if (h.hp > 0 && h.task !== 'dungeon' && h.task !== 'arena' && (distance(h, enemy) < XP_SHARE_RANGE || h === hunter)) gainXp(h, Math.round(data.xp * Math.sqrt(multiplier) * zoneRk * FIELD_XP));
+    for (const h of state.hunters) if (h.hp > 0 && h.task !== 'dungeon' && h.task !== 'arena' && (distance(h, enemy) < XP_SHARE_RANGE || h === hunter)) gainXp(h, Math.round(data.xp * diffReward * zoneRk * FIELD_XP * xpBuff * (1 + (h.xpPct || 0))));
     if (enemy.type === 'boss') {
       state.bossKills++; state.gems += bossGems; Object.assign(state.expedition, { active: false, bossHp: 0, cooldown: 55, elapsed: 0 });
-      const bossGear = rollGearDrop('boss'); if (bossGear) grantGear(bossGear, '森林領主的寶箱', undefined, true);
-      log(`森林領主已被擊敗！村莊獲得 ${bossGems} 顆星晶，獵人帶回稀有戰利品。`, 'success'); effect('victory', enemy);
+      const bossGear = rollGearDrop('boss'); if (bossGear) grantGear(bossGear, '森林領主的寶箱', undefined, true, rollAffixDet(0.55, state.bossKills * 131 + 7));
+      // 2026-12-25 首領額外掉落：必掉秘寶箱（高難度有機會掉深淵傳說箱／神話星域箱）＋ 隨機戰術道具
+      const salt = state.bossKills * 997 + state.totalKills * 31;
+      const highTierBoss = state.difficulty >= 2 || zoneRk >= 2.2;
+      if (state.difficulty >= 3 && detHash01(salt + 1) < 0.25) grantItem('mythic_chest', 1, '首領戰利品');
+      else if (highTierBoss && detHash01(salt + 3) < 0.40) grantItem('abyss_chest', 1, '首領戰利品');
+      else grantItem('relic_chest', 1, '首領戰利品');
+      const bossDropItems = ['atk_elixir', 'def_tonic', 'swift_brew', 'gold_charm', 'xp_scroll', 'reforge_stone', 'whetstone', 'star_stone', 'suffix_scroll'];
+      grantItem(bossDropItems[Math.floor(detHash01(salt + 11) * bossDropItems.length)], 1);
+      log(`森林領主已被擊敗！村莊獲得 ${bossGems} 顆星晶與秘寶箱，獵人帶回稀有戰利品。`, 'success'); effect('victory', enemy);
     } else {
       const wildGear = rollGearDrop('monster'); if (wildGear) grantGear(wildGear, '野外戰利品', undefined, true);
+      // 2026-12-25 主流 RPG 完整掉落金字塔（越普通越容易掉：白 12% > 綠 4.5% > 藍 1.8% > 紫 0.55% > 金 0.15% > 紅 0.04%）
+      // 採決定性雜湊，不擾動主亂數序列；白／非套裝綠裝在中後期可自動整理，不淹倉庫。
+      const wSalt = state.totalKills * 7919 + (enemy.regionId ? enemy.regionId.charCodeAt(0) * 19 : 0);
+      const rPyr = detHash01(wSalt + 5);
+      const pickPool = (pool, saltOff) => pool && pool.length ? pool[Math.floor(detHash01(wSalt + saltOff) * pool.length)] : null;
+      if (rPyr < 0.0004 && (state.difficulty >= 3 || zoneRk >= 2.5)) {
+        const id = pickPool(GEAR_BY_RARITY.mythic, 13);
+        if (id) grantGear(id, '神話降臨', undefined, false, rollAffixDet(1.0, wSalt + 29), { quality: rollQualityFrom('mythic', detHash01(wSalt + 31)), suffix: GEAR_SUFFIX_KEYS[Math.floor(detHash01(wSalt + 37) * GEAR_SUFFIX_KEYS.length)] });
+      } else if (rPyr < 0.0019 && (state.difficulty >= 2 || zoneRk >= 2.2)) {
+        const id = pickPool(GEAR_BY_RARITY.legendary, 13);
+        if (id) grantGear(id, '傳說戰利品', undefined, false, rollAffixDet(0.85, wSalt + 29), { quality: rollQualityFrom('abyss', detHash01(wSalt + 31)) });
+      } else if (rPyr < 0.0074 && (state.difficulty >= 1 || zoneRk >= 1.8)) {
+        const id = pickPool(GEAR_BY_RARITY.heroic, 13);
+        if (id) grantGear(id, '史詩戰利品', undefined, false, rollAffixDet(0.6, wSalt + 29), { quality: rollQualityFrom('relic', detHash01(wSalt + 31)) });
+      } else if (rPyr < 0.0254) {
+        const biomePool = GEAR_UNIQUE_BY_BIOME[enemy.regionId];
+        const id = pickPool(biomePool && detHash01(wSalt + 19) < 0.65 ? biomePool : GEAR_BY_RARITY.rare, 13);
+        if (id) grantGear(id, '稀有戰利品', undefined, false, rollAffixDet(0.45, wSalt + 29));
+      } else if (rPyr < 0.0704) {
+        const id = pickPool(GEAR_BY_RARITY.uncommon, 13);
+        if (id) grantGear(id, '精良戰利品', undefined, !EQUIP[id]?.setId, rollAffixDet(0.25, wSalt + 29));
+      } else if (rPyr < 0.1904) {
+        const id = pickPool(GEAR_BY_RARITY.common, 13);
+        if (id) grantGear(id, '野外戰利品', undefined, true);
+      } else if (detHash01(wSalt + 17) < 0.025) {
+        const wildItems = ['atk_elixir', 'def_tonic', 'swift_brew', 'xp_scroll', 'mega_feast', 'reforge_stone', 'traveler_chest'];
+        grantItem(wildItems[Math.floor(detHash01(wSalt + 23) * wildItems.length)], 1);
+      }
     }
   }
 
@@ -2349,13 +2584,13 @@ export function createGame(saved = null, opts = {}) {
   // 波中魔物這一擊會打倒被挑中的隊員 → 緊急撤退(同上,見 stepDungeon);出發時有人生命不到 DG_FIT_MIN_HP → 不出發(見 startDungeon)。
   // d.startFloor = 下次出發從第幾層開始(0 = 最新一層 = 最高紀錄 +1)。d.events = 給畫面播動畫/數字的最近事件(不存檔)。
   const DG_TIERS = ['meadow', 'birch', 'forest', 'taiga', 'desert', 'snow', 'mountain'];
+  const DG_BIOME_MAT = { meadow: 'flour', birch: 'wood', forest: 'wood', taiga: 'leather', desert: 'herb', snow: 'cloth', mountain: 'ore' };
   const DG_HIT_EVERY = 1.4, DG_TIME_LIMIT = 180, DG_REST_HEAL = 0.2;
   // 地下城裡飽食或體力低於 DG_TIRED_BELOW → 普攻傷害 ×DG_TIRED_MULT(2026-11-24 抽成常數,面板與預估共用同一條)
   const DG_TIRED_BELOW = 15, DG_TIRED_MULT = 0.6, dgTired = h => h.satiety < DG_TIRED_BELOW || h.stamina < DG_TIRED_BELOW;
-  // 自動續戰門檻(dgForecast):休整後每人至少 DG_FIT_MIN_HP 生命、預估承傷 ≤ DG_FIT_RISK × 現有生命、預估時間 ≤ DG_FIT_TIME × 時限;
-  // 波間撤退:預估承傷 > DG_RETREAT_RISK × 現有生命(估計有人撐不到這層打完;補血已打折、亂數目標已抓倒楣份,所以門檻就用 1)。數值用 tools/dungeon-balance.mjs 與 tools/progression-sim.mjs 調過。
-  const DG_FIT_MIN_HP = 0.35, DG_FIT_RISK = 0.6, DG_FIT_TIME = 1.2, DG_RETREAT_RISK = 1, DG_HEAL_EFF = 0.6, DG_UNLUCKY = 1.5;
-  function dgFoeAttack(floor, wave) { return 13 + floor * 4 + wave * 2; }
+  // 2026-12-25 平衡共同解：DG_FIT_TIME 改為 0.95（171s，扣除 2 次波間 3.2s，不再放行必逾時的樓層）。
+  const DG_FIT_MIN_HP = 0.35, DG_FIT_RISK = 0.6, DG_FIT_TIME = 0.95, DG_RETREAT_RISK = 1, DG_HEAL_EFF = 0.6, DG_UNLUCKY = 1.5;
+  function dgFoeAttack(floor, wave) { return 13 + Math.round(floor * 4.2) + wave * 2; }
   // 地下城帳本:離線取樣那段時間裡地下城發了多少獎勵 → offlineFinish 算「野外速率」時扣掉,地下城自己另外照實模擬(不會重複算)
   let dgLedger = null;
   // gear/gearWander/gearPay:取樣期裡獵人(依 id)/流浪英雄買裝備花的錢 → 外推時不重複算(裝備庫存離線不會補貨)
@@ -2406,11 +2641,13 @@ export function createGame(saved = null, opts = {}) {
   function dgPick(pool, r) { const sh = dgShare(pool); let acc = 0; for (let i = 0; i < pool.length; i++) { acc += sh[i]; if (r < acc) return pool[i]; } return pool[pool.length - 1]; }
   function dgForecast(party, floor, fromWave = 1, hpOf = h => h.hp) {
     const up = party.filter(h => hpOf(h) > 0), healers = up.filter(h => specOf(h).skills[0]?.kind === 'allyHeal');
-    const hitOf = h => h.attack * (dgTired(h) ? DG_TIRED_MULT : 1);
+    const critExp = h => 1 + heroCrit(h) * (heroCritMult(h) - 1);
+    const hitOf = h => h.attack * (dgTired(h) ? DG_TIRED_MULT : 1) * critExp(h);
     const skillDpsOf = h => unlockedSkills(h).reduce((sum, sk) => {
       if (!sk.mult) return sum;
       const dotBonus = (sk.status === 'bleeding' || sk.status === 'burning' || sk.status === 'poisoned') ? 0.12 : (sk.status === 'cursed' || sk.kind === 'timeStop') ? 0.08 : 0;
-      return sum + h.attack * (skillSlotMult(h, sk) + dotBonus) / skillSlotCd(h, sk);
+      const targetMult = (sk.kind === 'aoe' || sk.kind === 'selfAoe' || sk.kind === 'arc' || sk.kind === 'band' || sk.kind === 'pull' || sk.kind === 'timeStop' || sk.kind === 'multi' || sk.kind === 'chain') ? 1.8 : 1;
+      return sum + h.attack * (skillSlotMult(h, sk) * targetMult + dotBonus) * critExp(h) / (skillSlotCd(h, sk) + (sk.lock ?? 0.7));
     }, 0);
     const dps = up.filter(h => !healers.includes(h)).reduce((n, h) => n + hitOf(h) / attackInterval(h) + skillDpsOf(h), 0)
       + healers.reduce((n, h) => n + skillDpsOf(h) * 0.6, 0);
@@ -2418,21 +2655,21 @@ export function createGame(saved = null, opts = {}) {
     if (!up.length || dps + healerDps <= 0) return { risk: Infinity, secs: Infinity };
     const front = up.filter(h => !isRanged(h)), pool = front.length ? front : up;
     const healRate = healers.reduce((n, h) => {
-      const skHeal = unlockedSkills(h).reduce((s, sk) => s + ((sk.kind === 'allyHeal' || sk.kind === 'revive') && sk.heal ? sk.heal / skillSlotCd(h, sk) : 0), 0);
-      return n + BASIC_HEAL / attackInterval(h) + skHeal;
+      const hm = 1 + (h.healPct || 0);
+      const skHeal = unlockedSkills(h).reduce((s, sk) => s + ((sk.kind === 'allyHeal' || sk.kind === 'revive') && sk.heal ? sk.heal * hm / skillSlotCd(h, sk) : 0), 0);
+      return n + BASIC_HEAL * hm / attackInterval(h) + skHeal;
     }, 0) / pool.length;
     // 聖騎士群盾減傷平均覆蓋率(保守乘 0.6)
-    const teamDr = Math.min(0.22, up.reduce((m, h) => m + unlockedSkills(h).reduce((s, sk) => s + (sk.shieldDr && sk.shieldDur ? sk.shieldDr * (sk.shieldDur / skillSlotCd(h, sk)) * 0.6 : 0), 0), 0));
+    const teamDr = Math.min(0.28, up.reduce((m, h) => m + unlockedSkills(h).reduce((s, sk) => s + (sk.shieldDr && sk.shieldDur ? (sk.shieldDr + (h.shieldBonus || 0)) * (sk.shieldDur / skillSlotCd(h, sk)) * 0.6 : 0), 0), 0));
     let secs = 0; const taken = pool.map(() => 0), share = dgShare(pool);
     for (let w = fromWave; w <= 3; w++) {
       const n = dgWaveTypes(floor, w).length, rate = (n + 1) / (2 * n) / DG_HIT_EVERY, atk = dgFoeAttack(floor, w);
-      // 這一波每秒要補幾下(挨打的人平均),扣掉後祭司剩下的出手比例 × 祭司普攻輸出
-      const perHit = pool.reduce((s, h, i) => s + share[i] * Math.ceil(Math.max(2, (atk - h.defense * 0.6) * (1 - teamDr)) / Math.max(2, Math.round(h.maxHp * BASIC_HEAL))), 0);
+      const perHit = pool.reduce((s, h, i) => s + share[i] * Math.ceil(Math.max(2, rawDefMitigate(atk, h.defense) * (1 - teamDr)) / Math.max(2, Math.round(h.maxHp * BASIC_HEAL))), 0);
       const waveDps = dps + (healActs > 0 ? healerDps * Math.max(0, 1 - rate * perHit / healActs) : 0);
       if (waveDps <= 0) return { risk: Infinity, secs: Infinity };
       const t = dungeonEnemyHp(floor, w) / waveDps, hits = Math.max(0, t - 1.5) * rate;
       secs += t;
-      pool.forEach((h, i) => { taken[i] += hits * Math.min(1, DG_UNLUCKY * share[i]) * Math.max(2, (dgFoeAttack(floor, w) - h.defense * 0.6) * (1 - teamDr)); });
+      pool.forEach((h, i) => { taken[i] += hits * Math.min(1, DG_UNLUCKY * share[i]) * Math.max(2, rawDefMitigate(atk, h.defense) * (1 - teamDr)); });
     }
     const risk = Math.max(...pool.map((h, i) => {
       const self = unlockedSkills(h).reduce((s, sk) => s + ((sk.kind === 'allyShield' || sk.kind === 'heal') && sk.heal ? sk.heal / skillSlotCd(h, sk) : sk.selfHealPct ? sk.selfHealPct / skillSlotCd(h, sk) : 0), 0);
@@ -2495,11 +2732,23 @@ export function createGame(saved = null, opts = {}) {
   // 樓層獎勵(2026-11-17):出發體檢(dgSafeStart)讓弱隊從淺層出發、自動續戰一路爬,每趟都把 1..N 層全額再領一次 → 14 天模擬 3/5 個種子建築全滿、獵人 Lv.100。
   // 改成開羅式:第一次通過(floor > 原本的最高紀錄)全額;已打過的樓層只給一部分(村莊金幣/鐵礦 DG_REPEAT.res、星晶 DG_REPEAT.gems、
   // 每位獵人金幣 DG_REPEAT.gold、經驗 DG_REPEAT.xp ── 經驗留多一點,弱隊靠刷淺層還追得上)。UI 預估(pixel-ui z2cDungeonHTML)也走這支。
+  // 2026-12-25 平衡共同解：
+  // 1) 重複通關改用深度係數 repeatMult = min(1.35, 0.25 + 0.012*F)，終結「永遠刷 F1 最賺」；
+  // 2) 地下城材料改為 70% 鐵礦 + 30% 該層生態區特產材料（對應 DG_BIOME_MAT），直接接軌 Ⅰ–Ⅴ 階鍛造；
+  // 3) 每 10 層重複通關必給 1 + floor(F/25) 星晶（並在 floorCleared 給 35% 寶箱機率）。
   const DG_REPEAT = { res: 0.3, gems: 0, gold: 0.5, xp: 0.5 };
   function dgFloorReward(floor, first) {
-    const k = first ? { res: 1, gems: 1, gold: 1, xp: 1 } : DG_REPEAT;
-    return { first, village: { gold: Math.round((120 + floor * 40) * k.res), ore: Math.round((10 + floor * 5) * k.res), gems: Math.round((2 + Math.floor(floor / 2)) * k.gems) },
-      gold: Math.round((35 + floor * 10) * k.gold), xp: Math.round((140 + floor * 35) * k.xp) };
+    const rep = Math.min(1.35, 0.25 + 0.012 * floor);
+    const k = first ? { res: 1, gold: 1, xp: 1 } : { res: rep, gold: Math.min(1.2, 0.4 + 0.012 * floor), xp: Math.min(1.2, 0.4 + 0.012 * floor) };
+    const totalMat = Math.round((10 + floor * 5) * k.res);
+    const tierId = DG_TIERS[Math.floor((Math.max(1, floor) - 1) / 3) % DG_TIERS.length];
+    const bMat = DG_BIOME_MAT[tierId] || 'ore';
+    const oreAmt = bMat === 'ore' ? totalMat : Math.max(1, Math.round(totalMat * 0.7));
+    const bioAmt = bMat === 'ore' ? 0 : Math.max(0, totalMat - oreAmt);
+    const gems = first ? (2 + Math.floor(floor / 2)) : (floor % 10 === 0 ? 1 + Math.floor(floor / 25) : 0);
+    const village = { gold: Math.round((120 + floor * 40) * k.res), ore: oreAmt, gems };
+    if (bioAmt > 0) village[bMat] = (village[bMat] || 0) + bioAmt;
+    return { first, village, gold: Math.round((35 + floor * 10) * k.gold), xp: Math.round((140 + floor * 35) * k.xp) };
   }
   function floorCleared() {
     const d = state.dungeon, floor = d.floor, party = state.hunters.filter(h => d.hunterIds.includes(h.id));
@@ -2507,15 +2756,27 @@ export function createGame(saved = null, opts = {}) {
     d.bestFloor = Math.max(d.bestFloor, floor); state.counts.dungeonWins++;
     d.reward = { ...rw.village };
     for (const [key, amount] of Object.entries(d.reward)) state[key] += amount;
-    for (const h of party) if (h.hp > 0) { h.gold += rw.gold; gainXp(h, rw.xp); }
+    for (const h of party) if (h.hp > 0) { h.gold += Math.round(rw.gold * (1 + (h.goldPct || 0))); gainXp(h, Math.round(rw.xp * (1 + (h.xpPct || 0)))); }
     if (dgLedger) { dgLedger.wins++; for (const [key, amount] of Object.entries(d.reward)) dgLedger.res[key] = (dgLedger.res[key] || 0) + amount;
       for (const h of party) if (h.hp > 0) { dgLedger.gold[h.id] = (dgLedger.gold[h.id] || 0) + rw.gold; dgLedger.xp[h.id] = (dgLedger.xp[h.id] || 0) + rw.xp; } }
-    const got = [[d.reward.gold, '金幣'], [d.reward.ore, '鐵礦'], [d.reward.gems, '星晶']].filter(([n]) => n > 0).map(([n, name]) => `${n} ${name}`);
+    const got = [[d.reward.gold, '金幣'], [d.reward.ore, '鐵礦'], ...MATERIAL_KEYS.filter(k => k !== 'ore').map(k => [d.reward[k] || 0, MATERIALS[k].name]), [d.reward.gems, '星晶']].filter(([n]) => n > 0).map(([n, name]) => `${n} ${name}`);
     const gotText = got.length > 1 ? `${got.slice(0, -1).join('、')}與 ${got[got.length - 1]}` : got.join('');
-    log(rw.first ? `地下城第 ${floor} 層突破！村莊獲得 ${gotText}。` : `地下城第 ${floor} 層再次通過，村莊獲得 ${gotText}（已打過的樓層，獎勵減少）。`, 'success'); effect('victory', door('dungeon'));
-    // 2026-11-16 裝備經濟:每 N 層開一次寶箱(掉進村莊裝備倉庫,不佔樓層獎勵帳本)。
-    // 2026-11-17 併入 DG_REPEAT:只有第一次打過的樓層開寶箱(已打過的樓層反覆刷不會灌爆倉庫);階級跟著樓層(dungeonGearGrade)。
-    if (rw.first && floor % GEAR_DROP.dungeon.every === 0) { const dgGear = rollGearDrop('dungeon'); if (dgGear) grantGear(dgGear, `地下城第 ${floor} 層寶箱`, dungeonGearGrade(floor)); }
+    log(rw.first ? `地下城第 ${floor} 層突破！村莊獲得 ${gotText}。` : `地下城第 ${floor} 層再次通過，村莊獲得 ${gotText}。`, 'success'); effect('victory', door('dungeon'));
+    // 首次偶數層必掉寶箱；2026-12-25 起每 10 層重複通關另有 35% 機率掉落對應階級寶箱，並額外給予秘寶箱／深淵傳說箱與戰術道具。
+    if ((rw.first && floor % GEAR_DROP.dungeon.every === 0) || (!rw.first && floor % 10 === 0 && random() < 0.35)) {
+      const dgGear = rollGearDrop('dungeon');
+      if (dgGear) grantGear(dgGear, `地下城第 ${floor} 層寶箱`, dungeonGearGrade(floor), false, rollAffixDet(Math.min(0.85, 0.25 + floor * 0.01), floor * 409 + state.counts.dungeonWins * 17));
+    }
+    if (floor % 10 === 0) {
+      if (rw.first && floor >= 60) grantItem('mythic_chest', 1, `地下城第 ${floor} 層首通獎勵`);
+      else if (rw.first) grantItem('abyss_chest', 1, `地下城第 ${floor} 層首通獎勵`);
+      else if (detHash01(floor * 101 + state.counts.dungeonWins * 37) < 0.45) grantItem(floor >= 60 ? 'abyss_chest' : 'relic_chest', 1, `地下城第 ${floor} 層寶箱`);
+    } else if (rw.first && floor % 5 === 0) {
+      grantItem('relic_chest', 1, `地下城第 ${floor} 層首通獎勵`);
+    } else if (detHash01(floor * 53 + state.counts.dungeonWins * 29) < 0.28) {
+      const dgItems = floor >= 25 ? ['star_stone', 'suffix_scroll', 'reforge_stone', 'whetstone', 'xp_tome', 'gold_charm', 'revive_feather'] : ['atk_elixir', 'def_tonic', 'swift_brew', 'xp_scroll', 'reforge_stone', 'star_stone'];
+      grantItem(dgItems[Math.floor(detHash01(floor * 71 + state.counts.dungeonWins * 13) * dgItems.length)], 1);
+    }
     dgEvent('clear', null, null, floor);
     if (d.auto && floor < 100 && party.every(h => h.hp > 0)) {
       const rested = h => Math.min(h.maxHp, h.hp + Math.round(h.maxHp * DG_REST_HEAL)), next = dgForecast(party, floor + 1, 1, rested);
@@ -2546,20 +2807,22 @@ export function createGame(saved = null, opts = {}) {
       const tgt = (sk.cleanse && pool.find(hasDebuff))
         || pool.filter(u => u.hp < u.maxHp * below).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
       if (!tgt) return false;
-      const recipients = sk.singleTarget ? [tgt] : pool;
+      const recipients = sk.singleTarget ? [tgt] : pool, healMult = 1 + (h.healPct || 0);
       for (const u of recipients) {
         const ratio = u === tgt ? (sk.heal || .24) : (sk.heal || .24) * 0.6;
-        const v = Math.max(2, Math.round(u.maxHp * ratio));
+        const v = Math.max(2, Math.round(u.maxHp * ratio * healMult));
         u.hp = Math.min(u.maxHp, u.hp + v);
         if (sk.cleanse) clearDebuffs(u);
+        if (sk.teamAtkBonus && sk.teamAtkDur) applyBuff(u, 'atkUp', sk.teamAtkBonus, sk.teamAtkDur);
       }
-      const vMain = Math.max(2, Math.round(tgt.maxHp * (sk.heal || .24)));
+      const vMain = Math.max(2, Math.round(tgt.maxHp * (sk.heal || .24) * healMult));
       setSlotCd(h, slot, cd); h.attackTimer = (sk.lock ?? .7) + .4; dgEvent('heal', h.id, tgt.id, vMain); return true;
     }
     if (sk.kind === 'allyShield' || sk.kind === 'heal') {
       const v = Math.max(2, Math.round(h.maxHp * (sk.heal || .22)));
       h.hp = Math.min(h.maxHp, h.hp + v);
-      if (sk.shieldDr && sk.shieldDur) for (const u of party) if (u.hp > 0) applyBuff(u, 'shield', sk.shieldDr, sk.shieldDur);
+      const shVal = Math.min(0.6, (sk.shieldDr || 0) + (h.shieldBonus || 0));
+      if (shVal > 0 && sk.shieldDur) for (const u of party) if (u.hp > 0) applyBuff(u, 'shield', shVal, sk.shieldDur);
       setSlotCd(h, slot, cd); h.attackTimer = (sk.lock ?? .7) + .4; dgEvent('heal', h.id, h.id, v); return true;
     }
     if (sk.kind === 'selfBuff') {
@@ -2574,17 +2837,20 @@ export function createGame(saved = null, opts = {}) {
     if (sk.nukeChance && (h.rebirths || 0) >= 1 && random() < sk.nukeChance) mult *= 1.25;
     if (sk.selfStatus && sk.selfStatusDur) applyStatus(h, sk.selfStatus, sk.selfStatusDur, h, false);
     if (sk.thornsPct && sk.thornsDur) applyBuff(h, 'thorns', sk.thornsPct, sk.thornsDur);
+    if (sk.tauntRadius) applyBuff(h, 'taunt', 1, 4);
+    if (sk.teamHaste && sk.teamHasteDur) for (const u of party) if (u.hp > 0) applyBuff(u, 'haste', sk.teamHaste, sk.teamHasteDur);
     const hitList = (sk.kind === 'aoe' || sk.kind === 'selfAoe' || sk.kind === 'arc' || sk.kind === 'band' || sk.kind === 'pull' || sk.kind === 'timeStop') ? live
       : (sk.kind === 'multi' || sk.kind === 'chain') ? live.slice(0, sk.targets || 3) : [live[0]];
     const defFactor = sk.armorPen ? (1 + sk.armorPen * 0.35) : 1;
-    const critBonus = forceCrit ? CRIT_MULT : 1;
+    const critBonus = forceCrit ? (heroCritMult(h) + 0.2) : (rollCrit(h) ? heroCritMult(h) : 1);
     let totalDmg = 0, killed = 0;
     hitList.forEach((f, idx) => {
       let m = mult;
       if (sk.falloff && idx > 0) m *= Math.pow(sk.falloff, idx);
       if (sk.execBelow && sk.execMult && f.hp / Math.max(1, f.maxHp) < sk.execBelow) m = skillSlotMult(h, { ...sk, mult: sk.execMult });
       const wake = consumeWakeShatter(f, !!sk.finisher || m >= 1.8);
-      const dmg = Math.max(1, Math.round(h.attack * unitAtkMult(h) * chargeMult * m * wake * unitVulnMult(f) * defFactor * critBonus));
+      const bossMult = f.big && h.bossDmg > 0 ? (1 + h.bossDmg) : 1;
+      const dmg = Math.max(1, Math.round(h.attack * unitAtkMult(h) * chargeMult * m * wake * unitVulnMult(f) * defFactor * critBonus * bossMult));
       totalDmg += dmg;
       f.hp = Math.max(0, f.hp - dmg); dgEvent('skill', h.id, f.id, dmg, h.classId);
       if (f.hp > 0) {
@@ -2640,11 +2906,14 @@ export function createGame(saved = null, opts = {}) {
       // 祭司在地下城也一樣:技能在轉時,普攻改成補最殘血的隊友
       if (specOf(h).skills[0]?.kind === 'allyHeal') {
         const tgt = party.filter(u => u.hp > 0 && u.hp < u.maxHp * .98).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
-        if (tgt) { const v = Math.max(2, Math.round(tgt.maxHp * BASIC_HEAL)); tgt.hp = Math.min(tgt.maxHp, tgt.hp + v); h.attackTimer = attackInterval(h); dgEvent('heal', h.id, tgt.id, v); continue; }
+        if (tgt) { const v = Math.max(2, Math.round(tgt.maxHp * BASIC_HEAL * (1 + (h.healPct || 0)))); tgt.hp = Math.min(tgt.maxHp, tgt.hp + v); h.attackTimer = attackInterval(h); dgEvent('heal', h.id, tgt.id, v); continue; }
       }
       h.attackTimer = attackInterval(h) * unitAtkCdMult(h);
-      const f = foes[0], dmg = Math.max(1, Math.round(h.attack * unitAtkMult(h) * (dgTired(h) ? DG_TIRED_MULT : 1) * consumeWakeShatter(f, false) * unitVulnMult(f)));
+      const f = foes[0], dgCrit = rollCrit(h) ? heroCritMult(h) : 1;
+      const bossMult = f.big && h.bossDmg > 0 ? (1 + h.bossDmg) : 1;
+      const dmg = Math.max(1, Math.round(h.attack * unitAtkMult(h) * (dgTired(h) ? DG_TIRED_MULT : 1) * consumeWakeShatter(f, false) * unitVulnMult(f) * dgCrit * bossMult));
       f.hp = Math.max(0, f.hp - dmg); dgEvent('hit', h.id, f.id, dmg, isRanged(h) ? h.classId : null);
+      if (h.lifesteal > 0 && dmg > 0 && h.hp > 0 && h.hp < h.maxHp) { h.hp = Math.min(h.maxHp, h.hp + Math.max(1, Math.round(dmg * h.lifesteal))); }
     }
     if (!live().length) {
       dgSync();
@@ -2658,14 +2927,16 @@ export function createGame(saved = null, opts = {}) {
       f.timer = Math.max(0, f.timer - dt / unitAtkCdMult(f)); if (f.timer > 0) continue; f.timer = f.every;
       if (unitMisses(f)) continue;
       const up = party.filter(h => h.hp > 0), front = up.filter(h => !isRanged(h)), pool = front.length ? front : up;
-      const tg = pool.length ? dgPick(pool, random()) : null; if (!tg) break;
-      const rawDmg = Math.max(2, Math.round(f.attack * unitAtkMult(f) - tg.defense * unitDefMult(tg) * 0.6));
+      const taunters = pool.filter(h => h.buffs?.taunt?.left > 0);
+      const tg = taunters.length && random() < 0.85 ? dgPick(taunters, random()) : (pool.length ? dgPick(pool, random()) : null); if (!tg) break;
+      const rawDmg = rawDefMitigate(f.attack * unitAtkMult(f), tg.defense * unitDefMult(tg));
       const { dmg, prevented } = mitigate(tg, rawDmg, !!f.ranged);
       // 緊急撤退(2026-11-17):這一擊會打倒人 → 小隊在挨打前撤退(同 retreatDungeon:本層沒有獎勵、冷卻 10 秒、帳本不記)。
       if (dmg >= tg.hp) { endDungeon(false, true, `${tg.name}快撐不住了，小隊從地下城第 ${d.floor} 層緊急撤退（本層沒有獎勵）。`); return; }
       tg.hp -= dmg;
       if (prevented > 0) { recordShield(tg, prevented, { show: false }); dgEvent('block', f.id, tg.id, prevented, f.ranged ? f.type : null); }   // 地下城條上浮「減免 N」
-      if (!f.ranged && tg.buffs?.thorns?.left > 0) f.hp = Math.max(0, f.hp - Math.max(1, Math.round(dmg * tg.buffs.thorns.val)));
+      const totalThorns = (tg.buffs?.thorns?.left > 0 ? tg.buffs.thorns.val : 0) + (tg.thorns || 0);
+      if (!f.ranged && totalThorns > 0) f.hp = Math.max(0, f.hp - Math.max(1, Math.round(dmg * totalThorns)));
       dgEvent('hurt', f.id, tg.id, dmg, f.ranged ? f.type : null);
     }
     dgSync();
@@ -2699,17 +2970,23 @@ export function createGame(saved = null, opts = {}) {
   const ARENA_HP_GROWTH = 1.03, ARENA_ATK_GROWTH = 1.02;
   const arenaFoeHp = w => { const c = Math.min(ARENA_CAP, w); return Math.round((720 + 750 * c + 40 * c * c) * ARENA_HP_GROWTH ** Math.max(0, w - ARENA_CAP)); }, arenaFoeAtk = w => { const c = Math.min(ARENA_CAP, w); return Math.round((21 + 5.4 * c + 0.047 * c * c) * ARENA_ATK_GROWTH ** Math.max(0, w - ARENA_CAP)); };
   function endArena(won) {
-    const a = state.arena; a.active = false; a.cooldown = ARENA_COOLDOWN; a.phase = won ? '勝利' : '落敗'; a.reward = won ? 90 + Math.min(ARENA_CAP, a.wins) * 25 : 0; const gems = won && (a.wins + 1) % 5 === 0 ? 2 + Math.floor(Math.min(ARENA_CAP, a.wins) / 10) : 0;
+    const a = state.arena; a.active = false; a.cooldown = ARENA_COOLDOWN; a.phase = won ? '勝利' : '落敗';
+    const w0 = a.wins, wCap = Math.min(ARENA_CAP, w0);
+    a.reward = won ? 90 + wCap * 25 : 0;
+    const gems = won && (w0 + 1) % 5 === 0 ? 2 + Math.floor(w0 / 10) : 0;
     if (won) { a.wins++; state.gold += a.reward; state.gems += gems; } else a.losses++;
-    a.xpEach = 0;   // 2026-11-24 結算卡顯示實際發出去的經驗(隊伍裡最多的一位;Lv.100 不拿經驗 → 0),不要在 UI 重算
+    a.xpEach = 0;   // 2026-12-25 修正與 arenaReward() 預覽差 30 的 off-by-one：結算與預覽皆以獲勝前勝場 w0 計算
     for (const h of state.hunters.filter(h => a.hunterIds.includes(h.id))) {
-      h.task = null; h.hp = h.maxHp; if (won) { h.gold += 25; const xp = h.level >= 100 ? 0 : 80 + Math.min(ARENA_CAP, a.wins) * 30; a.xpEach = Math.max(a.xpEach, xp); gainXp(h, xp); } returnToTown(h, 'arena');   // 模擬戰的傷不帶出場:賽後回滿生命(見 ARENA_COOLDOWN)
+      h.task = null; h.hp = h.maxHp; if (won) { h.gold += Math.round(25 * (1 + (h.goldPct || 0))); const xp = h.level >= 100 ? 0 : Math.round((80 + wCap * 30) * (1 + (h.xpPct || 0))); a.xpEach = Math.max(a.xpEach, xp); gainXp(h, xp); } returnToTown(h, 'arena');
+    }
+    if (won && a.wins > ARENA_CAP && a.wins % 10 === 0) {
+      const aGear = rollGearDrop('dungeon'); if (aGear) grantGear(aGear, `競技場第 ${a.wins} 勝里程碑寶箱`, GEAR_TIER_MAX);
     }
     log(`競技場模擬對戰${won ? `獲勝（第 ${a.wins} 勝），村莊獲得 ${a.reward} 金幣${gems ? `與 ${gems} 星晶` : ''}` : '落敗，隊伍已安全撤回'}。`, won ? 'success' : 'warning');
   }
 
-  // 競技場每位獵人的出手間隔(秒):對戰與推薦隊伍共用同一條規則
-  function arenaInterval(h) { return (h.classId === 'sorcerer' ? 1.6 : h.classId === 'priest' ? 1.4 : 1.1) * (h.trait === 'swift' ? 0.9 : 1); }
+  // 2026-12-25 競技場與野外／地下城統一共用 attackInterval
+  const arenaInterval = h => attackInterval(h);
   // 2026-11-24 技能傷害單一入口(競技場實戰、競技場勝算預估、地下城共用):攻擊 × 狀態(詛咒)× 技能倍率 × 其他加成。
   //   學院等級加成(C3)已在 createGame 開頭的 skillSlotMult 包裝裡乘上(地圖、地下城、競技場實戰與預估都經過它),這裡不要再乘一次。
   function skillHitDmg(h, m, extra = 1) { return Math.max(1, Math.round(h.attack * unitAtkMult(h) * m * extra)); }
@@ -2724,6 +3001,23 @@ export function createGame(saved = null, opts = {}) {
     const alive = party.filter(h => h.hp > 0);
     if (!alive.length || a.time >= ARENA_FIGHT_LIMIT) return false;
     const hp0 = () => Math.max(1, a.enemyMaxHp || 1);
+    // 2026-12-25 競技場對手也支援易傷(vuln)與持續傷害(bleeding/burning/poisoned)
+    if (a.foeBuffs) { for (const k of Object.keys(a.foeBuffs)) { a.foeBuffs[k].left -= dt; if (a.foeBuffs[k].left <= 0) delete a.foeBuffs[k]; } }
+    if (a.foeDots) {
+      for (const k of Object.keys(a.foeDots)) {
+        const s = a.foeDots[k]; s.left -= dt; s.tick = (s.tick || 0) + dt;
+        while (s.tick >= 1 && a.enemyHp > 0) {
+          s.tick -= 1;
+          const d = k === 'bleeding' ? Math.max(1, Math.round(s.atk * 0.28 * (s.stacks || 1)))
+            : k === 'burning' ? Math.max(1, Math.round(s.atk * 0.32))
+            : Math.max(1, Math.min(Math.round(s.atk * 1.0), Math.round(hp0() * 0.012)));
+          a.enemyHp = Math.max(0, a.enemyHp - d);
+          if (a.enemyHp <= 0) return true;
+        }
+        if (s.left <= 0) delete a.foeDots[k];
+      }
+    }
+    const arenaFoeVuln = () => 1 + (a.foeBuffs?.vuln?.left > 0 ? a.foeBuffs.vuln.val : 0) + (a.foeDots?.burning ? 0.1 : 0) + (a.foeBuffs?.cursed?.left > 0 ? 0.12 : 0);
     for (const h of alive) {
       tickUnitStatuses(h, dt, false, true);
       if (h.hp <= 0) continue;   // 持續傷害剛打倒(見 tickUnitStatuses 的競技場/地下城分支):這一步不再出手
@@ -2739,16 +3033,23 @@ export function createGame(saved = null, opts = {}) {
           const low = (sk.cleanse && up.find(hasDebuff))
             || up.filter(u => u.hp < u.maxHp * below).sort((x, y) => x.hp / x.maxHp - y.hp / y.maxHp)[0];
           if (!low) continue;
-          const v = Math.max(2, Math.round(low.maxHp * (sk.heal || .24)));
-          low.hp = Math.min(low.maxHp, low.hp + v);
-          if (sk.cleanse) clearDebuffs(low);
+          const hm = 1 + (h.healPct || 0), recipients = sk.singleTarget ? [low] : up;
+          for (const u of recipients) {
+            const ratio = u === low ? (sk.heal || .24) : (sk.heal || .24) * 0.6;
+            const hv = Math.max(2, Math.round(u.maxHp * ratio * hm));
+            u.hp = Math.min(u.maxHp, u.hp + hv);
+            if (sk.cleanse) clearDebuffs(u);
+            if (sk.teamAtkBonus && sk.teamAtkDur) applyBuff(u, 'atkUp', sk.teamAtkBonus, sk.teamAtkDur);
+          }
+          const v = Math.max(2, Math.round(low.maxHp * (sk.heal || .24) * hm));
           setSlotCd(h, sk.slot, skillSlotCd(h, sk)); h.attackTimer = arenaInterval(h);
           if (fx) effect('heal', low, { text: `+${v}`, color: '#9cf09a' });
           usedSkill = true; break;
         }
         if (sk.kind === 'allyShield' || sk.kind === 'heal') {
           const v = Math.max(2, Math.round(h.maxHp * (sk.heal || .2))); h.hp = Math.min(h.maxHp, h.hp + v);
-          if (sk.shieldDr && sk.shieldDur) for (const u of up) applyBuff(u, 'shield', sk.shieldDr, sk.shieldDur);
+          const shVal = Math.min(0.6, (sk.shieldDr || 0) + (h.shieldBonus || 0));
+          if (shVal > 0 && sk.shieldDur) for (const u of up) applyBuff(u, 'shield', shVal, sk.shieldDur);
           setSlotCd(h, sk.slot, skillSlotCd(h, sk)); h.attackTimer = arenaInterval(h);
           if (fx) effect('heal', h, { text: `+${v}`, color: '#9cf09a' });
           usedSkill = true; break;
@@ -2766,9 +3067,19 @@ export function createGame(saved = null, opts = {}) {
           if (sk.nukeChance && (h.rebirths || 0) >= 1 && rnd() < sk.nukeChance) m *= 1.25;
           if (sk.selfStatus && sk.selfStatusDur) applyStatus(h, sk.selfStatus, sk.selfStatusDur, h, false);
           if (sk.thornsPct && sk.thornsDur) applyBuff(h, 'thorns', sk.thornsPct, sk.thornsDur);
+          if (sk.teamHaste && sk.teamHasteDur) for (const u of up) applyBuff(u, 'haste', sk.teamHaste, sk.teamHasteDur);
           const defFactor = sk.armorPen ? (1 + sk.armorPen * 0.35) : 1;
-          const dmg = skillHitDmg(h, m, defFactor * (forceCrit ? CRIT_MULT : 1));
+          const critMult = forceCrit ? (heroCritMult(h) + 0.2) : (rollCrit(h, rnd) ? heroCritMult(h) : 1);
+          const dmg = skillHitDmg(h, m, defFactor * arenaFoeVuln() * critMult);
           a.enemyHp = Math.max(0, a.enemyHp - dmg);
+          if (sk.breakVuln && sk.breakDur) { a.foeBuffs = a.foeBuffs || {}; a.foeBuffs.vuln = { val: Math.max(a.foeBuffs.vuln?.val || 0, sk.breakVuln), left: sk.breakDur }; }
+          if (sk.kind === 'timeStop' && sk.vulnBonus) { a.foeBuffs = a.foeBuffs || {}; a.foeBuffs.vuln = { val: Math.max(a.foeBuffs.vuln?.val || 0, sk.vulnBonus), left: (sk.stopDur || 2.5) + 0.5 }; }
+          if (sk.status === 'cursed' && sk.statusDur) { a.foeBuffs = a.foeBuffs || {}; a.foeBuffs.cursed = { val: 0.12, left: sk.statusDur }; }
+          if ((sk.status === 'bleeding' || sk.status === 'burning' || sk.status === 'poisoned') && sk.statusDur) {
+            a.foeDots = a.foeDots || {};
+            const prev = a.foeDots[sk.status];
+            a.foeDots[sk.status] = { left: Math.max(prev?.left || 0, sk.statusDur), atk: Math.max(prev?.atk || 0, h.attack), stacks: sk.status === 'bleeding' ? Math.min(2, (prev?.stacks || 0) + 1) : 1, tick: prev?.tick || 0 };
+          }
           if (sk.selfHealPct) {
             const hv = Math.max(2, Math.round(h.maxHp * sk.selfHealPct));
             h.hp = Math.min(h.maxHp, h.hp + hv); if (fx) effect('heal', h, { text: `+${hv}`, color: '#9cf09a' });
@@ -2779,13 +3090,17 @@ export function createGame(saved = null, opts = {}) {
             low.hp = Math.min(low.maxHp, low.hp + hv); if (fx) effect('heal', low, { text: `+${hv}`, color: '#9cf09a' });
           }
           setSlotCd(h, sk.slot, skillSlotCd(h, sk)); h.attackTimer = arenaInterval(h);
-          if (fx) effect('slash', door('training'), { value: dmg, crit: true });
+          if (fx) effect('slash', door('training'), { value: dmg, crit: critMult > 1 });
           if (a.enemyHp <= 0) return true;
           usedSkill = true; break;
         }
       }
       if (usedSkill) continue;
-      h.attackTimer = arenaInterval(h); a.enemyHp = Math.max(0, a.enemyHp - h.attack); if (fx) effect('slash', door('training'), { value: h.attack });
+      h.attackTimer = arenaInterval(h);
+      const bCrit = rollCrit(h, rnd) ? heroCritMult(h) : 1;
+      const bDmg = Math.max(1, Math.round(h.attack * unitAtkMult(h) * arenaFoeVuln() * bCrit));
+      a.enemyHp = Math.max(0, a.enemyHp - bDmg); if (fx) effect('slash', door('training'), { value: bDmg, crit: bCrit > 1 });
+      if (h.lifesteal > 0 && bDmg > 0 && h.hp > 0 && h.hp < h.maxHp) h.hp = Math.min(h.maxHp, h.hp + Math.max(1, Math.round(bDmg * h.lifesteal)));
       if (a.enemyHp <= 0) return true;
     }
     a.attackTimer = Math.max(0, a.attackTimer - dt);
@@ -2793,12 +3108,13 @@ export function createGame(saved = null, opts = {}) {
       a.attackTimer = 1.1;
       const up = party.filter(h => h.hp > 0); if (!up.length) return false;
       const target = up[Math.floor(rnd() * up.length)];
-      const raw = Math.max(3, arenaFoeAtk(a.wins) - target.defense);
+      const raw = rawDefMitigate(arenaFoeAtk(a.wins) * (a.foeBuffs?.cursed?.left > 0 ? 0.88 : 1), target.defense * unitDefMult(target));
       const { dmg: damage, prevented } = mitigate(target, raw, false);
       target.hp = Math.max(0, target.hp - damage); if (fx) effect('hit', target, { value: damage });
       recordShield(target, prevented, { show: fx });
-      if (target.buffs?.thorns?.left > 0) {
-        const ref = Math.max(1, Math.round(damage * target.buffs.thorns.val));
+      const arenaThorns = (target.buffs?.thorns?.left > 0 ? target.buffs.thorns.val : 0) + (target.thorns || 0);
+      if (arenaThorns > 0) {
+        const ref = Math.max(1, Math.round(damage * arenaThorns));
         a.enemyHp = Math.max(0, a.enemyHp - ref);
         if (a.enemyHp <= 0) return true;
       }
@@ -2893,7 +3209,7 @@ export function createGame(saved = null, opts = {}) {
         h.atkZ = inRange ? target.z : h.z + (pilot.faceZ ?? 0);
         if (h.classId === 'sorcerer') {   // 法師:發出真的會飛的魔法球(PILOT_ORB),路徑上碰到的魔物都打;沒有目標就朝目前面向的角度飛(投射物直飛,不量化)
           const l = Math.hypot(h.atkX - h.x, h.atkZ - h.z) || 1, dx = (h.atkX - h.x) / l, dz = (h.atkZ - h.z) / l, range = CLASS.sorcerer?.range || 4.5;
-          const crit = rollCrit(), damage = Math.max(1, Math.round(h.attack * (crit ? CRIT_MULT : 1)));
+          const crit = rollCrit(h), damage = Math.max(1, Math.round(h.attack * (crit ? heroCritMult(h) : 1)));
           (state.shots ??= []).push({ x: h.x, z: h.z, dx, dz, left: range, ownerId: h.id, dmg: damage, crit, hit: [] });
           effect('spell', { x: h.x + dx * range, z: h.z + dz * range }, { sourceX: h.x, sourceZ: h.z, delay: range / PILOT_ORB.speed, cls: h.classId, value: 0, noImpact: true });   // 飛行畫面(同速度);命中由 stepShots 判定
         } else if (h.classId === 'archer') {   // 弓箭手:真的把箭射出去,碰到魔物才算命中、才扣血
@@ -2901,10 +3217,10 @@ export function createGame(saved = null, opts = {}) {
           const ax = near ? near.x : h.x + (pilot.faceX ?? 1), az = near ? near.z : h.z + (pilot.faceZ ?? 0);
           h.atkX = ax; h.atkZ = az;
           const l = Math.hypot(ax - h.x, az - h.z) || 1, dx = (ax - h.x) / l, dz = (az - h.z) / l;   // 箭直飛向目標(不量化)
-          const crit = rollCrit(), damage = Math.max(1, Math.round(h.attack * (h.satiety < 15 || h.stamina < 15 ? 0.6 : 1) * (crit ? CRIT_MULT : 1)));
+          const crit = rollCrit(h), damage = Math.max(1, Math.round(h.attack * (h.satiety < 15 || h.stamina < 15 ? 0.6 : 1) * (crit ? heroCritMult(h) : 1)));
           (state.shots ??= []).push({ x: h.x, z: h.z, dx, dz, left: CLASS.archer?.range || 7.5, ownerId: h.id, dmg: damage, crit, hit: [], kind: 'arrow', speed: 18 });
         } else if (inRange) {
-          const crit = rollCrit(), damage = Math.max(1, Math.round(h.attack * (crit ? CRIT_MULT : 1)));
+          const crit = rollCrit(h), damage = Math.max(1, Math.round(h.attack * (crit ? heroCritMult(h) : 1)));
           const { kind, delay } = attackFx(h.classId);
           h.atkHitAt = state.time + delay;   // 只給畫面:這一擊自己的命中時刻(紙娃娃的命中格要對自己的)
           // 出手當下只送視覺起手特效(刀光／法球起飛)，真正扣血、受擊閃白與跳字等 landEnemyHits 到點結算
@@ -2985,14 +3301,23 @@ export function createGame(saved = null, opts = {}) {
         let dmg = ph.damage;
         if (ph.applyWake) {
           const wake = consumeWakeShatter(e, false);
-          dmg = Math.max(1, Math.round(dmg * wake * unitVulnMult(e)));
+          const bossMult = e.type === 'boss' && !ph.isWanderer && attacker.bossDmg > 0 ? (1 + attacker.bossDmg) : 1;
+          dmg = Math.max(1, Math.round(dmg * wake * unitVulnMult(e) * bossMult));
         }
         e.hitAt = state.time; e.hitFromX = ph.fromX; e.hitFromZ = ph.fromZ;
         e.hp -= dmg;
+        // 2026-12-15 打擊回饋:近戰普攻(slash/hit)帶命中火花、粒子與短停格;箭/法球/聖光不算
+        const melee = ph.impactKind === 'slash' || ph.impactKind === 'hit';
         // sourceX/sourceZ 放在魔物身上，pixel-world 只畫傷害跳字與箭矢命中火花，不會重播起手刀光／法球
-        effect(ph.impactKind || 'hit', e, { sourceX: e.x, sourceZ: e.z, value: dmg, targetId: e.id, delay: 0, cls: ph.cls, crit: ph.crit });
-        if (!ph.isWanderer && attacker.classId === 'darkknight' && attacker.hp > 0) {
-          attacker.hp = Math.min(attacker.maxHp, attacker.hp + dmg * 0.08);
+        effect(ph.impactKind || 'hit', e, { sourceX: e.x, sourceZ: e.z, value: dmg, targetId: e.id, delay: 0, cls: ph.cls, crit: ph.crit, basicMelee: melee, spark: melee });
+        // 打擊回饋・擊退:往打來方向的背後推一小段(0.45 格,暴擊 0.75,約同「弧光斬」的 0.6);不推屍體、不推首領,撞牆/村裡/出區由 pushUnit 擋住
+        if (melee && e.hp > 0 && state.settings?.feel?.knockback !== false) {
+          const kb = ph.crit ? 0.75 : 0.45;
+          if (Math.hypot(e.x - ph.fromX, e.z - ph.fromZ) > 1e-6) pushUnit(e, e.x - ph.fromX, e.z - ph.fromZ, kb);
+        }
+        if (!ph.isWanderer && attacker.hp > 0) {
+          const ls = (attacker.classId === 'darkknight' ? 0.08 : 0) + (attacker.lifesteal || 0);
+          if (ls > 0 && dmg > 0) attacker.hp = Math.min(attacker.maxHp, attacker.hp + Math.max(1, Math.round(dmg * ls)));
         }
         if (e.hp <= 0) {
           if (ph.isWanderer) {
@@ -3017,10 +3342,12 @@ export function createGame(saved = null, opts = {}) {
         const wake = consumeWakeShatter(e, !!sk.finisher || m >= 1.8);
         const vuln = unitVulnMult(e);
         const defFactor = sk.armorPen ? (1 + sk.armorPen * 0.35) : 1;
-        const critBonus = ph.forceCrit ? CRIT_MULT : 1;
-        const dmg = Math.max(1, Math.round(ph.base * m * wake * vuln * defFactor * critBonus));
+        const isCrit = ph.forceCrit || rollCrit(h);
+        const critBonus = ph.forceCrit ? (heroCritMult(h) + 0.2) : (isCrit ? heroCritMult(h) : 1);
+        const bossMult = isBoss && h.bossDmg > 0 ? (1 + h.bossDmg) : 1;
+        const dmg = Math.max(1, Math.round(ph.base * m * wake * vuln * defFactor * critBonus * bossMult));
         e.hitAt = state.time; e.hitFromX = ph.fromX; e.hitFromZ = ph.fromZ; e.hp -= dmg;
-        effect('livefx', e, { fxId: ph.woundFxId, impact: sk.impact || null, spark: true, school: sk.school, sourceX: ph.fromX, sourceZ: ph.fromZ, tx: e.x, tz: e.z, value: dmg, targetId: e.id, actorId: e.id, delay: 0, crit: ph.forceCrit || !!sk.finisher, skill: true, finisher: !!sk.finisher, noShake: !!sk.impactFeel });
+        effect('livefx', e, { fxId: ph.woundFxId, impact: sk.impact || null, spark: true, school: sk.school, sourceX: ph.fromX, sourceZ: ph.fromZ, tx: e.x, tz: e.z, value: dmg, targetId: e.id, actorId: e.id, delay: 0, crit: isCrit || !!sk.finisher, skill: true, finisher: !!sk.finisher, noShake: !!sk.impactFeel });
         if (e.hp > 0) {
           if (sk.status && sk.statusDur) applyStatus(e, sk.status, sk.statusDur, h, isBoss);
           if (sk.rootDur) applyBuff(e, 'rooted', 1, isBoss ? sk.rootDur * 0.4 : sk.rootDur);
@@ -3084,7 +3411,7 @@ export function createGame(saved = null, opts = {}) {
       if (!ph.ranged && ph.enemyId && !atkE) continue;
       // 2026-12-07 英雄／流浪英雄受傷也必須等到魔物攻擊動畫／飛行物擊中那一刻才結算傷害、閃紅、跳字、音效與震動
       const raw = ph.atkPower != null
-        ? Math.max(2, Math.round(ph.atkPower - t.defense * unitDefMult(t) * 0.7))
+        ? rawDefMitigate(ph.atkPower, t.defense * unitDefMult(t))
         : ph.damage;
       const { dmg, prevented } = mitigate(t, raw, !!ph.ranged);
       t.hitAt = state.time; t.hitFromX = ph.fromX; t.hitFromZ = ph.fromZ; t.hp = Math.max(0, t.hp - dmg);
@@ -3094,8 +3421,9 @@ export function createGame(saved = null, opts = {}) {
         if (!(prev && prev.t === state.time && (prev.amp >= 5.5 || prev.delay > 0))) state.shake = { amp: 5.5, ms: 320, seq: (prev?.seq || 0) + 1, t: state.time };
       }
       recordShield(t, prevented);
-      if (!ph.ranged && t.buffs?.thorns?.left > 0 && atkE) {
-        const ref = Math.max(1, Math.round(dmg * t.buffs.thorns.val));
+      const totalThorns = (t.buffs?.thorns?.left > 0 ? t.buffs.thorns.val : 0) + (!wandererOf(t) ? (t.thorns || 0) : 0);
+      if (!ph.ranged && totalThorns > 0 && atkE) {
+        const ref = Math.max(1, Math.round(dmg * totalThorns));
         atkE.hp -= ref; effect('dot', atkE, { value: ref, color: '#9be15d' });
         if (atkE.hp <= 0) rewardEnemy(atkE, t);
       }
@@ -3132,12 +3460,17 @@ export function createGame(saved = null, opts = {}) {
   }
   function shotHit(s, e) {
     s.hit.push(e.id);
+    const owner = state.hunters.find(q => q.id === s.ownerId);
     let dmg = s.dmg;
     if (s.applyWake) {
       const wake = consumeWakeShatter(e, false);
       dmg = Math.max(1, Math.round(dmg * wake * unitVulnMult(e)));
     }
+    if (e.type === 'boss' && owner?.bossDmg > 0) dmg = Math.max(1, Math.round(dmg * (1 + owner.bossDmg)));
     e.hp -= dmg; e.hitAt = state.time; e.hitFromX = s.x; e.hitFromZ = s.z;
+    if (owner && owner.lifesteal > 0 && dmg > 0 && owner.hp > 0 && owner.hp < owner.maxHp) {
+      owner.hp = Math.min(owner.maxHp, owner.hp + Math.max(1, Math.round(dmg * owner.lifesteal)));
+    }
     if (s.fx === 'gale') {   // 疾風箭雨命中:實時 CQ 自然命中火花 + 暴擊數字
       effect('livefx', e, { fxId: 'impacts/nature-hit-iso', impact: 'leaf', spark: true, school: 'nature', sourceX: s.x, sourceZ: s.z, tx: e.x, tz: e.z, actorId: e.id, value: dmg, targetId: e.id, delay: 0, cls: s.cls || 'archer', fx: 'gale', kind: 'multi', crit: true, skill: true });
       if (state.lastGale?.id === s.volley) state.lastGale.hits++;
@@ -3145,7 +3478,6 @@ export function createGame(saved = null, opts = {}) {
       const kind = s.kind === 'arrow' ? 'arrow' : 'spell';
       effect(kind, e, { sourceX: e.x, sourceZ: e.z, value: dmg, targetId: e.id, delay: 0, cls: s.kind === 'arrow' ? 'archer' : 'sorcerer', crit: s.crit });
     }
-    const owner = state.hunters.find(q => q.id === s.ownerId);
     if (e.hp <= 0 && owner) rewardEnemy(e, owner);
   }
 
@@ -3157,6 +3489,16 @@ export function createGame(saved = null, opts = {}) {
     landEnemyHits();
     realTimeStep();   // 2026-11-26:「隔天」類規則改看真實時間(流浪英雄補人)
     state.healCooldown = Math.max(0, state.healCooldown - dt); state.expedition.cooldown = Math.max(0, state.expedition.cooldown - dt); state.dungeon.cooldown = Math.max(0, state.dungeon.cooldown - dt); state.arena.cooldown = Math.max(0, state.arena.cooldown - dt);
+    if (state.villageBuffs) {
+      let expired = false;
+      for (const key of Object.keys(state.villageBuffs)) {
+        const b = state.villageBuffs[key];
+        if (!b) continue;
+        b.left = Math.max(0, (b.left || 0) - dt);
+        if (b.left <= 0) { delete state.villageBuffs[key]; expired = true; }
+      }
+      if (expired) for (const h of state.hunters) updateStats(h, true);
+    }
     runCraftTargets(dt);   // 持續製作:每秒把低於目標庫存的物資用現有材料補齊
     // 定時生怪:每個狩獵區都有自己的族群。主狩獵區與其他區的上限、補怪間隔見 REGION_DENSITY。
     state.spawnTimer += dt;
@@ -3282,16 +3624,16 @@ export function createGame(saved = null, opts = {}) {
         }
         if (h.attackTimer === 0) {
           h.attackTimer = attackInterval(h) * unitAtkCdMult(h);
-          const crit = rollCrit();
+          const crit = rollCrit(h);
           h.atkAt = state.time; h.atkX = target.x; h.atkZ = target.z;
           h.lockUntil = state.time + AI_ATTACK_LOCK;   // 收招僵直:這段時間站著不動(沒有 CD,下一擊照原本的 attackTimer)
           if (h.classId === 'archer') {   // 弓箭手:箭真的飛,碰到魔物才算命中、才結算破冰／破甲與扣血
-            const rawDamage = Math.max(1, Math.round(h.attack * unitAtkMult(h) * (h.satiety < 15 || h.stamina < 15 ? 0.6 : 1) * (crit ? CRIT_MULT : 1)));
+            const rawDamage = Math.max(1, Math.round(h.attack * unitAtkMult(h) * (h.satiety < 15 || h.stamina < 15 ? 0.6 : 1) * (crit ? heroCritMult(h) : 1)));
             const l = distance(h, target) || 1, dx = (target.x - h.x) / l, dz = (target.z - h.z) / l;
             (state.shots ??= []).push({ x: h.x, z: h.z, dx, dz, left: h.range, ownerId: h.id, dmg: rawDamage, applyWake: true, crit, hit: [], kind: 'arrow', speed: 18 });
           } else {
             const { kind, delay } = attackFx(h.classId);
-            const rawDamage = Math.max(1, Math.round(h.attack * unitAtkMult(h) * (h.satiety < 15 || h.stamina < 15 ? 0.6 : 1) * (crit ? CRIT_MULT : 1)));
+            const rawDamage = Math.max(1, Math.round(h.attack * unitAtkMult(h) * (h.satiety < 15 || h.stamina < 15 ? 0.6 : 1) * (crit ? heroCritMult(h) : 1)));
             h.atkHitAt = state.time + delay;   // 只給畫面(見上)
             effect(kind, target, { sourceX: h.x, sourceZ: h.z, value: 0, noImpact: true, targetId: target.id, delay, cls: h.classId, crit });
             pendingEnemyHits.push({ kind: 'basic', impactKind: kind, enemyId: target.id, attackerId: h.id, isWanderer: false, damage: rawDamage, applyWake: true, at: state.time + delay, fromX: h.x, fromZ: h.z, cls: h.classId, crit });
@@ -3485,8 +3827,8 @@ export function createGame(saved = null, opts = {}) {
         w.status = '戰鬥中';
         if (w.attackTimer === 0) {
           w.attackTimer = 1.2 * (w.trait === 'swift' ? 0.9 : 1);
-          const crit = rollCrit();   // 流浪英雄的戰鬥是玩家在場上真的看得到的,暴擊要跟獵人同一套
-          const damage = Math.max(1, Math.round(w.attack * 0.9 * (crit ? CRIT_MULT : 1)));
+          const crit = rollCrit(w);   // 流浪英雄的戰鬥是玩家在場上真的看得到的,暴擊要跟獵人同一套
+          const damage = Math.max(1, Math.round(w.attack * 0.9 * (crit ? heroCritMult(w) : 1)));
           w.atkAt = state.time; w.atkX = target.x; w.atkZ = target.z; w.lockUntil = state.time + AI_ATTACK_LOCK;
           const { kind, delay } = attackFx(w.classId);   // 跟獵人同一套特效:遠程職業(弓箭手/法師/祭司)畫飛行物,等動畫擊中才扣血與結算戰利品
           w.atkHitAt = state.time + delay;   // 只給畫面(見上)
@@ -3522,7 +3864,7 @@ export function createGame(saved = null, opts = {}) {
     clearPendingHits();
     recentDowns.length = 0;
     for (const key of Object.keys(state)) delete state[key];
-    Object.assign(state, { version: 4, layoutRevision: LAYOUT_REVISION, worldRevision: 5, region: 'meadow', visitedRegions:['village','meadow'], gold: 1500, wood: 160, ore: 120, herb: 60, cloth: 60, flour: 80, leather: 50, gems: 20, time: 0, paused: false, speed: 1, difficulty: 0, kills: 0, totalKills: 0, bossKills: 0, codex: {}, recruited: 0, wandererDue: 0, wandererNextAt: null, hunters: [], enemies: [], buildings: Object.fromEntries(BUILDINGS.map(b => [b.id, UNBUILT.has(b.id) ? 0 : 1])), layout: Object.fromEntries(BUILDINGS.map(b => [b.id, { x: b.x, z: b.z }])), stocks: { food: 30, drink: 30, bed: 30, bandage: 30 }, craftTargets: Object.fromEntries(PRODUCT_KEYS.map(k => [k, 0])), gearStock: emptyGearStock(), gearStorage: [], gearSeq: 1, tradeRequests: { wood: 30, ore: 40, herb: 30, cloth: 30, flour: 40, leather: 30 }, tradeStanding: Object.fromEntries(MATERIAL_KEYS.map(k => [k, false])), autoJunk: 'sell', counts: { crafted: 0, foodCrafted: 0, traded: 0, gearCrafted: 0, weaponsCrafted: 0, gearSold: 0, gearUpgrades: 0, gearIncome: 0, services: 0, basicServices: 0, serviceIncome: 0, dungeonWins: 0, rebirths: 0, deaths: 0, trained: 0, hunterGold: 0, hunterPay: 0, wanderGold: 0, wanderPay: 0 }, effects: [], log: [], quest: { index: 0, claimed: false }, questRevision: QUEST_REVISION, questFinalPaid: false, expedition: { active: false, bossHp: 0, bossMaxHp: 1150, cooldown: 0, elapsed: 0 }, dungeon: { active: false, floor: 1, bestFloor: 0, wave: 0, enemyHp: 0, enemyMaxHp: 0, time: 0, hunterIds: [], reward: {}, cooldown: 0, phase: '待命', attackTimer: 1, foes: [], events: [], auto: false, startFloor: 0, rest: 0 }, healCooldown: 0, capacity: Math.max(8, CLASSES.length + 2), spawnTimer: 0, seed: 918273, nextId: 0, rally: null, dispatchTeams: defaultDispatchTeams(), regionDensity: normalizeRegionDensity(null), settings: { ...DEFAULT_SETTINGS } });
+    Object.assign(state, { version: 4, layoutRevision: LAYOUT_REVISION, worldRevision: 5, region: 'meadow', visitedRegions:['village','meadow'], gold: 1500, wood: 160, ore: 120, herb: 60, cloth: 60, flour: 80, leather: 50, gems: 20, time: 0, paused: false, speed: 1, difficulty: 0, kills: 0, totalKills: 0, bossKills: 0, codex: {}, recruited: 0, wandererDue: 0, wandererNextAt: null, hunters: [], enemies: [], buildings: Object.fromEntries(BUILDINGS.map(b => [b.id, UNBUILT.has(b.id) ? 0 : 1])), layout: Object.fromEntries(BUILDINGS.map(b => [b.id, { x: b.x, z: b.z }])), stocks: { food: 30, drink: 30, bed: 30, bandage: 30 }, craftTargets: Object.fromEntries(PRODUCT_KEYS.map(k => [k, 0])), gearStock: emptyGearStock(), gearStorage: [], gearSeq: 1, items: {}, villageBuffs: {}, gearCodex: {}, tradeRequests: { wood: 30, ore: 40, herb: 30, cloth: 30, flour: 40, leather: 30 }, tradeStanding: Object.fromEntries(MATERIAL_KEYS.map(k => [k, false])), autoJunk: 'sell', counts: { crafted: 0, foodCrafted: 0, traded: 0, gearCrafted: 0, weaponsCrafted: 0, gearSold: 0, gearUpgrades: 0, gearIncome: 0, services: 0, basicServices: 0, serviceIncome: 0, dungeonWins: 0, rebirths: 0, deaths: 0, trained: 0, hunterGold: 0, hunterPay: 0, wanderGold: 0, wanderPay: 0 }, effects: [], log: [], quest: { index: 0, claimed: false }, questRevision: QUEST_REVISION, questFinalPaid: false, expedition: { active: false, bossHp: 0, bossMaxHp: 1150, cooldown: 0, elapsed: 0 }, dungeon: { active: false, floor: 1, bestFloor: 0, wave: 0, enemyHp: 0, enemyMaxHp: 0, time: 0, hunterIds: [], reward: {}, cooldown: 0, phase: '待命', attackTimer: 1, foes: [], events: [], auto: false, startFloor: 0, rest: 0 }, healCooldown: 0, capacity: Math.max(8, CLASSES.length + 2), spawnTimer: 0, seed: 918273, nextId: 0, rally: null, dispatchTeams: defaultDispatchTeams(), regionDensity: normalizeRegionDensity(null), settings: { ...DEFAULT_SETTINGS } });
     rebuildNavigation();
     state.arena = { active: false, wins: 0, losses: 0, enemyHp: 0, enemyMaxHp: 0, time: 0, hunterIds: [], cooldown: 0, phase: '待命', attackTimer: 1, opponent: '暮林訓練隊', reward: 0 };
     // 2026-10-28:開局每個職業各一隻(職業數變動時自動跟著長)
@@ -3664,8 +4006,30 @@ export function createGame(saved = null, opts = {}) {
     // 升級件的階級(grade)跟著物品走。上限 2000 件(裝備階級上線後,換下來的舊件也進倉庫)。
     state.gearSeq = Math.max(state.gearSeq || 1, integer(source.gearSeq, 1, 1, 1e9));
     state.gearStorage = Array.isArray(source.gearStorage)
-      ? source.gearStorage.filter(g => g && typeof g.itemId === 'string' && EQUIP[migrateGearId(g.itemId)]).slice(0, GEAR_STORAGE_MAX).map(g => newGearItem(migrateGearId(g.itemId), g.grade))   // 倉庫的舊精鐵武器沒有主人 → 長劍
+      ? source.gearStorage.filter(g => g && typeof g.itemId === 'string' && EQUIP[migrateGearId(g.itemId)]).slice(0, GEAR_STORAGE_MAX).map(g => newGearItem(migrateGearId(g.itemId), g.grade, g.affix, g))   // 倉庫的舊精鐵武器沒有主人 → 長劍
       : [];
+    // 2026-12-25 裝備圖鑑（舊存檔無此欄位 → 空物件，並從倉庫回填已持有的主題裝備）
+    state.gearCodex = {};
+    if (source.gearCodex && typeof source.gearCodex === 'object' && !Array.isArray(source.gearCodex)) {
+      for (const k of UNIQUE_GEAR_IDS) if (own(source.gearCodex, k) && source.gearCodex[k]) state.gearCodex[k] = true;
+    }
+    for (const g of state.gearStorage) if (isCodexItem(EQUIP[g.itemId])) state.gearCodex[g.itemId] = true;
+    // 2026-12-25 道具與全村增益藥劑（舊存檔無此欄位 → 空物件）
+    state.items = {};
+    if (source.items && typeof source.items === 'object' && !Array.isArray(source.items)) {
+      for (const k of CONSUMABLE_KEYS) if (own(source.items, k)) { const q = integer(source.items[k], 0, 0, 999); if (q > 0) state.items[k] = q; }
+    }
+    state.villageBuffs = {};
+    const BUFF_KEYS = ['atk', 'def', 'swift', 'gold', 'xp'];
+    if (source.villageBuffs && typeof source.villageBuffs === 'object' && !Array.isArray(source.villageBuffs)) {
+      for (const k of BUFF_KEYS) {
+        if (!own(source.villageBuffs, k)) continue;
+        const b = source.villageBuffs[k];
+        if (!b || typeof b !== 'object') continue;
+        const left = number(b.left, 0, 0, 3600);
+        if (left > 0) state.villageBuffs[k] = { left, val: number(b.val, 0, 0, 2), ...(b.hpPct ? { hpPct: number(b.hpPct, 0, 0, 2) } : {}), ...(b.crit ? { crit: number(b.crit, 0, 0, 1) } : {}), name: typeof b.name === 'string' ? b.name.slice(0, 24) : k };
+      }
+    }
     for (const key of MATERIAL_KEYS) state.tradeRequests[key] = integer(source.tradeRequests?.[key], state.tradeRequests[key], 0, 999);
     // 持續收購(2026-11-17 新增,不升版本):舊存檔沒有這個欄位 → 全部關閉,行為跟以前一樣;只認 true,其他值一律當關閉
     const standing = source.tradeStanding && typeof source.tradeStanding === 'object' ? source.tradeStanding : {};
@@ -3694,6 +4058,7 @@ export function createGame(saved = null, opts = {}) {
         // v4:逐格還原物品(含升級件階級 grade);v2/v3:布林值 → 鐵匠鋪同格升級件(v2 armor=true → 六件防具全穿),其餘格穿職業初始件;
         // 2026-11-16 的 v3 存檔另有 h.gearTier(每格階級)→ 升級件照那個階級發。見 restoreGear。
         restoreGear(h, raw);
+        for (const sl of EQUIP_SLOTS) { const iid = h.gear?.[sl]?.itemId; if (iid && isCodexItem(EQUIP[iid])) state.gearCodex[iid] = true; }
         h.weaponLevel = (raw.gear || h.equipment.weapon) ? integer(raw.weaponLevel, 0, 0, 10) : 0;
         h.gold = integer(raw.gold, 100, 0, 1e7); for (const key of MATERIAL_KEYS) h.inventory[key] = integer(raw.inventory?.[key], 0, 0, 1e5);
         for (const key of ['satiety', 'mood', 'stamina']) h[key] = number(raw[key], 80, 0, 100);
@@ -3825,9 +4190,9 @@ export function createGame(saved = null, opts = {}) {
     }));
   }
 
-  // 學院教學／武器強化的成本(2026-11-16 抽成單一來源:遊戲、獵人詳情、行商補料都讀這兩個)
-  function skillCostOf(h) { const lv = h?.skillLevel || 0; return { gold: 80 + lv * 50, ore: 8 + lv * 4 }; }
-  function enhanceCostOf(h) { const lv = h?.weaponLevel || 0; return { gold: 60 + lv * 30, ore: 6 + lv * 3 }; }
+  // 2026-12-25 平衡共同解：技能升級改吃藥草＋亞麻布（釋放鐵礦瓶頸、消化過剩藥草）；強化 +6 起加入藥草／獸皮催化劑。
+  function skillCostOf(h) { const lv = h?.skillLevel || 0; return { gold: 80 + lv * 50, herb: 6 + lv * 3, cloth: 4 + lv * 2 }; }
+  function enhanceCostOf(h) { const lv = h?.weaponLevel || 0; return { gold: 60 + lv * 30, ore: 6 + lv * 3, ...(lv >= 5 ? { herb: (lv - 4) * 2, leather: (lv - 4) * 2 } : {}) }; }
   // 2026-11-18 最後一級(Lv.4→5)的費用 ×1.6(docs/BALANCE.md「建築最後一級」):地下城小隊開始買裝備後村莊收入多兩成,第 15 天建築總等級 65–69(目標 55–65、不會全滿)
   const FINAL_UPGRADE = 1.6;
   function getUpgradeCost(buildingId) {
@@ -3893,6 +4258,7 @@ export function createGame(saved = null, opts = {}) {
       if (buildingId !== 'hall' && state.buildings[buildingId] + 1 > state.buildings.hall + 1) return result(false, `請先升級城鎮大廳。目前其他建築最高可達 Lv.${state.buildings.hall + 1}。`);
       const cost = getUpgradeCost(buildingId); if (!canPay(cost)) return result(false, '升級資源不足，請收購更多材料或提供獵人服務。');
       pay(cost); state.buildings[buildingId]++; state.capacity = Math.max(8, CLASSES.length + 2) + (state.buildings.house - 1) * 2;
+      if (buildingId === 'enhancement') for (const h of state.hunters) updateStats(h, true);
       effect('upgrade', buildingPoint(buildingId)); log(`${b.name} 升至 Lv.${state.buildings[buildingId]}。`, 'success'); refreshQuest(); return result(true, `${b.name}升級到 Lv.${state.buildings[buildingId]}！`);
     },
     // 2026-10-15 使用者指定:「把建築放進各個街區,讓整個村莊看起來整齊」。
@@ -3972,7 +4338,7 @@ export function createGame(saved = null, opts = {}) {
       if (!state.buildings.enhancement) return result(false, '請先建造強化精煉所。');
       if (!h.equipment.weapon) return result(false, '這位獵人沒有穿鐵匠鋪武器(初始武器不能強化)。請先在鐵匠鋪製造武器。');
       if (h.weaponLevel >= 10) return result(false, '武器已達最高強化 +10。');
-      const cost = enhanceCostOf(h); if (!canPay(cost)) return result(false, `強化需要 ${cost.gold} 村莊金幣與 ${cost.ore} 鐵礦。`);
+      const cost = enhanceCostOf(h); if (!canPay(cost)) return result(false, `強化需要 ${cost.gold} 村莊金幣與 ${cost.ore} 鐵礦${cost.herb ? `、${cost.herb} 藥草、${cost.leather} 獸皮` : ''}。`);
       pay(cost); h.weaponLevel++; updateStats(h, true); effect('upgrade', h); return result(true, `${h.name}的武器強化為 +${h.weaponLevel}。`);
     },
     // ── 2026-11-15 裝備物品操作(卸下/出售/分解/倉庫;UI 從 game.state.gearStorage 讀倉庫) ──
@@ -4013,8 +4379,11 @@ export function createGame(saved = null, opts = {}) {
       const index = state.gearStorage.findIndex(g => g.uid === uid); if (index < 0) return result(false, '倉庫裡找不到這件裝備。');
       const inst = state.gearStorage[index], item = gearItemOf(inst);
       if (!item) return result(false, '這件裝備的資料有問題。');
-      // 2026-11-24 職業武器限制(CLASS_WEAPON_TYPES):聖騎士只拿錘、狂戰士只拿劍…;UI 也只列能拿的,這裡是最後一道
-      if (!canWield(inst.itemId, h.classId)) return result(false, `${CLASS[h.classId]?.name || '這個職業'}只能使用${(CLASS_WEAPON_TYPES[h.classId] || []).map(t => WEAPON_TYPES[t]).join('、')}類武器。`);
+      // 2026-11-24 職業武器限制 + 2026-12-25 職業專屬裝備限制
+      if (!canWield(inst.itemId, h.classId)) {
+        if (item.classId && item.classId !== h.classId) return result(false, `這件裝備為${CLASS[item.classId]?.name || item.classId}專用，${CLASS[h.classId]?.name || '此職業'}無法裝備。`);
+        return result(false, `${CLASS[h.classId]?.name || '這個職業'}只能使用${(CLASS_WEAPON_TYPES[h.classId] || []).map(t => WEAPON_TYPES[t]).join('、')}類武器。`);
+      }
       const previous = h.gear[item.slot];
       h.gear[item.slot] = inst; state.gearStorage.splice(index, 1);
       if (previous) state.gearStorage.push(previous);
@@ -4068,7 +4437,7 @@ export function createGame(saved = null, opts = {}) {
       const h = state.hunters.find(h => h.id === hunterId); if (!h) return result(false, '找不到這位獵人。');
       if (!state.buildings.academy) return result(false, '請先建造學院。');
       if (h.skillLevel >= 5) return result(false, '戰鬥技能已達 Lv.5。');
-      const cost = skillCostOf(h); if (!canPay(cost)) return result(false, `教學需要 ${cost.gold} 村莊金幣與 ${cost.ore} 鐵礦。`);
+      const cost = skillCostOf(h); if (!canPay(cost)) return result(false, `教學需要 ${cost.gold} 村莊金幣、${cost.herb} 藥草與 ${cost.cloth} 亞麻布。`);
       pay(cost); h.skillLevel++; updateStats(h, true); effect('level', h); return result(true, `${h.name}的戰鬥技能提升至 Lv.${h.skillLevel}。`);
     },
     setHunterSpec(hunterId, specId) {
@@ -4308,6 +4677,7 @@ export function createGame(saved = null, opts = {}) {
         if (!Array.isArray(hunterIds) || hunterIds.length !== 3 || new Set(hunterIds).size !== 3) return result(false, '請選擇 3 位不同的存活獵人。');
         selected = hunterIds.map(hid => state.hunters.find(h => h.id === hid)).filter(Boolean);
       }
+      if (state.expedition?.active) return result(false, '森林領主討伐進行中，暫時無法出發地下城。');
       if (selected.length !== 3 || selected.some(h => h.hp <= 0 || h.task === 'revive' || h.task === 'arena')) return result(false, '地下城探險需要 3 位未參與競技場的存活獵人。');
       // 出發血量門檻(2026-11-17):dgFitStart 會把祭司的補血攤在整層,殘血隊員也估得過 → 出發時每人至少 DG_FIT_MIN_HP 生命(跟自動續戰同一條線)。
       // 自動挑隊本來就先挑血量比例最高的,挑出來還有人不夠 → 大家都殘血,等回血再出發。
@@ -4321,8 +4691,8 @@ export function createGame(saved = null, opts = {}) {
       Object.assign(d, { active: true, floor, wave: 1, time: 0, hunterIds: selected.map(h => h.id), reward: {}, phase: '集結中', attackTimer: 1.5, foes: dgWave(floor, 1), events: [], rest: 0 }); dgSync();      for (const h of selected) { h.task = 'dungeon'; h.destination = 'dungeon'; h.status = '地下城集結'; h.targetId = null; h.serviceProduct = null; h.serviceStarted = false; route(h, [door('dungeon', h)]); }
       log(`${selected.map(h => h.name).join('、')}前往地下城第 ${d.floor} 層${d.auto ? '（自動續戰）' : ''}。`, 'info'); return result(true, '三位獵人已組成小隊，正在前往地下城入口。');
     },
-    // 競技場下一場打贏的獎勵(UI 預覽用,跟 endArena 同一條公式)
-    arenaReward() { const w = Math.min(ARENA_CAP, state.arena.wins); return { gold: 90 + w * 25, gems: (state.arena.wins + 1) % 5 === 0 ? 2 + Math.floor(w / 10) : 0, xp: 80 + w * 30 }; },
+    // 競技場下一場打贏的獎勵(UI 預覽用,跟 endArena 同一條公式，40 勝後星晶不封頂)
+    arenaReward() { const w0 = state.arena.wins, w = Math.min(ARENA_CAP, w0); return { gold: 90 + w * 25, gems: (w0 + 1) % 5 === 0 ? 2 + Math.floor(w0 / 10) : 0, xp: 80 + w * 30 }; },
     // 2026-11-16 競技場推薦隊伍(唯讀、不擲骰):對手每次打隨機一人、每秒傷害固定,勝負主要看輸出 →
     //   挑「每秒傷害」(攻擊 ÷ 出手間隔)最高、生命 ≥35%、沒在地下城／復活中的三人。
     // 下一場競技場對手的生命／攻擊(面板顯示用,跟 startArena 同一條公式)
@@ -4386,6 +4756,16 @@ export function createGame(saved = null, opts = {}) {
     },
     offlineFinish(snap, totalSeconds) {
       const total = number(totalSeconds, 0, 0, OFFLINE.max), sampled = Math.max(0, state.time - snap.time), rest = Math.max(0, total - sampled);
+      if (rest > 0 && state.villageBuffs) {
+        let expired = false;
+        for (const key of Object.keys(state.villageBuffs)) {
+          const b = state.villageBuffs[key];
+          if (!b) continue;
+          b.left = Math.max(0, (b.left || 0) - rest);
+          if (b.left <= 0) { delete state.villageBuffs[key]; expired = true; }
+        }
+        if (expired) for (const h of state.hunters) updateStats(h, true);
+      }
       // 速率窗 w:有暖機就從暖機結束算起(窗至少 1 秒,否則退回整段取樣)
       const w = snap.win && state.time - snap.win.time >= 1 ? snap.win : snap, span = Math.max(0, state.time - w.time), f = span >= 1 ? rest / span : 0;
       offWarm = null;
@@ -4712,6 +5092,7 @@ export function createGame(saved = null, opts = {}) {
     },
     pilotStart(hunterId) {
       const h = state.hunters.find(q => q.id === hunterId); if (!h) return result(false, '找不到這位獵人。'); if (h.hp <= 0) return result(false, '這位獵人倒下了。');
+      if (h.task === 'dungeon' || h.task === 'arena' || h.task === 'revive') return result(false, `${h.name} 正在執行其他任務，暫時無法手動操控。`);
       state.pilot = { id: h.id, dx: 0, dz: 0, atk: false, readyAt: 0, lockUntil: 0, faceX: 1, faceZ: 0 };
       h.task = 'pilot'; h.status = '手動操控'; h.route = [];
       if (state.settings?.pilotNoCd) { h.skillCds = [0, 0, 0, 0]; h.skillCd = 0; h._skillCdShadow = 0; h.skillLock = 0; }
@@ -4786,6 +5167,12 @@ export function createGame(saved = null, opts = {}) {
     pilotStop() { const p = state.pilot; if (!p) return result(false, '目前沒有在操控角色。'); state.pilot = null; const h = state.hunters.find(q => q.id === p.id); if (h) { h.task = null; h.status = '待命'; idleInTown(h); } return result(true, '結束手動操控。'); },
     pilotState() { const p = state.pilot; if (!p) return null; const h = state.hunters.find(q => q.id === p.id); return h ? { id: h.id, x: h.x, z: h.z, hp: h.hp, faceX: p.faceX, faceZ: p.faceZ, atkAt: h.atkAt, atkX: h.atkX, atkZ: h.atkZ } : null; },
     setSetting(key, value) {
+      if (typeof key === 'string' && key.startsWith('feel.')) {   // 'feel.hitstop' 等 7 項打擊回饋開關
+        const k = key.slice(5); if (!FEEL_KEYS.includes(k)) return { ...state.settings, feel: { ...normalizeFeel(state.settings?.feel) } };
+        const cur = normalizeFeel(state.settings?.feel); cur[k] = !!value;
+        state.settings = normalizeSettings({ ...state.settings, feel: cur });
+        return { ...state.settings, feel: { ...state.settings.feel } };
+      }
       state.settings = normalizeSettings({ ...state.settings, [key]: value });
       if (key === 'pilotNoCd' && state.settings.pilotNoCd && state.pilot) {
         const h = state.hunters.find(q => q.id === state.pilot.id);
@@ -4795,6 +5182,184 @@ export function createGame(saved = null, opts = {}) {
       return { ...state.settings };
     },
     reset() { fresh(); return result(true, '新村莊已建立，各職業獵人準備出發。'); },
+    // ── 2026-12-25 道具製作／使用／詞綴洗鍊／套裝查詢 ──
+    activeSetsOf(hunterId) {
+      const h = state.hunters.find(q => q.id === hunterId);
+      return h ? activeSetsFor(h) : [];
+    },
+    craftItem(itemId, count = 1) {
+      if (!own(CONSUMABLES, itemId)) return result(false, '找不到這個道具。');
+      const def = CONSUMABLES[itemId];
+      if (!def.craft) return result(false, '這個道具無法製作，只能透過戰利品取得。');
+      const n = integer(count, 1, 1, 99);
+      const totalCost = Object.fromEntries(Object.entries(def.craft).map(([k, v]) => [k, v * n]));
+      if (!Object.entries(totalCost).every(([k, v]) => (state[k] || 0) >= v)) return result(false, '資源不足，無法製作。');
+      for (const [k, v] of Object.entries(totalCost)) state[k] -= v;
+      grantItem(itemId, n);
+      log(`製作了「${def.name}」×${n}。`, 'success');
+      return result(true, `已製作 ${def.name} ×${n}。`);
+    },
+    useItem(itemId, targetId = null) {
+      if (!own(CONSUMABLES, itemId)) return result(false, '找不到這個道具。');
+      const def = CONSUMABLES[itemId];
+      state.items ??= {};
+      if ((state.items[itemId] || 0) < 1) return result(false, `沒有足夠的${def.name}。`);
+      if (def.kind === 'buff') {
+        state.items[itemId]--; if (state.items[itemId] <= 0) delete state.items[itemId];
+        state.villageBuffs ??= {};
+        const prev = state.villageBuffs[def.buffKey];
+        const nextLeft = Math.min(3600, (prev?.left || 0) + def.duration);
+        state.villageBuffs[def.buffKey] = { left: nextLeft, val: def.val, ...(def.hpPct ? { hpPct: def.hpPct } : {}), ...(def.crit ? { crit: def.crit } : {}), name: def.name };
+        for (const h of state.hunters) updateStats(h, true);
+        log(`使用了「${def.name}」！${def.desc}。`, 'success');
+        return result(true, `已啟用 ${def.name}（剩餘 ${Math.ceil(nextLeft / 60)} 分鐘）。`);
+      }
+      if (itemId === 'mega_feast') {
+        const alive = state.hunters.filter(h => h.hp > 0);
+        if (!alive.length) return result(false, '目前沒有活著的獵人。');
+        state.items[itemId]--; if (state.items[itemId] <= 0) delete state.items[itemId];
+        for (const h of alive) { h.hp = h.maxHp; h.satiety = 100; h.stamina = 100; h.mood = 100; effect('heal', h); }
+        log(`舉辦了慶典大餐！${alive.length} 位獵人狀態全滿。`, 'success');
+        return result(true, `已為 ${alive.length} 位獵人補滿生命與生活狀態！`);
+      }
+      if (itemId === 'revive_feather') {
+        const down = state.hunters.filter(h => h.hp <= 0 || h.task === 'revive');
+        if (!down.length) return result(false, '目前沒有倒下的獵人。');
+        state.items[itemId]--; if (state.items[itemId] <= 0) delete state.items[itemId];
+        for (const h of down) revive(h);
+        log(`使用鳳凰羽毛，立即復活了 ${down.length} 位獵人！`, 'success');
+        return result(true, `已立即復活 ${down.length} 位獵人！`);
+      }
+      if (itemId === 'xp_tome') {
+        const eligible = state.hunters.filter(h => h.level < 100);
+        if (!eligible.length) return result(false, '所有獵人都已滿級。');
+        state.items[itemId]--; if (state.items[itemId] <= 0) delete state.items[itemId];
+        for (const h of eligible) gainXp(h, xpNeeded(h.level));
+        log(`研讀英雄密典！${eligible.length} 位獵人獲得大量經驗。`, 'success');
+        return result(true, `${eligible.length} 位獵人各獲得 1 級份經驗！`);
+      }
+      if (itemId === 'whetstone') {
+        const h = (targetId && state.hunters.find(q => q.id === targetId)) || state.hunters.find(q => q.equipment?.weapon && (q.weaponLevel || 0) < 10);
+        if (!h) return result(false, '沒有可強化的獵人（需已裝備精鐵或傳說武器且未達 +10）。');
+        if (!h.equipment?.weapon) return result(false, `${h.name} 還沒裝備精鐵或傳說武器。`);
+        if ((h.weaponLevel || 0) >= 10) return result(false, `${h.name} 的武器已達最高 +10。`);
+        state.items[itemId]--; if (state.items[itemId] <= 0) delete state.items[itemId];
+        h.weaponLevel = (h.weaponLevel || 0) + 1; updateStats(h, true); effect('upgrade', h);
+        log(`使用星輝磨刀石，${h.name} 的武器免費強化至 +${h.weaponLevel}！`, 'success');
+        return result(true, `${h.name} 的武器強化至 +${h.weaponLevel}！`);
+      }
+      if (def.kind === 'chest') {
+        const pool = GEAR_CHEST_POOLS[def.pool];
+        if (!pool || !pool.length) return result(false, '寶箱是空的。');
+        state.items[itemId]--; if (state.items[itemId] <= 0) delete state.items[itemId];
+        const pickId = pool[Math.floor(random() * pool.length)];
+        const affix = (def.pool === 'abyss' || def.pool === 'mythic' || (def.pool === 'relic' && random() < 0.7) || (def.pool === 'traveler' && random() < 0.25)) ? GEAR_AFFIX_KEYS[Math.floor(random() * GEAR_AFFIX_KEYS.length)] : undefined;
+        const suffix = (def.pool === 'mythic' || (def.pool === 'abyss' && random() < 0.5)) ? GEAR_SUFFIX_KEYS[Math.floor(random() * GEAR_SUFFIX_KEYS.length)] : undefined;
+        const quality = rollQualityFrom(def.pool, random());
+        const inst = grantGear(pickId, def.name, undefined, false, affix, { quality, suffix });
+        const view = gearItemOf(inst);
+        let bonusMsg = '';
+        if (def.pool === 'relic') {
+          const extras = ['atk_elixir', 'def_tonic', 'swift_brew', 'reforge_stone', 'xp_scroll', 'star_stone'];
+          const ex = extras[Math.floor(random() * extras.length)];
+          grantItem(ex, 1);
+          bonusMsg = `與「${CONSUMABLES[ex].name}」`;
+        } else if (def.pool === 'mythic') {
+          grantItem('star_stone', 2);
+          bonusMsg = '與「升星結晶×2」';
+        }
+        return { ...result(true, `開啟${def.name}：獲得「${view?.name || pickId}」${bonusMsg}！`), item: view };
+      }
+      if (def.kind === 'reforge' || def.kind === 'starup' || def.kind === 'suffix') {
+        return result(false, `請在裝備倉庫或獵人裝備頁對指定裝備使用${def.name}。`);
+      }
+      return result(false, '無法使用此道具。');
+    },
+    gearCodexSummary() {
+      const count = state.gearCodex ? Object.keys(state.gearCodex).length : 0;
+      const bonusPct = Math.round(gearCodexBonus() * 100);
+      return { count, total: UNIQUE_GEAR_IDS.length, bonusPct, nextMilestone: Math.min(75, (Math.floor(count / 5) + 1) * 5) };
+    },
+    craftAdvancedGear(itemId) {
+      const base = EQUIP[itemId];
+      if (!base || !base.craftSeries) return result(false, '找不到這份進階鍛造圖紙。');
+      const ser = ADVANCED_CRAFT_SERIES.find(x => x.id === base.craftSeries);
+      if (!ser) return result(false, '找不到所屬鍛造系列。');
+      if ((state.buildings.forge || 0) < ser.forgeLv) return result(false, `需要鐵匠鋪 Lv.${ser.forgeLv} 才能鍛造${ser.name}。`);
+      if ((state.dungeon?.bestFloor || 0) < ser.bestFloor) return result(false, `需要地下城最佳紀錄達第 ${ser.bestFloor} 層才能解鎖${ser.name}。`);
+      const cost = base.slot === 'weapon' ? ser.costBase.weapon : ser.costBase.armor;
+      if (!Object.entries(cost).every(([k, v]) => (state[k] || 0) >= v)) return result(false, '材料或金幣不足，無法鍛造。');
+      for (const [k, v] of Object.entries(cost)) state[k] -= v;
+      const quality = rollQualityFrom(ser.id, random());
+      const affix = (ser.id !== 'mithril' || random() < 0.7) ? GEAR_AFFIX_KEYS[Math.floor(random() * GEAR_AFFIX_KEYS.length)] : undefined;
+      const suffix = (ser.id === 'celestial' || (ser.id === 'dragonscale' && random() < 0.5)) ? GEAR_SUFFIX_KEYS[Math.floor(random() * GEAR_SUFFIX_KEYS.length)] : undefined;
+      const inst = grantGear(itemId, ser.name, undefined, false, affix, { quality, suffix });
+      const view = gearItemOf(inst);
+      state.counts.gearCrafted = (state.counts.gearCrafted || 0) + 1;
+      if (base.slot === 'weapon') state.counts.weaponsCrafted = (state.counts.weaponsCrafted || 0) + 1;
+      return { ...result(true, `鍛造成功！獲得「${view?.name || base.name}」（已放入裝備倉庫）。`), item: view };
+    },
+    starUpGear(target) {
+      state.items ??= {};
+      if ((state.items.star_stone || 0) < 1) return result(false, '沒有升星結晶。');
+      let inst = null, owner = null;
+      if (target && typeof target === 'object' && target.uid) inst = (state.gearStorage || []).find(g => g.uid === target.uid) || null;
+      else if (target && typeof target === 'object' && target.hunterId && target.slot) { owner = state.hunters.find(h => h.id === target.hunterId) || null; inst = owner?.gear?.[target.slot] || null; }
+      if (!inst) return result(false, '找不到要升星的裝備。');
+      const base = EQUIP[inst.itemId];
+      if (!base || base.tier === 'starter') return result(false, '初始裝備無法升星。');
+      const cur = Math.max(0, Math.floor(inst.stars || 0));
+      if (cur >= GEAR_STAR_MAX) return result(false, '這件裝備已達最高 5★。');
+      const goldCost = (cur + 1) * 300;
+      if ((state.gold || 0) < goldCost) return result(false, `金幣不足（需要 ${goldCost} 金）。`);
+      state.gold -= goldCost;
+      state.items.star_stone--; if (state.items.star_stone <= 0) delete state.items.star_stone;
+      inst.stars = cur + 1;
+      if (owner) syncGear(owner);
+      const view = gearItemOf(inst);
+      log(`升星突破成功！${view.name}（基礎攻血防 +${inst.stars * 10}%）。`, 'success');
+      return { ...result(true, `升星成功：${view.name}！`), item: view };
+    },
+    engraveSuffix(target) {
+      state.items ??= {};
+      if ((state.items.suffix_scroll || 0) < 1) return result(false, '沒有後綴銘刻卷軸。');
+      let inst = null, owner = null;
+      if (target && typeof target === 'object' && target.uid) inst = (state.gearStorage || []).find(g => g.uid === target.uid) || null;
+      else if (target && typeof target === 'object' && target.hunterId && target.slot) { owner = state.hunters.find(h => h.id === target.hunterId) || null; inst = owner?.gear?.[target.slot] || null; }
+      if (!inst) return result(false, '找不到要銘刻的裝備。');
+      const base = EQUIP[inst.itemId];
+      if (!base || base.tier === 'starter') return result(false, '初始裝備無法銘刻後綴。');
+      const choices = GEAR_SUFFIX_KEYS.filter(k => k !== inst.suffix);
+      const nextSuffix = choices[Math.floor(random() * choices.length)];
+      state.items.suffix_scroll--; if (state.items.suffix_scroll <= 0) delete state.items.suffix_scroll;
+      inst.suffix = nextSuffix;
+      if (owner) syncGear(owner);
+      const view = gearItemOf(inst);
+      log(`後綴銘刻成功！${view.name}（${view.suffixDesc}）。`, 'success');
+      return { ...result(true, `銘刻成功：${view.name}（${view.suffixDesc}）`), item: view };
+    },
+    reforgeGear(target) {
+      state.items ??= {};
+      if ((state.items.reforge_stone || 0) < 1) return result(false, '沒有鍛造秘石。');
+      let inst = null, owner = null;
+      if (target && typeof target === 'object' && target.uid) {
+        inst = (state.gearStorage || []).find(g => g.uid === target.uid) || null;
+      } else if (target && typeof target === 'object' && target.hunterId && target.slot) {
+        owner = state.hunters.find(h => h.id === target.hunterId) || null;
+        inst = owner?.gear?.[target.slot] || null;
+      }
+      if (!inst) return result(false, '找不到要洗鍊的裝備。');
+      const base = EQUIP[inst.itemId];
+      if (!base || base.tier === 'starter') return result(false, '初始裝備無法洗鍊詞綴。');
+      const choices = GEAR_AFFIX_KEYS.filter(k => k !== inst.affix);
+      const nextAffix = choices[Math.floor(random() * choices.length)];
+      state.items.reforge_stone--; if (state.items.reforge_stone <= 0) delete state.items.reforge_stone;
+      inst.affix = nextAffix;
+      if (owner) syncGear(owner);
+      const view = gearItemOf(inst);
+      log(`使用鍛造秘石洗鍊完成：${view.name}（${view.affixDesc}）。`, 'success');
+      return { ...result(true, `洗鍊成功：${view.name}（${view.affixDesc}）`), item: view };
+    },
     // ── 開發者作弊（設定頁的「開發者作弊」區塊呼叫；只動玩家存檔，不影響模擬規則） ──
     cheat(name) {
       const s2 = state;
@@ -4835,6 +5400,9 @@ export function createGame(saved = null, opts = {}) {
         case 'affinity':   // 2026-11-25 招募好感度:所有流浪英雄好感度 +50(最多 100)、清掉婉拒冷卻
           for (const w of s2.wanderers || []) { w.affinity = Math.min(100, (Number(w.affinity) || 0) + 50); w.recruitRetryAt = 0; }
           return result(true, '所有流浪英雄好感度 +50');
+        case 'items':
+          for (const k of CONSUMABLE_KEYS) grantItem(k, 5);
+          return result(true, '所有道具與寶箱各 +5');
         case 'all':
           { const out = ['resources', 'levels', 'buildings', 'quest', 'heal'].map(k => this.cheat(k).message);
             return result(true, '一次套用：' + out.join('／')); }

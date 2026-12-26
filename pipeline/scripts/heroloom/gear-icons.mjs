@@ -28,6 +28,70 @@ const CLASS_COLORS = {
   // 2026-12-02 精鐵改動漫風:深藍漆底 + 青藍光邊(對應 make_craft_gear.py 的 LACQUER / ENERGY)
   craft: { main: [42, 58, 110], light: [79, 111, 176], dark: [20, 26, 51], trim: [46, 224, 255] },
 };
+// 2026-12-25 Theme palettes for the 6 unique sets + 5 legendary relics
+const UNIQUE_SET_COLORS = {
+  verdant: { main: [46, 134, 72], light: [98, 204, 116], dark: [24, 76, 42], trim: [194, 242, 112], glow: [134, 246, 152] },
+  treant: { main: [118, 78, 44], light: [168, 118, 66], dark: [66, 42, 24], trim: [112, 198, 86], glow: [174, 238, 112] },
+  frost: { main: [72, 138, 206], light: [152, 214, 252], dark: [36, 74, 128], trim: [224, 248, 255], glow: [130, 228, 255] },
+  sunfire: { main: [208, 92, 34], light: [252, 168, 62], dark: [122, 42, 18], trim: [255, 228, 116], glow: [255, 198, 72] },
+  starforged: { main: [98, 108, 184], light: [172, 188, 248], dark: [46, 52, 108], trim: [255, 218, 96], glow: [255, 242, 164] },
+  abyssal: { main: [96, 48, 148], light: [164, 98, 232], dark: [44, 20, 74], trim: [232, 108, 255], glow: [206, 122, 255] },
+  relic_greatsword: { main: [176, 36, 46], light: [244, 96, 86], dark: [92, 18, 26], trim: [255, 206, 88], glow: [255, 132, 82] },
+  relic_warhammer: { main: [214, 168, 56], light: [255, 236, 146], dark: [128, 88, 24], trim: [255, 250, 210], glow: [255, 228, 110] },
+  relic_longbow: { main: [46, 164, 178], light: [132, 238, 248], dark: [22, 84, 104], trim: [255, 220, 108], glow: [168, 248, 255] },
+  relic_staff: { main: [124, 72, 206], light: [198, 148, 255], dark: [58, 30, 112], trim: [255, 218, 104], glow: [216, 172, 255] },
+  relic_dagger: { main: [78, 38, 118], light: [158, 86, 222], dark: [32, 16, 52], trim: [84, 244, 202], glow: [112, 255, 218] },
+  // 2026-12-25 v2: 3 advanced craft series + 6 new sets + 10 heroic/mythic weapons
+  mithril: { main: [128, 178, 214], light: [214, 240, 255], dark: [56, 94, 134], trim: [118, 238, 255], glow: [192, 250, 255] },
+  dragonscale: { main: [158, 42, 36], light: [232, 92, 68], dark: [82, 20, 18], trim: [248, 198, 72], glow: [255, 136, 76] },
+  celestial: { main: [66, 84, 178], light: [164, 188, 255], dark: [28, 36, 94], trim: [255, 232, 112], glow: [255, 246, 176] },
+  wolfpack: { main: [122, 126, 136], light: [194, 198, 210], dark: [64, 68, 76], trim: [212, 74, 68], glow: [240, 128, 118] },
+  pharaoh: { main: [196, 152, 52], light: [250, 218, 108], dark: [112, 78, 24], trim: [56, 194, 198], glow: [118, 242, 244] },
+  titan: { main: [128, 116, 102], light: [192, 178, 158], dark: [68, 60, 52], trim: [236, 162, 62], glow: [255, 204, 108] },
+  bloodmoon: { main: [148, 24, 46], light: [224, 62, 86], dark: [72, 12, 24], trim: [255, 168, 182], glow: [255, 96, 126] },
+  sacred: { main: [228, 218, 188], light: [255, 250, 232], dark: [148, 136, 104], trim: [248, 204, 64], glow: [255, 242, 166] },
+  chaos: { main: [168, 36, 112], light: [246, 86, 168], dark: [62, 14, 54], trim: [255, 208, 72], glow: [255, 118, 196] },
+  wild_claymore: { main: [152, 104, 54], light: [218, 164, 96], dark: [82, 52, 24], trim: [226, 94, 62], glow: [255, 142, 92] },
+  oak_maul: { main: [116, 84, 46], light: [174, 132, 78], dark: [62, 42, 22], trim: [118, 208, 92], glow: [168, 242, 128] },
+  wind_recurve: { main: [62, 152, 128], light: [132, 224, 196], dark: [28, 82, 68], trim: [226, 248, 162], glow: [176, 255, 218] },
+  frost_scepter: { main: [68, 146, 218], light: [166, 224, 255], dark: [32, 76, 136], trim: [232, 250, 255], glow: [154, 238, 255] },
+  venom_fang: { main: [56, 138, 62], light: [128, 226, 104], dark: [24, 72, 32], trim: [204, 255, 96], glow: [162, 255, 112] },
+  mythic_excalibur: { main: [212, 48, 52], light: [255, 132, 92], dark: [108, 18, 24], trim: [255, 232, 104], glow: [255, 196, 84] },
+  mythic_mjolnir: { main: [98, 146, 226], light: [206, 232, 255], dark: [42, 68, 134], trim: [255, 234, 92], glow: [255, 248, 158] },
+  mythic_artemis: { main: [118, 92, 204], light: [204, 184, 255], dark: [52, 36, 114], trim: [255, 238, 136], glow: [224, 210, 255] },
+  mythic_astrum: { main: [78, 62, 188], light: [174, 162, 255], dark: [32, 24, 98], trim: [255, 222, 96], glow: [212, 198, 255] },
+  mythic_eclipse: { main: [132, 28, 96], light: [232, 86, 164], dark: [48, 10, 42], trim: [255, 108, 92], glow: [255, 152, 196] },
+  // 2026-12-25 v3: White/Green/Blue/Purple/Gold/Red full pyramid palettes
+  _common: { main: [158, 152, 142], light: [204, 198, 188], dark: [98, 94, 86], trim: [176, 142, 98] },
+  _uncommon: { main: [78, 148, 92], light: [138, 212, 146], dark: [42, 86, 52], trim: [194, 216, 128] },
+  bronze: { main: [176, 118, 64], light: [228, 174, 108], dark: [104, 66, 34], trim: [118, 206, 134] },
+  runesteel: { main: [78, 126, 192], light: [148, 198, 248], dark: [38, 68, 118], trim: [122, 232, 255] },
+  novice_set: { main: [86, 146, 82], light: [144, 208, 132], dark: [46, 84, 44], trim: [216, 176, 88] },
+  oakguard: { main: [122, 92, 54], light: [174, 138, 86], dark: [68, 50, 28], trim: [116, 194, 96] },
+  stormrunner: { main: [66, 146, 176], light: [136, 218, 242], dark: [32, 82, 108], trim: [224, 248, 255] },
+  darkmoon: { main: [84, 52, 138], light: [154, 112, 218], dark: [38, 22, 72], trim: [212, 186, 255], glow: [184, 146, 255] },
+  dragonlord: { main: [182, 52, 42], light: [246, 116, 82], dark: [92, 22, 20], trim: [255, 216, 84], glow: [255, 198, 76] },
+  eternity: { main: [214, 196, 238], light: [252, 244, 255], dark: [122, 98, 158], trim: [255, 218, 92], glow: [255, 136, 152] },
+  vamp_chest: { main: [142, 26, 48], light: [214, 68, 92], dark: [66, 12, 26], trim: [232, 196, 112], glow: [255, 92, 118] },
+  berserk_gloves_epic: { main: [174, 68, 38], light: [242, 128, 76], dark: [94, 34, 18], trim: [255, 212, 92], glow: [255, 148, 72] },
+  phoenix_belt: { main: [222, 98, 34], light: [255, 184, 72], dark: [126, 44, 16], trim: [255, 242, 146], glow: [255, 212, 82] },
+  shadow_gloves_leg: { main: [68, 44, 108], light: [142, 96, 206], dark: [28, 18, 52], trim: [248, 196, 78], glow: [204, 142, 255] },
+  god_gloves: { main: [198, 46, 72], light: [255, 124, 132], dark: [96, 18, 36], trim: [255, 232, 104], glow: [255, 164, 112] },
+  void_legs: { main: [92, 34, 136], light: [184, 96, 246], dark: [36, 12, 64], trim: [255, 116, 162], glow: [232, 136, 255] },
+  // 2026-12-25 v4: 6 classes × 4 tiers class-exclusive palettes
+  _cls_berserker: { main: [164, 48, 42], light: [236, 108, 86], dark: [82, 22, 20], trim: [248, 198, 82], glow: [255, 128, 82] },
+  _cls_paladin: { main: [86, 124, 196], light: [176, 208, 252], dark: [42, 62, 118], trim: [252, 214, 88], glow: [255, 242, 164] },
+  _cls_sorcerer: { main: [112, 68, 176], light: [186, 136, 248], dark: [52, 28, 96], trim: [118, 234, 255], glow: [204, 168, 255] },
+  _cls_archer: { main: [52, 146, 118], light: [122, 218, 186], dark: [24, 78, 62], trim: [236, 224, 116], glow: [168, 252, 218] },
+  _cls_assassin: { main: [72, 48, 102], light: [148, 106, 196], dark: [28, 18, 46], trim: [232, 86, 142], glow: [255, 126, 178] },
+  _cls_priest: { main: [222, 214, 192], light: [255, 252, 238], dark: [148, 138, 112], trim: [248, 204, 76], glow: [255, 246, 188] },
+  // 2026-12-25 v5: PoE iconic unique (classic burnt copper-gold) & rarity fallback palettes
+  _iconic: { main: [184, 98, 42], light: [248, 168, 86], dark: [94, 44, 18], trim: [255, 224, 116], glow: [255, 194, 92] },
+  _rare: { main: [66, 128, 198], light: [142, 198, 252], dark: [32, 66, 118], trim: [186, 232, 255] },
+  _heroic: { main: [132, 74, 188], light: [204, 146, 252], dark: [62, 30, 102], trim: [242, 198, 255], glow: [216, 152, 255] },
+  _legendary: { main: [208, 148, 46], light: [255, 218, 104], dark: [112, 72, 18], trim: [255, 244, 176], glow: [255, 224, 108] },
+  _mythic: { main: [198, 44, 68], light: [255, 118, 128], dark: [96, 16, 32], trim: [255, 226, 98], glow: [255, 148, 148] },
+};
 const LEATHER = { main: [138, 90, 51], light: [176, 124, 70], dark: [92, 58, 30] };
 const STEEL = { main: [150, 156, 164], light: [196, 203, 211], dark: [96, 101, 108] };
 const WOOD = { main: [140, 92, 48], light: [176, 124, 70], dark: [96, 62, 32] };
@@ -487,9 +551,35 @@ function starterAnimeize(ctx, item) {
 }
 
 // ---------- per-item render
+function uniqueize(ctx, item, pal) {
+  const { rgba, px } = ctx;
+  // Remap generic steel/leather/wood tones into the set's metallic/accent theme and add subtle rarity corner glints
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const i = (y * S + x) * 4;
+    if (rgba[i + 3] === 0) continue;
+    const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+    if (r === STEEL.light[0] && g === STEEL.light[1] && b === STEEL.light[2]) { rgba[i] = pal.light[0]; rgba[i + 1] = pal.light[1]; rgba[i + 2] = pal.light[2]; }
+    else if (r === STEEL.main[0] && g === STEEL.main[1] && b === STEEL.main[2]) { rgba[i] = pal.main[0]; rgba[i + 1] = pal.main[1]; rgba[i + 2] = pal.main[2]; }
+    else if (r === STEEL.dark[0] && g === STEEL.dark[1] && b === STEEL.dark[2]) { rgba[i] = pal.dark[0]; rgba[i + 1] = pal.dark[1]; rgba[i + 2] = pal.dark[2]; }
+    else if (r === GOLD[0] && g === GOLD[1] && b === GOLD[2]) { rgba[i] = pal.trim[0]; rgba[i + 1] = pal.trim[1]; rgba[i + 2] = pal.trim[2]; }
+  }
+  // Subtle magical sparkle for heroic/legendary/mythic items
+  if (item.rarity === 'heroic' || item.rarity === 'legendary' || item.rarity === 'mythic') {
+    const g = pal.glow || pal.trim;
+    px(5, 5, g); px(4, 5, pal.light); px(6, 5, pal.light); px(5, 4, pal.light); px(5, 6, pal.light);
+    if (item.rarity === 'legendary' || item.rarity === 'mythic') {
+      px(26, 25, g); px(25, 25, pal.light); px(27, 25, pal.light); px(26, 24, pal.light); px(26, 26, pal.light);
+    }
+    if (item.rarity === 'mythic') {
+      px(26, 5, g); px(25, 5, [255, 255, 255]); px(27, 5, pal.trim); px(26, 4, pal.trim); px(26, 6, pal.trim);
+    }
+  }
+}
+
 function render(item) {
   const ctx = makeCtx();
-  const col = CLASS_COLORS[item.classId] || CLASS_COLORS.craft;
+  const uniquePal = item.tier === 'unique' ? (UNIQUE_SET_COLORS[item.setId] || UNIQUE_SET_COLORS[item.craftSeries] || UNIQUE_SET_COLORS[item.id] || (item.iconic && UNIQUE_SET_COLORS._iconic) || (item.classId && UNIQUE_SET_COLORS['_cls_' + item.classId]) || UNIQUE_SET_COLORS['_' + item.rarity] || CLASS_COLORS.craft) : null;
+  const col = uniquePal || CLASS_COLORS[item.classId] || CLASS_COLORS.craft;
   const look = baseLook(item.look || {});
   if (item.slot === 'weapon') weapon(ctx, look, col, item);
   else if (item.slot === 'helm') helm(ctx, look, col, item);
@@ -501,6 +591,7 @@ function render(item) {
   const isPaladinAnime = item.classId === 'paladin' && item.tier === 'starter' && ['helm', 'chest', 'weapon', 'legs', 'boots'].includes(item.slot);
   const isStarterAnime = item.tier === 'starter' && ['archer', 'sorcerer', 'priest', 'berserker', 'assassin'].includes(item.classId) && ['helm', 'chest', 'weapon'].includes(item.slot);
   if (item.tier === 'craft') craftize(ctx, item, look);
+  else if (uniquePal) uniqueize(ctx, item, uniquePal);
   else if (isPaladinAnime) paladinize(ctx, item);
   else if (isStarterAnime) starterAnimeize(ctx, item);
   // 1px ink outline on the outer alpha edge. Vendor icons ink their own edge pixels; anime icons

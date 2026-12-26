@@ -200,7 +200,7 @@ html body .hv-quest.ready .hq-title{animation:hvBlink .5s steps(2,end) 0s 4}
 
 html body #hv-advisor{display:block;min-height:0}
 html body #hv-advisor:empty{display:none}
-html body #hv-advisor .next-step{position:static!important;inset:auto!important;transform:none!important;display:grid!important;grid-template-columns:36px 1fr;grid-template-rows:auto auto;
+html body #hv-advisor .next-step{position:relative!important;inset:auto!important;transform:none!important;display:grid!important;grid-template-columns:36px 1fr;grid-template-rows:auto auto;
   column-gap:8px;row-gap:2px;align-items:center;width:auto!important;max-width:100%!important;min-height:44px!important;padding:2px 6px 2px 2px!important;margin:0!important;
   background:none!important;border:0!important;box-shadow:none!important;animation:none!important;text-align:left!important;cursor:pointer}
 html body #hv-advisor .next-step .ns-ic{grid-row:1/3;display:grid!important;place-items:center;width:36px!important;height:36px!important;background:var(--hv-ink-a)!important;border:1px solid var(--hv-line)!important;border-radius:2px;margin:0!important}
@@ -2515,7 +2515,7 @@ html body #modal-content .gear-store-empty{opacity:.85}
 .gico{display:block;flex:none;width:32px;height:32px;object-fit:contain;image-rendering:pixelated;image-rendering:crisp-edges;pointer-events:none;filter:drop-shadow(0 0 1px rgba(226,216,196,.75)) drop-shadow(0 1px 0 rgba(0,0,0,.8))}
 html body #modal[data-type=hunter] .z2-row-ic.gico-box{display:grid;place-items:center;padding:0}
 html body #modal[data-type=hunter] .z2-row-ic.gico-box .gico{width:32px;height:32px}
-html body #modal[data-type=hunter] .z2-slot .gico{width:34px;height:34px}
+html body #modal[data-type=hunter] .z2-slot .gico{width:32px;height:32px}
 html body #modal[data-type=hunter] .z2-slot.open .gico{opacity:.82}
 html body :is(#inspect-content,#modal-content) .z2b-ic>img.gico{width:32px!important;height:32px!important;margin:0!important}
 html body #modal-content .gear-store-row .z2b-ic{flex-basis:44px}
@@ -3050,7 +3050,7 @@ html body #modal-content .eq-pos{font:600 12px/1.3 var(--font-ui);color:var(--hv
 html body #modal-content .eq-slots{list-style:none;margin:8px 0 0;padding:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
 html body #modal-content .eq-slot{display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 0 3px;background:#1d1815;border:1px solid #000;box-shadow:inset 0 0 0 1px #3a332c;min-width:0}
 html body #modal-content .eq-slot.empty{background:#141110;box-shadow:inset 0 0 0 1px #2a2420;opacity:.7}
-html body #modal-content .eq-slot-ic{display:grid;place-items:center;width:34px;height:34px}
+html body #modal-content .eq-slot-ic{display:grid;place-items:center;width:32px;height:32px}
 html body #modal-content .eq-slot-ic [data-icon],html body #modal-content .eq-slot-ic [data-icon] :is(canvas,img){width:32px!important;height:32px!important;image-rendering:pixelated}
 html body #modal-content .eq-slot-ic b{font:700 15px/1 var(--font-ui);color:#6b5e50}
 html body #modal-content .eq-slot-l{font:700 12px/1 var(--font-ui);color:var(--hv-text-dim)}
@@ -3119,7 +3119,7 @@ html body #modal-content .eq-slot.empty .eq-slot-n{color:#6b5e50;min-height:0}
   html body #modal-content .eq-slots{margin-top:6px;gap:4px}
   html body #modal-content .eq-slot{flex-direction:row;align-items:center;justify-content:flex-start;gap:4px;padding:3px 4px}
   html body #modal-content .eq-slot-l,html body #modal-content .eq-slot:not(.empty) .eq-slot-l{display:none}
-  html body #modal-content .eq-slot-ic{flex:0 0 auto;width:34px;height:34px}
+  html body #modal-content .eq-slot-ic{flex:0 0 auto;width:32px;height:32px}
   html body #modal-content .eq-slot-n{flex:1 1 auto;min-width:0;min-height:0;text-align:left;font-size:11px}
   html body #modal-content .eq-hint{display:none}
   html body #modal-content .gear-store .eq-filter{min-height:36px;margin-bottom:2px}
@@ -3203,25 +3203,27 @@ html body #modal[data-type=recruit] #modal-content .rc-art{position:relative;dis
   background:radial-gradient(ellipse at 50% 82%,rgba(0,0,0,.5),transparent 66%)!important;border:0!important;border-radius:2px;box-shadow:none!important;clip-path:none!important}
 html body #modal[data-type=recruit] #modal-content .rc-art img{width:56px;height:64px;object-fit:contain;image-rendering:pixelated;filter:drop-shadow(0 2px 0 rgba(0,0,0,.45))}
 html body #modal[data-type=recruit] #modal-content .rc-art:hover img{filter:drop-shadow(0 2px 0 rgba(0,0,0,.45)) brightness(1.12)}
-html body #modal[data-type=recruit] #modal-content .rc-lv{position:absolute;left:0;bottom:0;padding:1px 4px;background:rgba(0,0,0,.78);font:700 11px/13px var(--font-num);font-style:normal;color:#fff}
+html body #modal[data-type=recruit] #modal-content .rc-lv{position:absolute;left:0;bottom:0;padding:1px 4px;background:rgba(0,0,0,.78);font:700 12px/14px var(--font-num);font-style:normal;color:#fff}
 html body #modal[data-type=recruit] #modal-content .rc-find{position:absolute;right:0;top:0;display:grid;place-items:center;width:18px;height:18px;background:rgba(0,0,0,.6);border:1px solid #000;opacity:.85}
 html body #modal[data-type=recruit] #modal-content .rc-find .inline-icon[data-icon]{width:12px;height:12px;min-width:12px;min-height:12px}
 html body #modal[data-type=recruit] #modal-content .rc-art:hover .rc-find{opacity:1;border-color:var(--hv-gold)}
 html body #modal[data-type=recruit] #modal-content .rc-body{display:flex;flex-direction:column;gap:1px;min-width:0}
 html body #modal[data-type=recruit] #modal-content .rc-head{display:flex;align-items:baseline;gap:6px;min-width:0}
 html body #modal[data-type=recruit] #modal-content .rc-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 14px/1.25 var(--font-ui);color:#fff;text-shadow:0 1px 0 #000}
-html body #modal[data-type=recruit] #modal-content .rc-rar{flex:none;font:italic 700 11px/1.2 var(--font-ui);color:var(--rarity);text-shadow:0 1px 0 #000;white-space:nowrap}
+html body #modal[data-type=recruit] #modal-content .rc-rar{flex:none;font:italic 700 12px/1.2 var(--font-ui);color:var(--rarity);text-shadow:0 1px 0 #000;white-space:nowrap}
 html body #modal[data-type=recruit] #modal-content .rc-sub{font:600 12px/1.3 var(--font-ui);color:var(--hv-text-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 html body #modal[data-type=recruit] #modal-content .rc-sub span{cursor:help;border-bottom:1px dotted #6b5e50}
-html body #modal[data-type=recruit] #modal-content .rc-doing{margin:0!important;font:500 11px/1.3 var(--font-ui)!important;color:#9f9583!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html body #modal[data-type=recruit] #modal-content .rc-doing{margin:0!important;font:500 12px/1.3 var(--font-ui)!important;color:#9f9583!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 html body #modal[data-type=recruit] #modal-content .rc-aff{position:relative;height:8px;margin:4px 0 2px;background:#0d0b0a;border:1px solid #000;box-shadow:inset 0 0 0 1px #3a332c}
 html body #modal[data-type=recruit] #modal-content .rc-ramp{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(90deg,rgba(230,180,60,.28) 0 2px,transparent 2px 4px)}
 html body #modal[data-type=recruit] #modal-content .rc-fill{position:absolute;left:0;top:0;bottom:0;background:#a67a3a;box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
 html body #modal[data-type=recruit] #modal-content .rc-card[data-tone=mid] .rc-fill{background:var(--hv-gold)}
 html body #modal[data-type=recruit] #modal-content .rc-card[data-tone=ok] .rc-fill{background:#6fae4c}
 html body #modal[data-type=recruit] #modal-content .rc-need{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:#f4ecd6;box-shadow:0 0 0 1px #000}
-html body #modal[data-type=recruit] #modal-content .rc-meta{display:flex;justify-content:space-between;gap:8px;font:600 11px/1.3 var(--font-ui);color:var(--hv-text-dim);white-space:nowrap}
+html body #modal[data-type=recruit] #modal-content .rc-meta{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 8px;font:600 12px/1.3 var(--font-ui);color:var(--hv-text-dim)}
+html body #modal[data-type=recruit] #modal-content .rc-meta>span{min-width:0;white-space:nowrap}
 html body #modal[data-type=recruit] #modal-content .rc-meta b{font-family:var(--font-num);color:var(--hv-text)}
+html body #modal[data-type=recruit] #modal-content .rc-meta .rc-pct b{font:700 16px/1.1 var(--font-num)}
 html body #modal[data-type=recruit] #modal-content .rc-meta small{font:inherit;color:#8a8070}
 html body #modal[data-type=recruit] #modal-content .rc-card[data-tone=ok] .rc-pct b{color:var(--hv-ok)}
 html body #modal[data-type=recruit] #modal-content .rc-card[data-tone=mid] .rc-pct b{color:var(--hv-gold)}
@@ -3474,7 +3476,7 @@ body:has(#unit-card) #game-ui #hd2d-cam,
 body:has(#pilotlab) #game-ui #hd2d-cam,
 body:has(#run-hud:not(.hidden)) #game-ui #hd2d-cam{visibility:hidden!important}
 @media(max-width:760px) and (min-height:580px){
-  html body #game-ui #hd2d-cam{bottom:calc(var(--hv-tab-h) + env(safe-area-inset-bottom,0px) + 12px)!important;gap:3px!important}
+  html body #game-ui #hd2d-cam{bottom:calc(var(--hv-tab-h) + env(safe-area-inset-bottom,0px) + 12px + var(--fa-pause,0px))!important;gap:3px!important}
 }
 @media(max-height:579px){html body #game-ui #hd2d-cam{display:none!important}}
 
@@ -3525,7 +3527,7 @@ html body #hv-left.q-calm:not(:hover):not(:focus-within) .hq-goal{display:none!i
 html body #hv-left #hv-advisor{flex:0 0 auto}
 html body #hv-left #hv-advisor:not(.calm){flex:1 1 100%}
 html body #hv-left #notice-feed{flex:1 1 100%}
-html body #hv-left #hv-advisor .next-step{grid-template-columns:32px 1fr!important;min-height:32px!important;padding:0 4px 0 0!important;position:relative}
+html body #hv-left #hv-advisor .next-step{grid-template-columns:32px 1fr!important;min-height:32px!important;padding:0 4px 0 0!important}
 html body #hv-left #hv-advisor .next-step .ns-ic{width:32px!important;height:32px!important}
 html body #hv-left #hv-advisor .next-step .ns-ic .hv-face{width:28px!important;height:32px!important;margin-bottom:-4px}
 html body #hv-left #hv-advisor .next-step .ns-tx{font-size:12px!important}
@@ -3619,3 +3621,48 @@ html body #game-ui #hd2d-cam>button.night-slot[data-slot=day]{border-left:1px so
 html body #game-ui #hd2d-cam>button.night-slot:hover{opacity:1}
 html body #game-ui #hd2d-cam>button.night-slot.on{opacity:1;color:#1a1512!important;text-shadow:none!important;background:rgba(230,180,60,.92)!important;box-shadow:inset 0 0 0 1px rgba(255,214,120,.9)}
 html body #game-ui #hd2d-cam>button.night-slot:active{transform:translateY(1px)!important}
+/* Keep the quest primary on portrait phones. The portrait still opens the full advice. */
+@media (max-width:760px) and (min-height:580px) and (orientation:portrait){
+  html body #game-ui #hd2d-cam:not(.open)>button.night-slot{display:none!important}
+  html body #hv-left #hv-advisor:not(:empty){flex:0 0 44px}
+  html body #hv-left #hv-advisor #next-step{grid-template-columns:44px!important;width:44px!important;height:44px!important;padding:0!important;place-items:center;overflow:hidden}
+  html body #hv-left #hv-advisor #next-step::before{content:none}
+  html body #hv-left #hv-advisor #next-step :is(.ns-tx,.ns-go){display:none!important}
+  html body #hv-left #hv-advisor #next-step .ns-ic{position:relative;width:44px!important;height:44px!important}
+  html body #hv-left #hv-advisor:not(.calm) #next-step .ns-ic::after{content:"";position:absolute;right:4px;top:4px;width:7px;height:7px;background:var(--hv-gold);box-shadow:0 0 0 1px #000}
+}
+
+/* ── 2026-12-25 裝備大擴充：套裝加成、詞綴標籤、道具與全村增益列 ── */
+.item-buff-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 8px;padding:6px 10px;background:rgba(44,64,52,.78);border:1px solid #6fbe8b;border-radius:4px;font-size:12px;color:#e8f6e8}
+.item-buff-bar b{color:#ffe48f;margin-right:2px}
+.ib-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;background:rgba(20,28,24,.7);border:1px solid rgba(111,190,139,.65);border-radius:3px;font-size:11px;color:#f3f0e2}
+.ib-pill em{font-style:normal;color:#9df2b8;font-weight:700}
+.item-bag-list{margin:6px 0 0;padding:0;list-style:none}
+.item-bag-row.empty{opacity:.48}
+.gear-set-box{display:flex;flex-direction:column;gap:5px;margin:6px 0;padding:7px 9px;background:rgba(26,22,34,.82);border:1px solid #7d6aa6;border-radius:4px}
+.gear-set-item{display:flex;flex-direction:column;gap:2px;font-size:12px}
+.gear-set-item b{color:#f5d57a}
+.gear-set-item small{color:#d8d0c0;line-height:1.4}
+.gear-set-item small .dim{opacity:.52}
+.eq-set-tag,.eq-affix{display:inline-block;margin-left:5px;padding:1px 5px;border-radius:3px;font:600 10px/1.3 var(--font-ui);font-style:normal;vertical-align:middle}
+.eq-set-tag{background:rgba(92,70,136,.45);border:1px solid rgba(193,132,225,.6);color:#e8d2ff}
+.eq-affix{background:rgba(46,112,116,.48);border:1px solid rgba(94,218,214,.6);color:#bff8f2}
+.is-unique[data-rarity="rare"]{border-left:3px solid #6fbe8b}
+.is-unique[data-rarity="superior"]{border-left:3px solid #6caeee}
+.is-unique[data-rarity="heroic"]{border-left:3px solid #c184e1}
+.is-unique[data-rarity="legendary"]{border-left:3px solid #efb955}
+
+/* ── 2026-12-25 v2：神話品質、後綴標籤與裝備圖鑑列 ── */
+.eq-suffix{display:inline-block;margin-left:5px;padding:1px 5px;border-radius:3px;font:600 10px/1.3 var(--font-ui);font-style:normal;vertical-align:middle;background:rgba(132,74,38,.52);border:1px solid rgba(245,184,96,.65);color:#ffe4b5}
+.is-unique[data-rarity="mythic"]{border-left:3px solid #ff6b6b;box-shadow:inset 2px 0 10px rgba(255,107,107,.22)}
+[data-grade="mythic"]{color:#ff847c}
+.codex-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 8px;padding:7px 10px;background:rgba(38,30,52,.82);border:1px solid #9c7cd4;border-radius:4px;font-size:12px;color:#ede6f7}
+.codex-bar b{color:#ffe48f}
+.codex-bar .cb-bonus{font-style:normal;font-weight:700;padding:1px 7px;border-radius:3px;background:rgba(111,190,139,.22);border:1px solid #6fbe8b;color:#a8f5be}
+.codex-bar small{color:#bfb6cc;font-size:11px}
+
+/* ── 2026-12-25 v3：完整白／綠／藍／紫／金／紅六階品級配色 ── */
+.is-unique[data-rarity="common"]{border-left:3px solid #dcd6c8}
+.is-unique[data-rarity="uncommon"]{border-left:3px solid #6fbe8b}
+[data-grade="common"]{color:#e6e2d8}
+[data-grade="uncommon"]{color:#7ce09c}
