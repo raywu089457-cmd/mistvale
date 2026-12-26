@@ -2537,7 +2537,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
       const k=Math.max(0,Math.min(1,pose.k??0));
       return[R.act,Math.max(0,Math.min(Math.max(0,R.rel-1),Math.floor(k*R.rel)))];}
     if(pose.pose==='hurt')return['hurt',Math.floor(Math.max(0,pose.hit)/m.hurt.frameTime)];
-    if(walking){const w=m['walk'+D]?'walk'+D:'walk';return[w,gaitFrame('e'+e.id,e.x,e.z,m[w],(hash(e.id)%97)/97,e.type)];}
+    if(walking){const w=m['walk'+D]?'walk'+D:'walk';const ft=m[w]?.frameTime||0.09;return[w,Math.floor((state.time||0)/ft+hash(e.id))%Math.max(1,m[w].frames)];}
     const id=m['idle'+D]&&!e.engaged?'idle'+D:'idle';return[id,Math.floor(elapsed/m[id].frameTime+hash(e.id))%m[id].frames];}
   function drawEnemy(e){
     if(!Number.isFinite(e.x)||!Number.isFinite(e.z)||e.hp<=0)return;
