@@ -317,8 +317,9 @@ const BASIC_ATTACK_FX = Object.freeze({
     palette: Object.freeze(['#4a2408', '#7a3e10', '#b86818', '#e09a24', '#f6c844', '#ffe680', '#fff7cc', '#ffffff']),
     streak: Object.freeze(['#7a3a2c', '#c4652e', '#ffd25e', '#fff0a0']),
     shed: 'star',
-    craftPalette: CRAFT_CYAN_ARC_PAL,
-    craftStreak: CRAFT_CYAN_STREAK,
+    // Keep the starsteel rim, with gold in the blade and its floor trail.
+    craftPalette: Object.freeze(['#192537', '#584128', '#8a632b', '#c6903e', '#e3a954', '#ffdb89', '#ddf5ff', '#ffffff']),
+    craftStreak: Object.freeze(['#463460', '#a77336', '#ffca68', '#fff0ba']),
   }),
   assassin: Object.freeze({
     fxId: 'melee/steel-arc-iso',
@@ -332,8 +333,8 @@ const BASIC_ATTACK_FX = Object.freeze({
     palette: Object.freeze(['#0c1824', '#163042', '#1e5e56', '#2ea47a', '#5ce0a4', '#a8f8d0', '#e4fff2', '#ffffff']),
     streak: Object.freeze(['#12302e', '#1e6e58', '#4ad49a', '#c8ffe6']),
     shed: 'spark',
-    craftPalette: CRAFT_CYAN_ARC_PAL,
-    craftStreak: CRAFT_CYAN_STREAK,
+    craftPalette: Object.freeze(['#10263b', '#144951', '#237267', '#37a886', '#58d1a3', '#91ecc2', '#dffaff', '#ffffff']),
+    craftStreak: Object.freeze(['#16355a', '#2a7c75', '#61dfae', '#d5fff0']),
   }),
   sorcerer: Object.freeze({
     fxId: 'projectiles/magic-missile-iso',
@@ -352,10 +353,20 @@ const BASIC_ATTACK_FX = Object.freeze({
     craftPalette: CRAFT_SILVER_ORB_PAL,
   }),
   warrior: Object.freeze({
-    fxId: 'melee/steel-arc-iso', scale: 1.0, critScale: 1.15, reach: 42, critReach: 48, span: 150, critSpan: 165, life: 0.5, shed: 'spark',
+    fxId: 'melee/steel-arc-iso', scale: 1.0, critScale: 1.15, reach: 42, critReach: 48, span: 150, critSpan: 165, life: 0.5,
+    palette: Object.freeze(['#0b1420', '#16273a', '#26405c', '#3e6084', '#648cb4', '#9cc0e0', '#d8ecfa', '#ffffff']),
+    streak: Object.freeze(['#16273a', '#365a80', '#7aa8d0', '#dcefff']),
+    shed: 'spark',
+    craftPalette: CRAFT_CYAN_ARC_PAL,
+    craftStreak: CRAFT_CYAN_STREAK,
   }),
   darkknight: Object.freeze({
-    fxId: 'melee/steel-arc-iso', scale: 1.0, critScale: 1.15, reach: 44, critReach: 50, span: 155, critSpan: 170, life: 0.52, shed: 'spark',
+    fxId: 'melee/steel-arc-iso', scale: 1.0, critScale: 1.15, reach: 44, critReach: 50, span: 155, critSpan: 170, life: 0.52,
+    palette: Object.freeze(['#140c18', '#281430', '#401f44', '#5a2a52', '#7a3a66', '#a65c76', '#e0a488', '#ffffff']),
+    streak: Object.freeze(['#1e1024', '#402040', '#7a3a66', '#e0a488']),
+    shed: 'spark',
+    craftPalette: CRAFT_CYAN_ARC_PAL,
+    craftStreak: CRAFT_CYAN_STREAK,
   }),
 });
 

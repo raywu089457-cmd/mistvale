@@ -204,8 +204,10 @@ const stats = {};
       assert.ok(dh <= 4, `${tag} skin hue shifts toward green by ${dh.toFixed(1)}°`); assert.ok(dh >= -16, `${tag} skin hue shift ${dh.toFixed(1)}°`);
     }
   }
-  stats.lutBuildMs = (performance.now() - t0) / count; stats.skinHue = [skinMaxDown, skinMaxUp];
-  assert.equal(count, 40);
+  stats.lutCount = count; stats.lutBuildMs = (performance.now() - t0) / count; stats.skinHue = [skinMaxDown, skinMaxUp];
+  assert.equal(count, 44); // Eleven regions, four light profiles each.
+  assert.notDeepEqual(LUT.lutFor('birch', 'day'), LUT.lutFor('forest', 'day'));
+  assert.equal(PARAMS.createParams().setRegion('birch').region(), 'birch');
   // 時段色溫順序：白天暖、夜晚冷（紅藍差）
   const warm = (b, s) => { const l = LUT.lutFor(b, s); let t = 0, n = 0; for (let k = 4; k < 28; k += 2) { const i = ((k * N + k) * N + k) * 4; t += l[i] - l[i + 2]; n++; } return t / n; };
   assert.ok(warm('village', 'day') > warm('village', 'night') + 8); assert.ok(warm('village', 'dusk') > warm('village', 'day'));
@@ -979,6 +981,6 @@ const stats = {};
   stats.cinderTerrain3D = 'ok';
 }
 
-console.log(`PASS: hd2d-full modules — params(PG ${PARAMS.PG_FLOATS} floats, time sweep step ${stats.timeStep.toFixed(3)}), LUT ×40 (${stats.lutBuildMs.toFixed(1)} ms each, skin hue ${stats.skinHue.map(v => v.toFixed(1)).join('..')}°), `
+console.log(`PASS: hd2d-full modules — params(PG ${PARAMS.PG_FLOATS} floats, time sweep step ${stats.timeStep.toFixed(3)}), LUT ×${stats.lutCount} (${stats.lutBuildMs.toFixed(1)} ms each, skin hue ${stats.skinHue.map(v => v.toFixed(1)).join('..')}°), `
   + `sprite normals 256² ${stats.normalMs256.toFixed(1)} ms (mirror diff ${stats.mirrorAsym}, max adjacent angle ${stats.maxAdjacentNormalAngle.toFixed(2)} rad), `
   + `fov desktop ${stats.fov.desktop.toFixed(1)}° portrait v ${stats.fov.portrait.toFixed(1)}°, bake ${stats.bakeVerts} verts ${stats.bakeMs.toFixed(0)} ms, governor flips ${stats.governorFlips}, fx ${stats.fxCount} ids.`);

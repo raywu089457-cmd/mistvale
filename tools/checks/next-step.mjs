@@ -4,7 +4,7 @@
 //   * 點一下要能走到對應面板。
 // 2026-11-11 改寫（獵魔村風格第三階段）：舊版找「貼在底欄上方、置中的 #next-step 條」，點下去直接開面板。新版：
 //   * 建議條搬到左側任務追蹤下方的 #hv-advisor（小頭像＋兩行字，仍是 #next-step 按鈕）；位置斷言改成
-//     「在 #hv-advisor 裡、在任務追蹤 #hv-quest 下方不重疊、不超出畫面、不蓋底欄」。
+//     In #hv-advisor, below #hv-quest on desktop or beside it on portrait phones. Keep both buttons reachable.
 //   * 「委託可領」不再由建議條重複顯示，改由任務追蹤 #hv-quest.ready 顯示、點下去開委託面板——這條斷言跟著換成看 #hv-quest。
 //   * 點建議條先展開亮色顧問對話框（type=advisor，村長說話），再按對話框的主按鈕 [data-action=nextStepGo] 才開對應面板——斷言分兩步。
 // Usage: node tools/checks/next-step.mjs      (game server on 5024 expected)
@@ -164,7 +164,8 @@ const readPill = page => page.evaluate(() => {
   if (none && none.key !== 'visitor-wait') fix(`情境 none（第 1 章）：明明沒事可做仍顯示「${none.text}」`);
   if (none && !none.text.includes('好感')) fix(`情境 none（第 1 章）：等待提示沒提到好感度（${none.text}）`);
   await page.evaluate(() => { const s = globalThis.__mistvaleGame.state; s.quest = { index: 1, claimed: false, complete: false, progress: 0, target: 1 }; s.buildings.restaurant = 0; });
-  await page.waitForTimeout(600);
+  // Paused frames can take longer than 600 ms when the renderer is busy.
+  await page.waitForFunction(() => document.querySelector('#next-step')?.dataset.key !== 'visitor-wait', null, { timeout: 5000 }).catch(() => {});
   const none2 = await readPill(page);
   if (none2 && /好感/.test(none2.text)) fix(`情境 none（第 2 章）：第 1 章做完後不該再出現好感度等待提示（${none2.text}）`);
 
@@ -172,10 +173,11 @@ const readPill = page => page.evaluate(() => {
   await setup(page, 'visitor');
   await page.waitForTimeout(500);
   await page.evaluate(() => { const b = document.createElement('button'); b.dataset.action = 'settings'; b.style.display = 'none'; document.body.append(b); b.click(); b.remove(); });
-  await page.waitForTimeout(500);
+  await page.waitForSelector('#modal-backdrop:not(.hidden) #modal[data-type=settings]', { timeout: 5000 });
+  await page.waitForSelector('#next-step', { state: 'detached', timeout: 5000 }).catch(() => {});
   if (await readPill(page)) fix('面板開著時顧問提示沒有收起');
   await page.keyboard.press('Escape');
-  await page.waitForTimeout(400);
+  await page.waitForSelector('#next-step', { state: 'visible', timeout: 5000 }).catch(() => {});
   if (!(await readPill(page))) fix('關掉面板後顧問提示沒有回來');
 
   // 點單位小卡（獵人）時也收起
@@ -224,7 +226,8 @@ const readPill = page => page.evaluate(() => {
     const el = document.querySelector('#next-step');
     if (!el) return { missing: true };
     const p = el.getBoundingClientRect(), bb = document.querySelector('#bottom-bar').getBoundingClientRect();
-    const qb = document.querySelector('#hv-quest').getBoundingClientRect().bottom;
+    const quest = document.querySelector('#hv-quest');
+    const q = quest.getBoundingClientRect();
     const covered = [];
     for (const a of ['pause', 'speed', 'boss', 'help', 'zoomIn', 'zoomOut']) {
       const b = document.querySelector(`[data-action="${a}"]`);
@@ -237,20 +240,22 @@ const readPill = page => page.evaluate(() => {
     const centre = document.elementFromPoint(p.x + p.width / 2, p.y + p.height / 2);
     return {
       inside: p.x >= 0 && p.x + p.width <= innerWidth + 0.5 && p.y >= 0,
-      gap: +(bb.top - p.bottom).toFixed(1), belowQuest: +(p.top - qb).toFixed(1), covered,
-      ownHit: centre === el || el.contains(centre),
-      h: +p.height.toFixed(1),
+      gap: +(bb.top - p.bottom).toFixed(1), covered,
+      beside: p.left >= q.right && p.top < q.bottom && p.bottom > q.top,
+      questHit: quest.contains(document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2)),
+      ownHit: el.contains(centre), w: p.width, h: p.height,
     };
   });
   if (info.missing) fix('phone：沒有出現顧問提示');
   else {
     if (!info.inside) fix('phone：建議條超出畫面');
     if (info.gap < 4) fix(`phone：顧問提示與底欄間距 ${info.gap}px（至少 4px）`);
-    if (info.belowQuest < 0) fix(`phone：顧問提示壓在任務追蹤上（${info.belowQuest}px）`);
+    if (!info.beside) fix('phone: advisor portrait should sit to the right of the quest');
+    if (!info.questHit) fix('phone: main quest button is covered');
     if (info.covered.length) fix(`phone：建議條蓋住浮動鈕 ${info.covered.join(',')}`);
     if (!info.ownHit) fix('phone：建議條中心點不是自己（被別的元素蓋住）');
-    if (info.h < 44) fix(`phone：顧問提示只有 ${info.h}px 高，觸控太小（需 ≥44px）`);
-    if (!fails.length) ok(`phone 402x712 顧問提示在任務追蹤下方、離底欄 ${info.gap}px、不擋浮動鈕、≥44px 可點`);
+    if (info.w !== 44 || info.h !== 44) fix('phone: expected a 44×44 advisor portrait, got ' + info.w + '×' + info.h);
+    if (!fails.length) ok('phone 402×712: 44×44 advisor beside quest, both reachable');
   }
   if (process.env.SHOTS) await page.screenshot({ path: 'output/next-step/phone.png' });
   if (errs.length) fix(`phone 頁面錯誤：${errs.slice(0, 2).join(' | ')}`);
@@ -264,4 +269,4 @@ if (fails.length) {
   process.exit(1);
 }
 for (const o of oks) console.log('ok  ' + o);
-console.log('PASS next step: 左側任務追蹤下方的顧問提示會說「現在最該做的一件事」（委託可領由任務追蹤顯示／流浪英雄願意加入／可進地下城／可蓋新建築／派去生態區），文字與按鈕跟著 state 換、點一下展開對話框再開對應面板、面板開著時自動收起、手機 ≥44px 不擋浮動鈕');
+console.log('PASS next step: 左側任務追蹤旁的顧問提示會說「現在最該做的一件事」（委託可領由任務追蹤顯示／流浪英雄願意加入／可進地下城／可蓋新建築／派去生態區），文字與按鈕跟著 state 換、點一下展開對話框再開對應面板、面板開著時自動收起、手機 ≥44px 不擋浮動鈕');

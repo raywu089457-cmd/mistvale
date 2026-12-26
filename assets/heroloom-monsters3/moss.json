@@ -3,7 +3,7 @@
  "id": "moss",
  "heroHeight": 72,
  "footFromBottom": 12,
- "artSize": 102,
+ "artSize": 124,
  "cell": 160,
  "actions": {
   "idle": {

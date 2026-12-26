@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { buildModel, bakeStatic, MESH_DECOR, BUILDING_KINDS, MeshBuilder, MAT_GLOW } from './src/hd2d-meshes.js';
 import { BUILDINGS } from './src/pixel-data.js';
+import { buildingModelKey } from './src/hd2d-full/meshes3d.js';
 
 // 每一棟建築都要有自己的 3D 模型(空地用 plot)
 for (const b of BUILDINGS) assert.ok(BUILDING_KINDS.has(b.id), `building ${b.id} has a 3D model`);
@@ -34,8 +35,15 @@ function checkModel(kind, m, { maxVerts, box }) {
   verts += m.count;
 }
 // 建築:落在 landscape-layout 的實心佔地(±2.3 × ±1.9)外加屋簷與門前小物;高度不超過鐘塔。2026-11-28:吊牌從 -x 面搬到朝鏡頭的 +x 面,x 上限 3.0 → 3.3
-for (const k of BUILDING_KINDS) {
-  const m = buildModel(k);
+for (const k of BUILDING_KINDS) for (const variant of ['hall', 'restaurant', 'forge'].includes(k) ? [0, 1] : [0]) {
+  const m = buildModel(k, variant);
+  if (variant) {
+    assert.ok(m.count > buildModel(k).count, k + ': upgrade adds geometry');
+    assert.equal(buildingModelKey(k, '[1,1,{}]'), k);
+    assert.equal(buildingModelKey(k, '[2,2,{}]'), k + ':2');
+    assert.equal(buildingModelKey(k, '[5,{"level":5},{}]'), k + ':2');
+    assert.equal(buildingModelKey(k, undefined), k);
+  }
   checkModel(k, m, { maxVerts: 16000, box: [-3.3, 3.3, -2.4, 3.3, 10.2] });
   // 門朝 +z:門前站位(landscape-layout doorFoot = z + d/2 + .55)附近、人物身高範圍內不能有模型(獵人要站在那裡)
   const d = BUILDINGS.find(b => b.id === k)?.d;
@@ -55,6 +63,9 @@ for (const k of ['inn', 'restaurant', 'tavern', 'hall', 'clinic', 'forge', 'acad
 // 有煙囪的鐵匠鋪要給煙霧的錨點,而且在屋頂之上
 const forge = buildModel('forge');
 assert.ok(Array.isArray(forge.anchors.chimney) && forge.anchors.chimney[1] > 5, 'forge chimney anchor above the roof');
+assert.ok(buildModel('forge', 1).anchors.chimney[1] > forge.anchors.chimney[1]);
+assert.ok(buildModel('hall', 1).max[1] > buildModel('hall').max[1]);
+assert.equal(buildingModelKey('plot', '[2,2,{}]'), 'plot');
 // 有窗戶燈光(自發光材質)
 const inn = buildModel('inn');
 let glow = 0;

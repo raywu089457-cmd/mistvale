@@ -74,13 +74,13 @@ vec3 windOffset(vec3 wp, float sway) {
 const BIOMES = [
   /* 0 海底 */ ['SAND', [196, 178, 132], 'SAND', [164, 158, 128], [120, 112, 98], 0.35],
   /* 1 村莊 */ ['GRASS', [112, 136, 70], 'LITTER', [142, 112, 74], [150, 138, 126], 0.16],
-  /* 2 草原 */ ['GRASS', [122, 142, 72], 'LITTER', [154, 132, 92], [138, 118, 98], 0.20],
-  /* 3 白樺 */ ['GRASS', [140, 148, 76], 'LITTER', [168, 138, 86], [140, 126, 110], 0.40],
-  /* 4 密林 */ ['GRASS', [88, 114, 66], 'LITTER', [126, 107, 80], [112, 104, 92], 0.34],
-  /* 5 針林 */ ['GRASS', [92, 112, 86], 'LITTER', [124, 106, 84], [118, 112, 108], 0.42],
-  /* 6 沙漠 */ ['SAND', [214, 168, 102], 'SAND', [196, 144, 86], [188, 128, 78], 0.40],
-  /* 7 雪原 */ ['SNOW', [196, 208, 226], 'SNOW', [176, 194, 222], [126, 138, 160], 0.35],
-  /* 8 高山 */ ['GRASS', [112, 122, 88], 'ROCK', [132, 126, 120], [128, 120, 116], 0.55],
+  /* 2 草原 */ ['GRASS', [136, 154, 72], 'LITTER', [184, 153, 85], [153, 125, 95], 0.17],
+  /* 3 白樺 */ ['GRASS', [163, 165, 84], 'LITTER', [192, 150, 88], [158, 145, 121], 0.31],
+  /* 4 密林 */ ['GRASS', [68, 107, 68], 'LITTER', [104, 83, 60], [93, 100, 82], 0.43],
+  /* 5 針林 */ ['GRASS', [77, 110, 100], 'LITTER', [119, 114, 101], [104, 118, 128], 0.38],
+  /* 6 沙漠 */ ['SAND', [226, 175, 94], 'SAND', [190, 120, 65], [181, 102, 66], 0.44],
+  /* 7 雪原 */ ['SNOW', [202, 218, 234], 'SNOW', [144, 179, 215], [110, 140, 174], 0.37],
+  /* 8 高山 */ ['GRASS', [106, 116, 90], 'ROCK', [126, 120, 125], [121, 111, 108], 0.68],
   /* 9 池塘 */ ['GRASS', [92, 126, 62], 'LITTER', [112, 98, 72], [120, 110, 96], 0.40],
   /* 10 外島 */ ['GRASS', [104, 122, 84], 'ROCK', [128, 124, 118], [124, 118, 114], 0.50],
 ];
@@ -108,6 +108,27 @@ Gnd biomeGround(int c, Tap t, vec2 ns) {
     vec4 b = pxTap(t, B.w); vec3 cb = toLin(B.rgb) * texMul(b);
     float k = off(8) ? w : heightBlend(a.a * 0.8, b.a * 0.8, w, 0.22);
     g.col = mix(ca, cb, k); g.h = mix(a.a, b.a, k); if (k > 0.5) g.layer = B.w;
+  }
+  // Keep surface marks anchored to the same world texels as the ground material.
+  if (c == 2 || c == 6) {
+    // Windrows in the meadow, narrower lee-side ripples on red sand.
+    float band = dot(ns, c == 2 ? vec2(0.42, 1.35) : vec2(-0.74, 2.65)) + n * 4.5;
+    float crest = smoothstep(0.32, 0.94, sin(band)) * (1.0 - w * 0.65);
+    g.col *= mix(vec3(1.0), c == 2 ? vec3(1.24, 1.11, 0.93) : vec3(1.10, 1.17, 1.15), crest);
+  } else if (c == 3) {
+    // Small pink and cream flower clusters, interrupted by bare soil.
+    float petal = smoothstep(0.65, 0.78, a.a) * smoothstep(0.38, 0.60, n) * (1.0 - w);
+    vec3 bloom = mix(vec3(0.94, 0.39, 0.54), vec3(1.0, 0.89, 0.64), step(0.51, n));
+    g.col = mix(g.col, bloom, petal * 0.88);
+  } else if (c == 4) {
+    g.col *= mix(vec3(0.72, 0.86, 0.91), vec3(1.22, 1.11, 0.88), smoothstep(0.21, 0.64, n));
+  } else if (c == 5 || c == 7) {
+    // Frost collects on high tufts. Blue pockets break up open snow.
+    float frost = smoothstep(0.54, 0.80, n) * smoothstep(0.36, 0.72, g.h);
+    g.col = mix(g.col, c == 5 ? vec3(0.36, 0.52, 0.51) : vec3(0.20, 0.39, 0.64), frost * 0.65);
+  } else if (c == 8) {
+    float vein = 1.0 - smoothstep(0.03, 0.18, abs(sin(dot(ns, vec2(1.25, -0.74)) + n * 3.2)));
+    g.col = mix(g.col, vec3(0.44, 0.16, 0.065), vein * w * 0.66);
   }
   g.col *= 0.88 + 0.24 * vnoise(ns * 0.11 + 20.0);                 // 大塊明暗,整片地才不會一樣平
   g.sand = (c == 6 || c == 0) ? 1.0 : 0.0; g.snow = c == 7 ? 1.0 : 0.0; g.rough = c == 7 ? 0.72 : 0.94;
@@ -254,9 +275,13 @@ uniform sampler2D uCodes;
 float winHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
 // 夜間窗光(T38):白天壓到 10%,入夜才亮;約三成的窗不點燈。亮度拉桿 = uNight.y
 float windowGain(vec3 wp) {
-  float wn = smoothstep(0.10, 0.55, uNight.x);
+  float house = winHash(floor(wp.xz * 1.1 + 0.5));
+  float start = 0.04 + 0.22 * house;
+  float wn = smoothstep(start, start + 0.32, uNight.x);
   float litOn = mix(1.60, 4.00, uNight.y), litOff = mix(0.72, 1.20, uNight.y) * 0.35;
-  float lit = mix(litOff, litOn, step(0.30, winHash(floor(wp.xz * 1.1 + 0.5))));
+  // Toward midnight only the last few rooms and public lights stay bright.
+  float activeRoom = step(0.30, house) * (1.0 - 0.62 * smoothstep(0.85, 1.0, uNight.x) * step(house, 0.68));
+  float lit = mix(litOff, litOn, activeRoom);
   float fl = 0.95 + 0.05 * sin(uTimeP.x * 4.5 + wp.x * 2.1 + wp.z * 1.7);
   return mix(0.10, lit, wn) * fl;
 }

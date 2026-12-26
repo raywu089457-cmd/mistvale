@@ -233,7 +233,7 @@ void main() {
 }`;
 
 // ── 除錯檢視 ───────────────────────────────────────────────────────────
-export const DEBUG_VIEWS = ['', 'albedo', 'normal', 'depth', 'rough', 'ao', 'shadow', 'coc', 'bloom', 'emis', 'flags', 'lit'];
+export const DEBUG_VIEWS = ['', 'albedo', 'normal', 'depth', 'rough', 'ao', 'shadow', 'coc', 'bloom', 'emis', 'flags', 'lit', 'terrain'];
 export const DEBUG_FS = FS_HEAD + COC_GLSL + `
 in vec2 vUV; out vec4 o; uniform int uMode; uniform sampler2D uTex; uniform sampler2D uG0; uniform sampler2D uG1; uniform sampler2D uG2; uniform sampler2D uAO;
 void main() {

@@ -78,12 +78,12 @@ const SLOTS = {
     exposure: 1.0, bloomTh: 1.05, cloud: 0.35, night: 0,
   },
   dusk: {
-    sunEl: 19, sunAz: 122, sunCol: '#ff9a58', sun: 1.45,
+    sunEl: 17, sunAz: 122, sunCol: '#ffae60', sun: 1.50,
     moonEl: 38, moonAz: -50, moonCol: '#9db8ff', moon: 0.06,
-    skyUp: '#a397cc', skyUpI: 0.66, skyDown: '#a0745c', skyDownI: 0.34,
-    fillCol: '#92a8e4', fill: 0.21,
-    fogCol: '#b98088', fog: 0.0034, fogH: 3.2,
-    exposure: 1.27, bloomTh: 0.94, cloud: 0.5, night: 0.31,
+    skyUp: '#9797d5', skyUpI: 0.64, skyDown: '#ae7657', skyDownI: 0.31,
+    fillCol: '#899ee5', fill: 0.24,
+    fogCol: '#c28888', fog: 0.0036, fogH: 3.2,
+    exposure: 1.14, bloomTh: 0.94, cloud: 0.5, night: 0.31,
   },
   night: {
     sunEl: -12, sunAz: 128, sunCol: '#ff8a50', sun: 0.0,
@@ -99,7 +99,7 @@ const SLOTS = {
     skyUp: '#394978', skyUpI: 0.58, skyDown: '#2a3050', skyDownI: 0.26,
     fillCol: '#8294cc', fill: 0.18,
     fogCol: '#151f4a', fog: 0.0060, fogH: 2.6,
-    exposure: 1.17, bloomTh: 0.46, cloud: 0.3, night: 1.0,
+    exposure: 1.09, bloomTh: 0.46, cloud: 0.3, night: 1.0,
   },
 };
 export const SLOT_NAMES = ['day', 'dusk', 'night', 'late'];
@@ -121,9 +121,10 @@ for (const [k, s] of Object.entries(SLOTS)) {
 const FILL_DIR = norm3([0.5, 0.55, 0.7]);
 
 // ── 地區：只做色彩傾向與霧濃度倍率，LUT 另外由 lut.js 負責 ──────────────────
-export const REGION_IDS = ['village', 'forest', 'taiga', 'desert', 'plain', 'snow', 'sea', 'mountain', 'heaven', 'hell'];
+export const REGION_IDS = ['village', 'forest', 'taiga', 'desert', 'plain', 'snow', 'sea', 'mountain', 'heaven', 'hell', 'birch'];
 const REGION_TWEAK = {
   village: { fogMul: 1.0, fogTint: [1, 1, 1], skyTint: [1, 1, 1], sunTint: [1, 1, 1], exp: 1.0 },
+  birch: { fogMul: 0.96, fogTint: [1.06, 1.04, 0.97], skyTint: [1.04, 1.02, 0.98], sunTint: [1, 1, 0.95], exp: 1.02 },
   forest: { fogMul: 1.35, fogTint: [0.9, 1.04, 0.92], skyTint: [0.96, 1.02, 0.96], sunTint: [1, 1, 0.96], exp: 0.97 },
   taiga: { fogMul: 1.25, fogTint: [0.92, 1.0, 1.06], skyTint: [0.95, 1.0, 1.05], sunTint: [0.98, 1, 1.02], exp: 0.98 },
   desert: { fogMul: 0.8, fogTint: [1.1, 1.0, 0.82], skyTint: [1.04, 1.0, 0.9], sunTint: [1.06, 1, 0.9], exp: 1.03 },

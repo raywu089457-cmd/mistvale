@@ -74,9 +74,15 @@ for (const name of only) {
         o.overlap = others.filter(([s, q]) => q && P.inter(o.tre, q)).map(([s]) => s);
         o.sizes = ['#gold', '#gems', '#wood', '#ore'].map(s => parseFloat(getComputedStyle(document.querySelector(s)).fontSize));
         const small = []; for (const e of document.querySelectorAll('#topbar *,#hv-left *,.hv-actions *')) { if (!P.vis(e) || !(e.childNodes.length && [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()))) continue; const fs0 = parseFloat(getComputedStyle(e).fontSize); if (fs0 < 12) small.push(P.name(e) + ':' + fs0); } o.small = small;
-        o.hits = [...document.querySelectorAll('#topbar button,.hv-actions .hv-act,#hv-quest,#game-ui .view-tools button')].filter(P.vis).map(e => { const q = P.R(e); return { n: P.name(e), w: Math.round(q.w), h: Math.round(q.h) }; });
+        o.hits = [...document.querySelectorAll('#topbar button,.hv-actions .hv-act,#hv-quest,#next-step,#game-ui .view-tools button')].filter(P.vis).map(e => { const q = P.R(e); return { n: P.name(e), w: Math.round(q.w), h: Math.round(q.h) }; });
+        // The advisor's expanded touch target must stay inside its own column.
+        o.blocked = [...document.querySelectorAll('#hv-quest,#next-step')].filter(P.vis).filter(e => {
+          const q = P.R(e);
+          return [0.1, 0.5, 0.9].some(f => !e.contains(document.elementFromPoint(q.l + q.w * f, q.t + q.h / 2)));
+        }).map(P.name);
         return o;
       });
+      if (r.blocked.length) fix(label + ' H blocked quest/advisor buttons: ' + r.blocked.join(', '));
       if (!(r.font >= 16 && r.font <= 18)) fix(`${label} H 金幣數字 ${r.font}px 不在 16–18`); else ok(`${label} H 數字 ${r.font}px`);
       if (r.sizes.some(s => s < 16 || s > 18)) fix(`${label} H 四種資源數字不是都在 16–18px:${r.sizes.join('/')}`);
       if (r.plus.length !== 2 || r.plus.some(p => !p.vis)) fix(`${label} H 金幣／星晶旁沒有兩個可見的「＋」框(找到 ${r.plus.length})`);
@@ -111,6 +117,33 @@ for (const name of only) {
         if (!bd.icBadge || bd.icAfter === 'none') fix(`${label} H 委託圖示沒有 N 徽章(${bd.icBadge}/${bd.icAfter})`);
       }
       await shot(page, `h-${name}`);
+      if (name === 'desktop') {
+        // Keep the original handle across a real HUD refresh, just like the button crawler.
+        await L.act(page, 'toggleLeft');
+        const card = await page.waitForSelector('#mini-roster .mini-hunter', { timeout: 5000 });
+        const saved = await card.evaluate(el => {
+          const h = __mistvaleGame.state.hunters.find(h => h.id === el.dataset.id);
+          const before = { id: h.id, hp: h.hp, status: h.status };
+          h.hp = h.maxHp / 2; h.status = 'Roster refresh';
+          return before;
+        });
+        try {
+          await page.waitForFunction(() => {
+            const e = document.querySelector('#mini-roster .mini-hunter');
+            return e?.querySelector('p')?.textContent === 'Roster refresh' && e.querySelector('.tiny-health span').style.width === '50%';
+          }, null, { timeout: 5000 });
+          await card.click({ timeout: 2500 });
+          await page.waitForSelector('#modal[data-type=hunter]', { timeout: 5000 });
+          ok('Desktop roster card remains clickable after HP and status refresh');
+        } finally {
+          await page.evaluate(({ id, hp, status }) => {
+            const h = __mistvaleGame.state.hunters.find(h => h.id === id);
+            h.hp = hp; h.status = status;
+          }, saved);
+          await closeAll(page);
+          await page.evaluate(() => document.querySelector('#left-panel:not(.hidden) [data-action=toggleLeft]')?.click());
+        }
+      }
     }
 
     // ───────────── T. toast

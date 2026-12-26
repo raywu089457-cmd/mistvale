@@ -35,7 +35,7 @@ export const TIERS = {
 };
 // params.js 的光照單位 → ACES 輸入的總增益(跟 exposure 相乘)
 const EXPOSURE = 1.9;
-const REGION_OF = { meadow: 'plain', birch: 'forest', peak: 'mountain' };
+const REGION_OF = { meadow: 'plain', peak: 'mountain' };
 const NIGHT_MUL_RGB = [0x3d / 255, 0x4f / 255, 0x8a / 255], NIGHT_MUL_MAX = 0.95;
 const LAMP_MAX = 1.60;
 const clamp01 = v => Math.max(0, Math.min(1, v));
@@ -310,8 +310,13 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     lampPick.length = 0;
     for (let i = 0; i < lamps.length; i++) { const l = lamps[i], d = (l.x - c.x) ** 2 + (l.z - c.z) ** 2; if (d < 70 * 70) { l._d = d; lampPick.push(l); } }
     if (lampPick.length > MAX_LIGHTS - n) lampPick.sort((a, b) => a._d - b._d);
-    const lk = lampGain() * 0.95 * sstep(0.04, 0.40, night);
-    if (lk > 0.01) for (let i = 0; i < lampPick.length && n < MAX_LIGHTS; i++) { const l = lampPick[i]; put(l.x, l.y, l.z, 7.4, 1.0, 0.62, 0.25, 2.0 * lk * (0.97 + 0.03 * Math.sin(elapsed * 7 + l.x * 3))); }
+    // Lanterns come up in small groups at twilight, independently of camera distance.
+    const lk = lampGain() * 0.95;
+    if (night > 0.04) for (let i = 0; i < lampPick.length && n < MAX_LIGHTS; i++) {
+      const l = lampPick[i], rise = sstep(l.onset, l.onset + 0.24, night);
+      if (rise < 0.01) continue;
+      put(l.x, l.y, l.z, 7.4, 1.0, 0.62, 0.25, 2.0 * lk * rise * (0.97 + 0.03 * Math.sin(elapsed * 7 + l.x * 3)));
+    }
     return n;
   }
 
@@ -452,7 +457,9 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     const pm = P.mesh;
     gl.useProgram(pm.p); gl.uniform1f(pm.u.uGhost, 0);
     bindTex(gl, pm, 'uPx', pxTex); bindTex(gl, pm, 'uCodes', terrain.codeTex);
-    passDraws.gbuffer += meshes.draw(pm.u, cullCam, true);
+    // Inspect the complete terrain surface, including the ground normally hidden by props.
+    const terrainOnly = DEBUG_VIEWS[debugView] === 'terrain';
+    if (!terrainOnly) passDraws.gbuffer += meshes.draw(pm.u, cullCam, true);
     const pt = P.terrain;
     gl.useProgram(pt.p);
     bindTex(gl, pt, 'uHeight', terrain.heightTex); bindTex(gl, pt, 'uAttr', terrain.attrTex); bindTex(gl, pt, 'uCodes', terrain.codeTex); bindTex(gl, pt, 'uPx', pxTex);
@@ -464,7 +471,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     timed('sprites');
     gl.depthFunc(gl.LEQUAL);
     const al = Math.max(0, cam.pitch() - 0.84), pn = [cam.toCam[0] * Math.cos(al), Math.sin(al), cam.toCam[1] * Math.cos(al)];
-    sprites.drawList('lit', P.spriteLit, sprites.LIT_UNITS, true, u => { gl.uniform2f(u.uInv, 1 / iw, 1 / ih); gl.uniform3fv(u.uPlaneN, pn); gl.uniform1f(u.uNorm, 0.35 + 0.65 * strength); });
+    if (!terrainOnly) sprites.drawList('lit', P.spriteLit, sprites.LIT_UNITS, true, u => { gl.uniform2f(u.uInv, 1 / iw, 1 / ih); gl.uniform3fv(u.uPlaneN, pn); gl.uniform1f(u.uNorm, 0.35 + 0.65 * strength); });
     gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
 
     // 3. SSAO
@@ -616,7 +623,7 @@ export function createHD2DFullRenderer(canvas, { onLost = () => {}, onRestored =
     const p = P.debug, u = pass(p, null, W, H);
     bindTex(gl, p, 'uG0', G.g0); bindTex(gl, p, 'uG1', G.g1); bindTex(gl, p, 'uG2', G.g2); bindTex(gl, p, 'uDepth', G.depth); bindTex(gl, p, 'uAO', T.ao2.tex);
     bindTex(gl, p, 'uTex', name === 'bloom' ? T.bloom[0].tex : T.hdrA.tex);
-    gl.uniform2f(u.uDofP, ih / 1080, 11); gl.uniform1i(u.uMode, debugView); tri();
+    gl.uniform2f(u.uDofP, ih / 1080, 11); gl.uniform1i(u.uMode, name === 'terrain' ? DEBUG_VIEWS.indexOf('albedo') : debugView); tri();
   }
 
   canvas.addEventListener('webglcontextlost', e => {

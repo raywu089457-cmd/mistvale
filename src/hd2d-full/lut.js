@@ -18,7 +18,7 @@ const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t 
 
 export const IDENTITY_PROFILE = Object.freeze({ strength: 0 });
 export const LUT_SLOTS = ['day', 'dusk', 'night', 'late'];
-export const LUT_BIOMES = ['village', 'forest', 'taiga', 'desert', 'plain', 'snow', 'sea', 'mountain', 'heaven', 'hell'];
+export const LUT_BIOMES = ['village', 'forest', 'taiga', 'desert', 'plain', 'snow', 'sea', 'mountain', 'heaven', 'hell', 'birch'];
 
 const DEF = {
   strength: 1, temp: 0, tint: 0, sat: 1, vibrance: 0, contrast: 1, pivot: 0.5,
@@ -127,6 +127,7 @@ const BASE = {
 // 地區偏移：加在基底上（數值欄位相加，陣列逐項相加，sat/contrast 相乘）
 const BIOME_DELTA = {
   village: {},
+  birch: { temp: 0.055, tint: 0.015, contrast: 0.98, mid: [0.008, 0.004, -0.002], floor: 0.003 },
   forest: { temp: -0.04, tint: -0.03, sat: 1.04, vibrance: 0.04, mid: [-0.002, 0.004, 0.0] },
   taiga: { temp: -0.12, sat: 0.94, contrast: 0.99, mid: [-0.002, 0.002, 0.008] },
   desert: { temp: 0.10, tint: 0.02, sat: 1.02, contrast: 1.04, high: [0.008, 0.002, -0.010], roll: 0.06 },

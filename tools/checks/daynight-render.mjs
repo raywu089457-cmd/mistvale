@@ -107,9 +107,17 @@ for (const [label, view] of [['desktop', L.VIEWS.desktop], ['phone', L.VIEWS.pho
   at0.b === 0 && at100.b === 1 && at100.lamp >= 1.55 ? ok(`${label}: 拉到 100% 就是允許最大值(燈火 ${at0.lamp} → ${at100.lamp}，夜色乘數 ${JSON.stringify(at100.mul)})`) : fix(`${label}: 亮度最大值沒到上限 ${JSON.stringify([at0, at100])}`);
   b100 > 6 ? ok(`${label}: 100% 比 0% 明顯亮(${b100} 個像素變亮 / 千)`) : fix(`${label}: 亮度拉桿效果看不出來(只有 ${b100} / 千 個像素變亮)`);
   await page.evaluate(() => { try { localStorage.removeItem('mistvale-night-bright'); } catch (e) { } });
-  await page.evaluate(() => document.querySelector('#hd2d-cam [data-action=camMenu]').click());
 
   // 2026-11-29 使用者:「在左下 3D 按鈕區新增四個時段切換按鈕」→ 四顆單字鈕，按了就換畫面夜色
+  const camera = page.locator('#hd2d-cam');
+  const toggle = camera.locator('[data-action=camMenu]');
+  if (await toggle.getAttribute('aria-expanded') === 'true') await toggle.click();
+  const visibleSlots = camera.locator('[data-action=nightSlot]:visible');
+  if (view.mobile) {
+    if (await visibleSlots.count()) fix('Phone: time buttons should collapse with the camera menu');
+    await toggle.tap();
+  }
+  if (await visibleSlots.count() !== 4) fix(label + ': expected four visible time buttons');
   const slots = await page.evaluate(() => [...document.querySelectorAll('#hd2d-cam [data-action=nightSlot]')].map(b => {
     const r = b.getBoundingClientRect();
     return { s: b.dataset.slot, t: b.textContent.trim(), aria: b.getAttribute('aria-label') || '', tip: b.dataset.tip || '', on: b.classList.contains('on'), w: Math.round(r.width), h: Math.round(r.height), x: r.x, y: r.y, r: r.right };
@@ -121,12 +129,17 @@ for (const [label, view] of [['desktop', L.VIEWS.desktop], ['phone', L.VIEWS.pho
   let overlap = '';
   for (let i = 1; i < slots.length; i++) if (slots[i].x < slots[i - 1].r - 0.5) overlap = slots[i].s;
   overlap ? fix(`${label}: 時段鈕重疊(${overlap})`) : ok(`${label}: 時段鈕沒有互相重疊`);
-  const inView = slots.every(s => s.x >= 0 && s.r <= 1440 && s.y >= 0);
+  const inView = slots.every(s => s.x >= 0 && s.r <= view.w && s.y >= 0 && s.y + s.h <= view.h);
   const hintTop = await page.evaluate(() => { const h = document.querySelector('.map-hint'); if (!h) return null; const cs = getComputedStyle(h); return cs.display === 'none' ? null : Math.round(h.getBoundingClientRect().top); });
   inView ? ok(`${label}: 時段鈕都在畫面內`) : fix(`${label}: 時段鈕跑出畫面`);
   !hintTop || slots.every(s => s.y + s.h <= hintTop + 1) ? ok(`${label}: 時段鈕沒有壓到左下提示條`) : fix(`${label}: 時段鈕壓到左下提示條(鈕底 ${slots[0].y + slots[0].h} vs 提示 ${hintTop})`);
+  const selectSlot = async k => {
+    const button = camera.locator('[data-slot=' + k + ']');
+    if (view.mobile && !await button.isVisible()) await toggle.tap();
+    if (view.mobile) await button.tap(); else await button.click();
+  };
   for (const [k, ch, want3] of want) {
-    await page.evaluate(k => document.querySelector(`#hd2d-cam [data-slot=${k}]`).click(), k);
+    await selectSlot(k);
     await page.waitForTimeout(420);
     const got = await page.evaluate(() => ({ st: globalThis.__mistvaleNightStrength, op: +getComputedStyle(document.querySelector('#night-tint')).opacity, on: [...document.querySelectorAll('#hd2d-cam [data-action=nightSlot].on')].map(b => b.dataset.slot) }));
     const near = (a, b) => Math.abs(a - b) <= 0.03;
@@ -134,7 +147,7 @@ for (const [label, view] of [['desktop', L.VIEWS.desktop], ['phone', L.VIEWS.pho
     if (k !== 'day') (await page.screenshot({ path: `output/ui-audit/cw/slot-${k}-${label}.png` })) && 0;
   }
   // 再按一次同一顆 → 回到跟真實時間
-  await page.evaluate(() => document.querySelector('#hd2d-cam [data-slot=late]').click());
+  await selectSlot('late');
   await page.waitForTimeout(300);
   await page.evaluate(() => { globalThis.__mistvaleNightPhase = 0.25; });
   await page.waitForTimeout(600);

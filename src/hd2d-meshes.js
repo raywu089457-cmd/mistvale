@@ -192,8 +192,8 @@ export const PAL = {
   blue: '#33558f', blueD: '#223a68', red: '#cf3b33', white: '#f4efe2', gold: '#e8c25a', iron: '#4a4b56', ironL: '#7d808c',
   rope: '#c9a66a', dirt: '#8a6a44', dirtD: '#6e5236', paper: '#efe2bc', crystal: '#8fdcff', crystalD: '#4fa6e8',
   leaf: '#62953c', leafL: '#86b54c', leafD: '#40682e', autumn: '#d9822e', autumnL: '#efab48', autumnD: '#b2581f',
-  birchLeaf: '#8cc052', birchLeafL: '#a9d466', birchLeafD: '#5f9640', bark: '#6a4428', barkD: '#4c3020', birchBark: '#ebe6d8',
-  pine: '#3f6e3c', pineL: '#5b8f44', pineD: '#2c5032', snow: '#f4f6f4', snowB: '#d4e4ec',
+  birchLeaf: '#baca58', birchLeafL: '#e5dc80', birchLeafD: '#809841', bark: '#6a4428', barkD: '#4c3020', birchBark: '#ebe6d8',
+  pine: '#356459', pineL: '#578769', pineD: '#24463f', snow: '#f4f6f4', snowB: '#d4e4ec',
   cactus: '#5e9a4a', cactusL: '#7fb45a', cactusD: '#3f7036', mushCap: '#cc4a3c', mushStem: '#efe0c4',
   rock: '#858a8c', rockL: '#a8aca8', rockD: '#5e6366', moss: '#6f9a44', mossD: '#4f7832', sand: '#c8b08a', sandD: '#a08a68',
   ice: '#a6dcf8', iceL: '#dff4ff', iceD: '#6cb2e6', ruin: '#b9ad8e', ruinD: '#8c8268', ruinL: '#d4c9a6',
@@ -443,7 +443,7 @@ const BUILDERS = {
     lantern(m, 1.25, 1.95, wb.z1 + 0.18);
     return { chimney: ch, light: [0.55, 1.4, 2.4] };
   },
-  restaurant(m) {   // 餐廳:粉色灰泥兩層、山牆朝前(屋脊沿 z)、木百葉、蝴蝶餅吊牌、門前小圓桌
+  restaurant(m, upgraded) {   // 餐廳:粉色灰泥兩層、山牆朝前(屋脊沿 z)、木百葉、蝴蝶餅吊牌、門前小圓桌
     const wb = WALL, y1 = 4.2;
     plinth(m);
     walls(m, wb, PLINTH_H, y1, PAL.plPink);
@@ -461,6 +461,23 @@ const BUILDERS = {
       m.cyl(-1.55, 0, 2.55, 0.07, 0.68, 5, PAL.timberD); m.cyl(-1.55, 0.68, 2.55, 0.42, 0.08, 8, PAL.timberL, { top: '#a8784a' });
       m.cyl(-2.15, 0, 2.6, 0.17, 0.42, 6, PAL.timber, { top: PAL.timberL }); m.cyl(-1.0, 0, 2.95, 0.17, 0.42, 6, PAL.timber, { top: PAL.timberL });
     });
+    if (upgraded) {
+      // A striped canvas shades the existing table. Leave the doorway at x=0.75 clear.
+      m.with(11, MAT_LIT, () => {
+        for (const x of [-2.36, -0.54]) m.box(x - 0.055, 0, 3.01, x + 0.055, 2.25, 3.12, PAL.timberD);
+        m.box(-2.46, 2.14, 3.01, -0.44, 2.24, 3.12, PAL.timber);
+        m.cyl(-1.62, 0.76, 2.5, 0.18, 0.1, 7, PAL.paper, { top: PAL.thatch });
+      });
+      m.with(8, MAT_LIT, () => {
+        for (let i = 0; i < 7; i++) {
+          const a = -2.5 + i * 0.3, b = a + 0.3, cloth = i % 2 ? PAL.paper : '#b74234';
+          m.hexa([[a, 2.7, 1.62], [b, 2.7, 1.62], [b, 2.78, 1.62], [a, 2.78, 1.62],
+            [a, 2.18, 3.17], [b, 2.18, 3.17], [b, 2.26, 3.17], [a, 2.26, 3.17]], cloth);
+          m.box(a, 2.01 + (i % 2) * 0.04, 3.13, b, 2.18, 3.17, cloth);
+        }
+      });
+      lantern(m, -0.54, 1.65, 3.05);
+    }
     return { chimney: ch, light: [0.75, 1.4, 2.4] };
   },
   trading(m) {   // 交易所:開放式市集攤位(木柱+茅草屋頂)、櫃台、貨物(麻袋、箱子、麵包)、天秤吊牌、藍旗
@@ -514,7 +531,7 @@ const BUILDERS = {
     lantern(m, -1.45, 1.9, wb.z1 + 0.18);
     return { chimney: ch, light: [-0.6, 1.4, 2.4] };
   },
-  hall(m) {   // 城鎮大廳:兩層重木構、十字山牆、屋頂鐘樓、錨紋藍垂幅、雙開門
+  hall(m, upgraded) {   // 城鎮大廳:兩層重木構、十字山牆、屋頂鐘樓、錨紋藍垂幅、雙開門
     const wb = { x0: -2.15, x1: 2.15, z0: -1.65, z1: 1.65 }, y1 = 4.45;
     plinth(m, PAL.stone, PAL.stoneL, 2.35, 1.95, 0.42);
     walls(m, wb, 0.42, y1, PAL.plHall);
@@ -533,7 +550,15 @@ const BUILDERS = {
     windowOn(m, faceMap({ x0: -1.0, x1: 1.0, z0: 0.6, z1: 1.95 }, '+z'), 0, y1 + 0.45, 0.5, 0.55, { sill: false });
     m.pop();
     // 屋頂鐘樓
-    const ty = y1 + 1.45;
+    const ty = y1 + (upgraded ? 1.86 : 1.45);
+    if (upgraded) {
+      // Raise the clock and crown the ridge with two pennants, clear of the clock faces.
+      m.with(12, MAT_LIT, () => {
+        m.box(-0.71, y1 + 1.1, -0.71, 0.71, ty, 0.71, PAL.timber);
+        m.box(-0.79, ty - 0.08, -0.79, 0.79, ty + 0.02, 0.79, PAL.gold);
+      });
+      for (const x of [-1.95, 1.65]) flag(m, x, 0, y1 + 1.86, 1.78);
+    }
     m.with(12, MAT_LIT, () => {
       m.box(-0.62, ty, -0.62, 0.62, ty + 1.45, 0.62, PAL.plHall);
       for (const [x, z] of [[-0.62, -0.62], [0.62, -0.62], [-0.62, 0.62], [0.62, 0.62]]) m.box(x - 0.09, ty, z - 0.09, x + 0.09, ty + 1.5, z + 0.09, PAL.timber);
@@ -550,7 +575,7 @@ const BUILDERS = {
     }
     m.with(14, MAT_LIT, () => {
       m.box(-0.8, ty + 1.45, -0.8, 0.8, ty + 1.6, 0.8, PAL.timberD);
-      m.cyl(0, ty + 1.6, 0, 1.08, 1.35, 4, PAL.thatch, { r2: 0, phase: Math.PI / 4 });
+      m.cyl(0, ty + 1.6, 0, 1.08, 1.35, 4, upgraded ? PAL.blue : PAL.thatch, { r2: 0, phase: Math.PI / 4 });
       m.cyl(0, ty + 2.95, 0, 0.06, 0.55, 4, PAL.gold, { r2: 0 });
     });
     lantern(m, -0.95, 2.2, 2.0); lantern(m, 0.95, 2.2, 2.0);
@@ -589,7 +614,7 @@ const BUILDERS = {
     lantern(m, 0.4, 1.95, wb.z1 + 0.18);
     return { chimney: ch, light: [-0.35, 1.4, 2.4] };
   },
-  forge(m) {   // 鐵匠鋪:灰石牆、茅草屋頂、高大石煙囪、側面爐口(火光)、鐵砧與武器架
+  forge(m, upgraded) {   // 鐵匠鋪:灰石牆、茅草屋頂、高大石煙囪、側面爐口(火光)、鐵砧與武器架
     const wb = WALL, y1 = 3.35;
     plinth(m, PAL.stoneD, PAL.stone);
     walls(m, wb, PLINTH_H, y1, PAL.stone);
@@ -612,7 +637,20 @@ const BUILDERS = {
     windowOn(m, Fx, 0.2, 1.6, 0.55, 0.55);
     hangSign(m, faceMap(wb, '+x'), 1.1, 1.95, 0.7, 0.5, PAL.timberL, p => { m.with(6, MAT_LIT, () => m.hexa([p(-0.22, 0.15, -0.06), p(0.22, 0.15, -0.06), p(0.16, 0.33, -0.06), p(-0.2, 0.33, -0.06), p(-0.22, 0.15, 0.06), p(0.22, 0.15, 0.06), p(0.16, 0.33, 0.06), p(-0.2, 0.33, 0.06)], PAL.iron)); });
     gableRoof(m, { x0: wb.x0, z0: wb.z0, x1: wb.x1, z1: wb.z1, yE: y1, yR: y1 + 2.15, axis: 'z', over: 0.26, gable: PAL.stone });   // 簷口收短:北邊圍籬外的白樺區立牌就在旁邊
-    const ch = chimney(m, 1.45, -1.05, PLINTH_H, y1 + 3.3, 0.95);
+    const stackTop = y1 + (upgraded ? 4.68 : 3.3);
+    const ch = chimney(m, 1.45, -1.05, PLINTH_H, stackTop, 0.95);
+    if (upgraded) {
+      // Copper courses on a taller stack, with a smaller flue on the second furnace.
+      chimney(m, 0.46, -1.05, y1 + 0.8, stackTop - 1.12, 0.59, PAL.stoneD);
+      m.with(7, MAT_LIT, () => {
+        for (const y of [stackTop - 1.76, stackTop - 0.65]) {
+          m.box(0.92, y, -1.58, 1.98, y + 0.18, -0.52, '#bc7245', { top: PAL.thatchL });
+        }
+      });
+      m.with(15, MAT_GLOW, () => {
+        for (const x of [1.22, 1.45, 1.68]) m.box(x - 0.055, stackTop - 1.42, -0.58, x + 0.055, stackTop - 0.85, -0.55, PAL.fire);
+      });
+    }
     // 鐵砧(樹墩上)+ 武器架
     m.with(11, MAT_LIT, () => {
       m.cyl(1.2, 0, 2.6, 0.36, 0.5, 7, PAL.timber, { top: '#b0844e' });

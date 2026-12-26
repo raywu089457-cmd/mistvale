@@ -278,14 +278,18 @@ try {
     if (sec(5)) {
       const ctx = await L.newCtx(b, L.VIEWS.desktop), page = await ctx.newPage(), errs = []; watch(page, errs);
       await L.boot(page, base); await page.waitForTimeout(1500);
-      await hd(page, 'setDebugView', 'albedo');
+      // The sky between branches is also black in albedo. Inspect the ground under the trees.
+      await hd(page, 'setDebugView', 'terrain');
+      rep((await hd(page, 'stats')).debugView === 'terrain', 'Terrain-only debug view enabled');
       for (const pitch of [13, 32, 68]) for (const where of ['village', 'meadow']) {
         await page.evaluate(([p, w]) => { const v = __mistvaleView; v.setPitchDeg(p, true); v.focus(w === 'village' ? 'hall' : 'forge'); if (w === 'meadow') v.zoomTo(1.2); }, [pitch, where]);
         await page.waitForTimeout(1800);
-        // 地形裂縫是靜止的,會在兩張相隔 0.7 秒的畫面裡出現在同一格;走動的魔物/單位身上的純黑細節(眼睛、輪廓點)會跟著移動,不算
-        const r1 = await an(page, await shot(page, `terrain-${pitch}-${where}`), { h: { type: 'holes', rect: [380, 130, 1240, 780] } });
+        // Check repeatable gaps in two nonblank frames, at the same coordinates.
+        const rect = [380, 130, 1240, 780], ops = { h: { type: 'holes', rect }, m: { type: 'mean', rect } };
+        const r1 = await an(page, await shot(page, `terrain-${pitch}-${where}`), ops);
         await page.waitForTimeout(700);
-        const r2 = await an(page, await shot(page, `terrain-${pitch}-${where}-b`), { h: { type: 'holes', rect: [380, 130, 1240, 780] } });
+        const r2 = await an(page, await shot(page, `terrain-${pitch}-${where}-b`), ops);
+        rep(r1.m.std > 6 && r2.m.std > 6, `Terrain visible in both frames at ${pitch}° ${where}`);
         const first = new Set(r1.h.pts), still = r2.h.pts.filter(q => first.has(q)).length;
         rep(still <= 6, `地形無裂縫 俯角 ${pitch}° ${where}: 孤立黑洞 ${still} (兩張都在同一格;單張 ${r1.h.holes}/${r2.h.holes})`);
       }

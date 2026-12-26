@@ -1,10 +1,8 @@
 # Mistvale (暮影村): project rules for every coding agent
 
-This repo is maintained by Claude and by other agents (DSH / dsh sessions, subagents). These rules apply to all of them.
+These rules apply to every coding session working on this repository.
 
 **Language.** Agent-to-agent text (task notes, logs, code comments) is English. Reply to the user in plain, colloquial Traditional Chinese.
-
-> 2026-11-12: the old task-card dispatch system (`tools/pi-dispatch.mjs`, `tools/pi-card.mjs`, `docs/pi-tasks/`, `docs/DISPATCH-PLAYBOOK.md`, `docs/WORK-SPLIT.md`, the classifier and the cost tools) was removed at the user's request. There are no task cards and no dispatch commands any more; work is planned and done directly in the session.
 
 ## Hard rules
 1. **Verify**: after any change run `npm run verify:quick`; if UI or buttons changed, run `npm run verify`. Report the result honestly, including failures.
@@ -12,7 +10,7 @@ This repo is maintained by Claude and by other agents (DSH / dsh sessions, subag
 3. **Stage only your own files.** Never `git add -A` or `git add .`; the repo holds many untracked files that belong to other agents.
 4. **Asset spending**: l0veyou first (free, GPT Image 2). PixelLab only when the budget is explicitly agreed; check the balance first and log what you spend. If l0veyou says the daily quota is used up, stop and report. Never register or switch accounts.
 5. **Secrets**: never print or write the contents of `~/.pixellab-token*` or API keys such as `XAI_API_KEY`.
-6. **Do not touch** without the high-risk path (MODEL-ROUTING tier C, hand it to the Opus-tier reviewer):
+6. **Do not edit** the following files before the Astra Team review described below:
    - `src/pixel-game.js`: hunter AI, combat, dungeon, offline, save/load
    - `src/pixel-world.js`: drawing and the animation state machine
 7. **Stop after two failures** of the same check instead of rewriting blindly; report what failed.
@@ -31,9 +29,13 @@ This repo is maintained by Claude and by other agents (DSH / dsh sessions, subag
 - A worktree branch (`PORT=5025`) serves its own `dist/暮影村.html` on `http://100.79.149.0:5025/` (used by `exp/pixel-ui` to preview the canvas UI).
 - Find a running server with `Get-NetTCPConnection -LocalPort 5024` and stop it with `Stop-Process -Id <pid>`; start it with `Start-Process node -ArgumentList server.mjs -WorkingDirectory <repo> -WindowStyle Hidden`.
 
-## Models
+## Teamwork
 
-Model tiers and the high-risk list live in [docs/MODEL-ROUTING.md](docs/MODEL-ROUTING.md). High-risk logic goes to the Opus-tier reviewer (`game-logic-opus`), never to the default fast path. Do not switch provider or register accounts.
+Use the installed `astra-team` skill whenever this project needs workers. Follow the skill's routing and worker configuration; Mistvale sets no model, provider, or thinking level. Do not use a separate project agent or dispatch system.
+
+Before changing high-risk logic, get an independent review through Astra Team. Give the reviewer the reproduction, the invariants to preserve, and the proposed change. If review is unavailable, stop before changing the protected code and report the blocker. High-risk work includes hunter AI, combat timing, animation and facing, saves and quests, economy or progression changes with cross-system effects, and changes to the render or update loop.
+
+For animation, facing, or sprite changes, also run `check_facing`, `check_anim`, and `audit_hero_sheet` when applicable. For save changes, test loading an existing save. The main session reviews worker diffs and runs the project checks.
 
 ## Documentation map
 

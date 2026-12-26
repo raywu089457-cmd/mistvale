@@ -85,6 +85,16 @@ export function packMesh(buf, bake, spans) {
   return [o8, ob, nStatic];
 }
 
+const UPGRADE_MODELS = new Set(['hall', 'restaurant', 'forge']);
+
+// pixel-world supplies one [level, state, position] entry per building, in scene order.
+// Read the numeric prefix only when the scene changes. Unknown keys keep the base model.
+export function buildingModelKey(kind, entry) {
+  if (!UPGRADE_MODELS.has(kind)) return kind;
+  const match = /^\[(\d+),/.exec(entry);
+  return match && Number(match[1]) >= 2 ? kind + ':2' : kind;
+}
+
 export function createMeshes(gl, cam, terrainHeight) {
   const protos = new Map(), bldById = new Map(), rectCache = new Map();
   let protoVao = null, protoBuf = null, protoBake = null, decorVao = null, decorBuf = null, decorBake = null, decorCount = 0;
@@ -110,15 +120,16 @@ export function createMeshes(gl, cam, terrainHeight) {
     [protoVao, protoBuf, protoBake] = mkVao(); [decorVao, decorBuf, decorBake] = mkVao();
     decorCount = 0; bldKey = null; decorKeySeen = null;
     protos.clear();
-    const models = [...BUILDING_KINDS].map(k => [k, buildModel(k, 0)]).filter(([, m]) => m && m.count);
+    const models = [...BUILDING_KINDS].map(k => [k, buildModel(k), k]).filter(([, m]) => m && m.count);
+    for (const k of UPGRADE_MODELS) models.push([k, buildModel(k, 1), k + ':2']);
     let total = 0;
     for (const [, m] of models) total += m.count;
     const buf = new ArrayBuffer(total * MESH_STRIDE), u8 = new Uint8Array(buf), b8 = new Uint8Array(total * 4);
     let o = 0;
-    for (const [k, m] of models) {
+    for (const [k, m, key] of models) {
       const [a, b, ns] = packMesh(interleaveMesh(m, k), bakeOf(m), [{ kind: k, first: 0, count: m.count }]);
       u8.set(a, o * MESH_STRIDE); b8.set(b, o * 4);
-      protos.set(k, { first: o, count: m.count, nStatic: ns, min: m.min, max: m.max, hull: m.hull, anchors: m.anchors || {}, r: Math.hypot(m.max[0] - m.min[0], m.max[1] - m.min[1], m.max[2] - m.min[2]) * 0.5 });
+      protos.set(key, { first: o, count: m.count, nStatic: ns, min: m.min, max: m.max, hull: m.hull, anchors: m.anchors || {}, r: Math.hypot(m.max[0] - m.min[0], m.max[1] - m.min[1], m.max[2] - m.min[2]) * 0.5 });
       o += m.count;
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, protoBuf); gl.bufferData(gl.ARRAY_BUFFER, buf, gl.STATIC_DRAW);
@@ -140,7 +151,7 @@ export function createMeshes(gl, cam, terrainHeight) {
       const key = Math.floor(d.x / 32) * 1000 + Math.floor(d.z / 32);
       let c = cells.get(key); if (!c) cells.set(key, c = []);
       c.push({ kind, x: d.x, y, z: d.z, yaw, scale: k, variant: kind === 'fenceRail' ? 0 : ((d.variant | 0) + Math.floor(h * 3)) % 3, size: d.size || 1 });
-      if (kind === 'lantern') lamps.push({ x: d.x + Math.cos(yaw) * 0.5 * k, y: y + 1.5 * k, z: d.z + Math.sin(yaw) * 0.5 * k });
+      if (kind === 'lantern') lamps.push({ x: d.x + Math.cos(yaw) * 0.5 * k, y: y + 1.5 * k, z: d.z + Math.sin(yaw) * 0.5 * k, onset: 0.04 + 0.20 * h });
     }
     const bakes = [];
     let total = 0, n = 0;
@@ -168,7 +179,13 @@ export function createMeshes(gl, cam, terrainHeight) {
     if (!ready) return;
     if (bKey + '#' + worldKey !== bldKey) {
       bldKey = bKey + '#' + worldKey;
-      bldList = (bFn() || []).filter(b => BUILDING_KINDS.has(b.kind)).map(b => ({ ...b, y: terrainHeight(b.x, b.z), s: b.s || 1 }));
+      const entries = String(bKey).split('|');
+      bldList = [];
+      for (const [i, b] of (bFn() || []).entries()) {
+        if (!BUILDING_KINDS.has(b.kind)) continue;
+        const model = buildingModelKey(b.kind, entries[i]);
+        bldList.push({ ...b, model, y: terrainHeight(b.x, b.z), s: b.s || 1 });
+      }
       bldById.clear();
       for (const b of bldList) bldById.set(b.id, b);
       version++; stat.rebuilds++;
@@ -193,13 +210,14 @@ export function createMeshes(gl, cam, terrainHeight) {
     }
     gl.bindVertexArray(protoVao);
     for (let i = 0; i < bldList.length; i++) {
-      const b = bldList[i], P = protos.get(b.kind);
+      const b = bldList[i], P = protos.get(b.model);
       if (!P || (cull && !cull(b.x, b.y + (P.min[1] + P.max[1]) * 0.5 * b.s, b.z, P.r * b.s * 1.3))) continue;
       gl.uniform4f(U.uXf, b.x, b.y, b.z, b.s);
       run(P);
     }
     if (withGhost && ghost) {
-      const P = protos.get(ghost.kind);
+      const current = bldById.get(ghost.kind);
+      const P = protos.get(current?.kind === ghost.kind ? current.model : ghost.kind);
       if (P) { gl.uniform1f(U.uGhost, 1); gl.uniform4f(U.uXf, ghost.x, ghost.y, ghost.z, ghost.s); gl.drawArrays(gl.TRIANGLES, P.first, P.count); gl.uniform1f(U.uGhost, 0); n++; }
     }
     gl.bindVertexArray(null);
@@ -208,7 +226,7 @@ export function createMeshes(gl, cam, terrainHeight) {
   function meshRect(id) {
     if (!on || !ready) return null;
     if (rectCache.has(id)) return rectCache.get(id);
-    const b = bldById.get(id), P = b && protos.get(b.kind);
+    const b = bldById.get(id), P = b && protos.get(b.model);
     let out = null;
     if (P) {
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, n = 0;
@@ -226,7 +244,7 @@ export function createMeshes(gl, cam, terrainHeight) {
   }
   return {
     init, setScene, draw, meshRect, lamps, stat,
-    meshAnchor(id, name) { const b = bldById.get(id), P = b && protos.get(b.kind), a = P && P.anchors[name]; return a ? cam.project3D(b.x + a[0] * b.s, b.y + a[1] * b.s, b.z + a[2] * b.s, true) : null; },
+    meshAnchor(id, name) { const b = bldById.get(id), P = b && protos.get(b.model), a = P && P.anchors[name]; return a ? cam.project3D(b.x + a[0] * b.s, b.y + a[1] * b.s, b.z + a[2] * b.s, true) : null; },
     setGhost(kind, x, z, s = 1) { ghost = on && ready && BUILDING_KINDS.has(kind) ? { kind, x, z, y: terrainHeight(x, z), s } : null; },
     beginFrame() { rectCache.clear(); ghost = null; },
     isDecor: d => on && ready && !!d && MESH_DECOR.has(d.type) && !d.walk && !d.regionSign,

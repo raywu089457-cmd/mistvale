@@ -25,11 +25,13 @@ await page.waitForTimeout(300);
 await page.evaluate(() => { const g = globalThis.__mistvaleGame; Object.assign(g.state, { gold: 99999, wood: 9999, ore: 9999, herb: 9999, cloth: 9999, flour: 9999, leather: 9999, gems: 999 });
   for (const id of Object.keys(g.state.buildings)) g.state.buildings[id] = Math.max(1, g.state.buildings[id]); });
 const act = (a, id) => page.evaluate(([a, id]) => { const el = document.createElement('button'); el.dataset.action = a; if (id != null) el.dataset.id = id; el.style.display = 'none'; document.body.append(el); el.click(); el.remove(); }, [a, id]);
-const closeAll = () => page.evaluate(() => { try { globalThis.__mistvaleGame.pilotStop?.(); } catch {} for (const k of ['leave', 'stop', 'exit', 'close']) document.querySelectorAll(`#pilotlab [data-pilot=${k}]`).forEach(b => b.offsetParent && b.click()); document.querySelector('#modal-backdrop:not(.hidden) [data-action=close]')?.click(); try { globalThis.__mistvaleSelect?.(null); } catch {}
+const closeAll = async () => {   // 2026-12-21: 獵人詳情按關閉會退回名冊抽屜(設計如此),要再關一次才會真的收起;以前只點一次就留著遮罩,下一個 HUD 按鈕被 backdrop 蓋住而 click-failed。最多關 3 層。
+  for (let pass = 0; pass < 3; pass++) { const still = await page.evaluate(() => { try { globalThis.__mistvaleGame.pilotStop?.(); } catch {} for (const k of ['leave', 'stop', 'exit', 'close']) document.querySelectorAll(`#pilotlab [data-pilot=${k}]`).forEach(b => b.offsetParent && b.click()); document.querySelector('#modal-backdrop:not(.hidden) [data-action=close]')?.click(); try { globalThis.__mistvaleSelect?.(null); } catch {}
   // 2026-11-13:建築詳情/#inspector 是 position:fixed,C 視窗的關閉鈕也可能在 fixed 容器裡,offsetParent 會是 null,
   // 舊寫法因此永遠不點「關閉」→ 遮罩留著把後面每一顆鈕都擋掉(按鈕巡檢 299 個 click-failed)。改用 getClientRects() 判斷有沒有畫出來。
   for (const b of document.querySelectorAll('[data-action=closeInspector]')) if (b.getClientRects().length) b.click();
-  document.querySelector('#unit-card [data-action=unitCardClose]')?.click(); });
+  document.querySelector('#unit-card [data-action=unitCardClose]')?.click(); return !document.querySelector('#modal-backdrop:not(.hidden)') || !document.querySelector('#inspector:not(.hidden)'); }); if (!still) break; await page.waitForTimeout(140); }
+};
 const hid = () => page.evaluate(() => globalThis.__mistvaleGame.state.hunters[0].id);
 const SCREENS = [
   ['hud', async () => { await closeAll(); }],

@@ -350,6 +350,16 @@ test('basicAttackFxSpec covers melee slashes and ranged magic-orb projectiles wi
     assert.equal(craft.fxOpts.palette.length, 8, `${cls} craft 8-color ramp`);
     assert.notDeepEqual(craft.fxOpts.palette, starter.fxOpts.palette, `${cls} craft palette distinct`);
   }
+  const craftedMelee = ['berserker', 'paladin', 'assassin'].map(cls => {
+    const { fxOpts: craft, ...shape } = basicAttackFxSpec(cls, { craft: true });
+    const { fxOpts: starter, ...baseShape } = basicAttackFxSpec(cls);
+    assert.deepEqual(shape, baseShape, cls + ': equipment colors leave arc scale and life unchanged');
+    assert.deepEqual([craft.reach, craft.span, craft.shed], [starter.reach, starter.span, starter.shed]);
+    return craft;
+  });
+  // The renderer uses the upper blade ramp and the floor streak, not just the shadow shades.
+  assert.equal(new Set(craftedMelee.map(fx => fx.palette.slice(4, 7).join())).size, 3);
+  assert.equal(new Set(craftedMelee.map(fx => fx.streak.join())).size, 3);
   for (const cls of ['sorcerer', 'priest']) {
     const starter = basicAttackFxSpec(cls, { craft: false, crit: false });
     const craft = basicAttackFxSpec(cls, { craft: true, crit: true });

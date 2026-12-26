@@ -3,7 +3,7 @@
  "id": "wolfman",
  "heroHeight": 72,
  "footFromBottom": 12,
- "artSize": 103,
+ "artSize": 110,
  "cell": 160,
  "actions": {
   "idle": {

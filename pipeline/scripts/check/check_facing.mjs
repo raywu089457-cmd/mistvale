@@ -25,7 +25,11 @@ const secs=+(process.argv[2]||60),view=process.argv[3]||'world',shots=process.ar
 // 2026-10-27 起大圖是 media/ 外部檔:file:// 開要允許同資料夾存取,不然畫布被污染(getImageData 失敗、角色與影子畫不出來)
 const b=await chromium.launch({args:['--allow-file-access-from-files']});const p=await b.newPage({viewport:{width:1440,height:900}});
 const errs=[];p.on('pageerror',e=>errs.push(e.message));
-await p.goto(pathToFileURL(html).href+'?preview=1'+(process.env.RENDERER?'&renderer='+process.env.RENDERER:'')+(process.env.DOLL_QS?'&'+process.env.DOLL_QS:''),{waitUntil:'load',timeout:180000});
+const url=new URL(process.env.TARGET||pathToFileURL(html).href);
+url.searchParams.set('preview','1');
+if(process.env.RENDERER)url.searchParams.set('renderer',process.env.RENDERER);
+for(const [key,value] of new URLSearchParams(process.env.DOLL_QS||''))url.searchParams.set(key,value);
+await p.goto(url.href,{waitUntil:'domcontentloaded',timeout:120000});
 await p.waitForTimeout(1500);
 // 開場畫面已經拿掉了(載入完成直接進村):有 #start-button 才按,沒有就等遊戲自己起來。
 if(await p.$('#start-button'))await p.waitForFunction(()=>globalThis.__mistvaleGame&&document.body.dataset.fps!==undefined,null,{timeout:120000});
@@ -40,7 +44,7 @@ else console.log('doll off (hero sheets)');
 console.log('rule',JSON.stringify({QUADRANT_OFFSET_DEG,FACING_HYSTERESIS_DEG}));
 await p.evaluate(([v,OFF,HY])=>{
  const V=__mistvaleView;if(v.startsWith('look:')){const [x,z,s]=v.slice(5).split(',').map(Number);V.lookAt(x,z,s);}else V.focus(v);
- const prev=new Map(),lastMoved=new Map(),R=globalThis.__fc={n:0,heroWalk:0,heroWalkBad:0,heroWalkStrict:0,heroWalkFallback:0,heroAnimBad:0,heroCombat:0,heroCombatBad:0,heroCombatStrict:0,heroCombatFallback:0,
+ const prev=new Map(),lastMoved=new Map(),R=globalThis.__fc={n:0,heroWalk:0,heroWalkBad:0,heroWalkStrict:0,heroWalkFallback:0,heroAnimBad:0,heroCombat:0,heroCombatBad:0,heroCombatStrict:0,heroCombatFallback:0,combatPoseN:{},combatPoseBad:{},
   enemyWalk:0,enemyWalkBad:0,enemyWalkStrict:0,enemyWalkFallback:0,enemyCombat:0,enemyCombatBad:0,enemyCombatStrict:0,enemyCombatFallback:0,enemyAnimBad:0,dollHero:0,
   walkDirs:{},examples:[],poses:{}};
  // ── 象限數學(同 src/dir4.js,頁面裡沒有 import 就照抄)──
@@ -61,8 +65,12 @@ await p.evaluate(([v,OFF,HY])=>{
  // 比一次:a = 期望向量的畫面角度;drawn = 畫出來的方向;fallback = 素材沒有上/下列(只比左右)
  // a2 = 第二個可接受的角度(走路:WIN 秒窗口的位移);沒有就只看 a
  const judge=(pre,a,drawn,fallback,o,a2=null)=>{R[pre]++;const q=quad(a);if(drawn!==q)R[pre+'Strict']++;
-  if(fallback&&!side(q)&&side(drawn)){R[pre+'Fallback']++;const sx=Math.cos(a*Math.PI/180);if(Math.abs(sx)>.15&&(sx>0)!==(drawn==='right'))bad(pre+'Bad',{...o,a:+a.toFixed(1),drawn,want:q,fb:1});return;}
-  if(!ok(a,drawn)){if(a2!=null&&ok(a2,drawn)){R[pre+'Window']=(R[pre+'Window']||0)+1;return;}bad(pre+'Bad',{...o,a:+a.toFixed(1),aw:a2==null?null:+a2.toFixed(1),drawn,want:q});}};
+  // 每個戰鬥姿勢的樣本數/錯數(英雄用畫出來的 pose,魔物用 frame);其他類別不記
+  const ck=pre==='heroCombat'?(o.pose??'?'):pre==='enemyCombat'?'enemy.frame'+o.frame:null;
+  if(ck)R.combatPoseN[ck]=(R.combatPoseN[ck]||0)+1;
+  const mark=(extra)=>{bad(pre+'Bad',extra);if(ck)R.combatPoseBad[ck]=(R.combatPoseBad[ck]||0)+1;};
+  if(fallback&&!side(q)&&side(drawn)){R[pre+'Fallback']++;const sx=Math.cos(a*Math.PI/180);if(Math.abs(sx)>.15&&(sx>0)!==(drawn==='right'))mark({...o,a:+a.toFixed(1),drawn,want:q,fb:1});return;}
+  if(!ok(a,drawn)){if(a2!=null&&ok(a2,drawn)){R[pre+'Window']=(R[pre+'Window']||0)+1;return;}mark({...o,a:+a.toFixed(1),aw:a2==null?null:+a2.toFixed(1),drawn,want:q});}};
  const orig=V.update.bind(V);V.update=(dt,state)=>{const r=orig(dt,state),F=__mistvaleFacing(),t=state.time;
   for(const h of [...state.hunters,...(state.wanderers||[])]){const d=F[h.id];if(!d||d.t!==t||h.hp<=0)continue;if(d.doll)R.dollHero++;const o=prev.get(h.id);prev.set(h.id,{x:h.x,z:h.z});if(!o)continue;
    const moved=Math.hypot(h.x-o.x,h.z-o.z),drawn=heroDrawn(d);const wv=winVec(h.id,h.x,h.z,t),aw=wv?ang(wv.dx,wv.dz):null;
@@ -72,10 +80,16 @@ await p.evaluate(([v,OFF,HY])=>{
     else{const a=ang(h.x-o.x,h.z-o.z);if(a!=null&&moved>.003){R.walkDirs[drawn]=(R.walkDirs[drawn]||0)+1;judge('heroWalk',a,drawn,fb,{id:h.id,st:h.status},aw);}}}
    else if(['idle','idle2','blink','rest','eat','drink','sleep','bandaged','trade','train','victory','dead','falling','getup'].includes(d.pose)){if(moved>.02&&h.status!=='戰鬥中')bad('heroAnimBad',{id:h.id,why:'idle pose while walking',moved:+moved.toFixed(3),st:h.status});}
    else{const tgt=(d.pose==='hurt'||d.pose==='hurt2')?{x:h.hitFromX,z:h.hitFromZ}:(d.pose==='strike'||d.pose==='strike2'||d.pose==='skill')?{x:h.atkX,z:h.atkZ}:state.enemies.find(e=>e.id===h.targetId);
-    if(tgt&&tgt.x!=null&&Math.hypot(tgt.x-h.x,tgt.z-h.z)>.4){const a=ang(tgt.x-h.x,tgt.z-h.z);
+    if(tgt&&tgt.x!=null&&Math.hypot(tgt.x-h.x,tgt.z-h.z)>.4){const vx=tgt.x-h.x,vz=tgt.z-h.z,a=ang(vx,vz);
      // 受擊/技能在 sheet 上只有側面列 → fallback;紙娃娃看 want≠dir
      const sheetSideOnly=!d.doll&&/^(hurt|skill)/.test(d.act||'');
-     if(a!=null)judge('heroCombat',a,drawn,fb||sheetSideOnly,{id:h.id,pose:d.pose,act:d.doll?d.doll.act:d.act});}}}
+     // 診斷(heroCombatBad):職業/時間/atk 年齡/出手點/目標(編號+座標)/期望向量/實際畫的姿勢
+     const r2=v=>v==null?null:+Number(v).toFixed(2);
+     const hurtPose=d.pose==='hurt'||d.pose==='hurt2',atkPose=d.pose==='strike'||d.pose==='strike2'||d.pose==='skill';
+     const dx={cls:h.classId,t:r2(t),atkAge:h.atkAt==null?null:r2(t-h.atkAt),atk:h.atkX==null?null:[r2(h.atkX),r2(h.atkZ)],
+      tgtId:h.targetId??null,tgtSrc:hurtPose?'hit':atkPose?'atk':'foe',tgt:[r2(tgt.x),r2(tgt.z)],vec:[r2(vx),r2(vz)],
+      rnd:{pose:d.pose,act:d.act??null,dollAct:d.doll?.act??null,dir:d.doll?.dir??null,want:d.doll?.want??null,vdir:d.vdir??null,f:d.f,i:d.i??null}};
+     if(a!=null)judge('heroCombat',a,drawn,fb||sheetSideOnly,{id:h.id,pose:d.pose,act:d.doll?d.doll.act:d.act,...dx});}}}
   for(const e of state.enemies){const d=F['enemy:'+e.id];if(!d||d.t!==t)continue;const o=prev.get(e.id);prev.set(e.id,{x:e.x,z:e.z});if(!o)continue;
    const moved=Math.hypot(e.x-o.x,e.z-o.z),drawn=monDrawn(d);const wv=winVec('enemy:'+e.id,e.x,e.z,t),aw=wv?ang(wv.dx,wv.dz):null;
    // 想要上/下列但素材沒有(列名沒有 Up/Down 後綴)= fallback
@@ -100,5 +114,6 @@ if(r.heroCombatBad>lim(r.heroCombat,.02,3))fails.push(`heroCombatBad ${r.heroCom
 if(r.enemyCombatBad>lim(r.enemyCombat,.02,3))fails.push(`enemyCombatBad ${r.enemyCombatBad}/${r.enemyCombat}`);
 if(errs.length)fails.push(`page errors ${errs.length}`);
 if(!r.heroWalk||!r.enemyWalk)fails.push('no walk samples (camera/view?)');
+console.log('combatPoses samples',JSON.stringify(r.combatPoseN),'bad',JSON.stringify(r.combatPoseBad));
 console.log(fails.length?'FAIL '+fails.join('; '):`OK heroWalk ${r.heroWalkBad}/${r.heroWalk} bad (${r.heroWalkStrict} strict), enemyWalk ${r.enemyWalkBad}/${r.enemyWalk} bad (${r.enemyWalkStrict} strict), heroCombat ${r.heroCombatBad}/${r.heroCombat}, enemyCombat ${r.enemyCombatBad}/${r.enemyCombat}`);
 process.exit(fails.length?1:0);
