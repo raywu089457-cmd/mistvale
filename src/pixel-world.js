@@ -2049,14 +2049,14 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
   // HeroLoom 英雄一輪 6 格步幅 ~24 美術 px × (21/30) ÷ 12.73 邏輯 px/格 ≈ 1.42 世界格/輪（2.7 u/s 時約 87ms/格，對齊原始 90ms/格）。
   const gait=new Map();
   const HERO_WALK_STRIDE=1.42;
-  // 魔物走路步幅對齊英雄撥放速度（HERO_SPEED=2.7 / (1.42/6) = 11.41 fps ≈ 87.7 ms/格）：
-  // 魔物全速追擊速度 = ENEMIES[type].speed × MONSTER_SPEED_MULT(1.5)，8 格循環 → stride = 8 × speed × 1.5 / 11.41 ≈ 1.05 × speed。
-  const MON_WALK_STRIDE=1.05;
+  // 魔物走路步幅嚴格採「實際地面移動距離推步（零滑步）」，步幅取 0.89 × speed（以 0.45× 遊蕩與 1.0× 追擊兼顧流暢度）：
+  // 遊蕩時約 6.1 fps（慢走不拖泥帶水）、追擊時約 13.5 fps（對齊英雄 11.4 fps），緩速／倍速／暫停皆 100% 貼地不滑步。
+  const MON_WALK_STRIDE=0.89;
   const MON_STRIDE_BY_TYPE={
-    birchling:0.89,boar:1.58,boulder:0.53,cactus:0.53,floraspirit:1.37,goat:1.47,
-    icebeetle:0.63,kobold:1.16,mole:0.84,moss:0.74,mummy:0.95,ram:1.31,
-    scorpion:1.10,shroom:0.74,snowhare:1.89,snowman:0.79,sprout:0.95,stag:1.58,
-    treant:0.89,boss:0.89,vine:0.65,wolfman:1.63,yeti:0.68,
+    birchling:0.76,boar:1.34,boulder:0.45,cactus:0.45,floraspirit:1.16,goat:1.25,
+    icebeetle:0.53,kobold:0.98,mole:0.71,moss:0.62,mummy:0.80,ram:1.11,
+    scorpion:0.93,shroom:0.62,snowhare:1.60,snowman:0.67,sprout:0.80,stag:1.34,
+    treant:0.76,boss:0.76,vine:0.55,wolfman:1.38,yeti:0.58,
   };
   function gaitPhase(key,x,z,strideWorld,seed){
     let g=gait.get(key);
@@ -2537,7 +2537,7 @@ let renderDprMax=Math.max(1,dprCap||autoDpr());   // 畫布解析度上限(devic
       const k=Math.max(0,Math.min(1,pose.k??0));
       return[R.act,Math.max(0,Math.min(Math.max(0,R.rel-1),Math.floor(k*R.rel)))];}
     if(pose.pose==='hurt')return['hurt',Math.floor(Math.max(0,pose.hit)/m.hurt.frameTime)];
-    if(walking){const w=m['walk'+D]?'walk'+D:'walk';const ft=m[w]?.frameTime||0.09;return[w,Math.floor((state.time||0)/ft+hash(e.id))%Math.max(1,m[w].frames)];}
+    if(walking){const w=m['walk'+D]?'walk'+D:'walk';return[w,gaitFrame('e'+e.id,e.x,e.z,m[w],(hash(e.id)%97)/97,e.type)];}
     const id=m['idle'+D]&&!e.engaged?'idle'+D:'idle';return[id,Math.floor(elapsed/m[id].frameTime+hash(e.id))%m[id].frames];}
   function drawEnemy(e){
     if(!Number.isFinite(e.x)||!Number.isFinite(e.z)||e.hp<=0)return;
