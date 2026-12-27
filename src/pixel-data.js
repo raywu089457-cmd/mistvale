@@ -333,10 +333,10 @@ export const EQUIPMENT={
   sacred_belt:{id:'sacred_belt',name:'誓約腰帶',slot:'belt',classId:null,tier:'unique',rarity:'legendary',setId:'sacred',price:900,sell:395,salvage:{cloth:18,ore:14},stats:{atk:8,hp:34,def:9,skillPct:0.10},look:{}},
   sacred_boots:{id:'sacred_boots',name:'天翼聖靴',slot:'boots',classId:null,tier:'unique',rarity:'legendary',setId:'sacred',price:920,sell:405,salvage:{cloth:18,leather:14},stats:{atk:7,hp:34,def:9,atkSpd:0.07},look:{shoes:'priest_boots'}},
   // 12) 混沌神域套裝（mythic，地下城 F70+／神話星域箱）
-  chaos_helm:{id:'chaos_helm',name:'混沌神冠',slot:'helm',classId:null,tier:'unique',rarity:'mythic',setId:'chaos',price:1680,sell:740,salvage:{ore:28,cloth:22},stats:{atk:18,hp:54,def:14,crit:0.08,critDmg:0.18},look:{hat:'sorc_hat'}},
-  chaos_chest:{id:'chaos_chest',name:'混沌神甲',slot:'chest',classId:null,tier:'unique',rarity:'mythic',setId:'chaos',price:2200,sell:970,salvage:{ore:36,leather:26},stats:{atk:22,hp:152,def:20,atkPct:0.08,hpPct:0.08},look:{top:'paladin_armor'}},
-  chaos_legs:{id:'chaos_legs',name:'混沌神腿',slot:'legs',classId:null,tier:'unique',rarity:'mythic',setId:'chaos',price:1740,sell:765,salvage:{ore:30,cloth:22},stats:{atk:16,hp:80,def:14,atkSpd:0.09},look:{bottom:'paladin_greaves'}},
-  chaos_gloves:{id:'chaos_gloves',name:'混沌神手',slot:'gloves',classId:null,tier:'unique',rarity:'mythic',setId:'chaos',price:1580,sell:695,salvage:{ore:26,leather:22},stats:{atk:20,hp:42,def:10,lifesteal:0.05,skillPct:0.12},look:{}},
+  chaos_helm:{id:'chaos_helm',name:'混沌之冠',slot:'helm',classId:null,tier:'unique',rarity:'mythic',setId:'chaos',price:1680,sell:740,salvage:{ore:28,cloth:22},stats:{atk:18,hp:54,def:14,crit:0.08,critDmg:0.18},look:{hat:'sorc_hat'}},
+  chaos_chest:{id:'chaos_chest',name:'混沌裹衣',slot:'chest',classId:null,tier:'unique',rarity:'mythic',setId:'chaos',price:2200,sell:970,salvage:{ore:36,leather:26},stats:{atk:22,hp:152,def:20,atkPct:0.08,hpPct:0.08},look:{top:'paladin_armor'}},
+  chaos_legs:{id:'chaos_legs',name:'混沌長脛',slot:'legs',classId:null,tier:'unique',rarity:'mythic',setId:'chaos',price:1740,sell:765,salvage:{ore:30,cloth:22},stats:{atk:16,hp:80,def:14,atkSpd:0.09},look:{bottom:'paladin_greaves'}},
+  chaos_gloves:{id:'chaos_gloves',name:'混沌之握',slot:'gloves',classId:null,tier:'unique',rarity:'mythic',setId:'chaos',price:1580,sell:695,salvage:{ore:26,leather:22},stats:{atk:20,hp:42,def:10,lifesteal:0.05,skillPct:0.12},look:{}},
 
   // E) 5 把英雄級區域專武（heroic，中期即可入手）
   wild_claymore:{id:'wild_claymore',name:'狂野大劍',slot:'weapon',wtype:'sword',classId:null,tier:'unique',rarity:'heroic',price:760,sell:335,salvage:{ore:18,wood:12},stats:{atk:33,hp:0,def:0,hpPct:0.10,crit:0.05},look:{weapon:'berserk_sword'}},
@@ -346,11 +346,11 @@ export const EQUIPMENT={
   venom_fang:{id:'venom_fang',name:'劇毒牙刃',slot:'weapon',wtype:'dagger',classId:null,tier:'unique',rarity:'heroic',price:760,sell:335,salvage:{ore:16,herb:14},stats:{atk:35,hp:0,def:0,crit:0.12,lifesteal:0.04},look:{weapon:'assn_dagger'}},
 
   // F) 5 把神話級終極武器（mythic，地下城深層／神話星域箱）
-  mythic_excalibur:{id:'mythic_excalibur',name:'滅世龍神劍',slot:'weapon',wtype:'sword',classId:null,tier:'unique',rarity:'mythic',price:2400,sell:1050,salvage:{ore:40,wood:24},stats:{atk:62,hp:0,def:0,hpPct:0.20,atkPct:0.10,lifesteal:0.06},look:{weapon:'berserk_sword'}},
-  mythic_mjolnir:{id:'mythic_mjolnir',name:'雷霆神罰錘',slot:'weapon',wtype:'blunt',classId:null,tier:'unique',rarity:'mythic',price:2400,sell:1050,salvage:{ore:40,wood:24},stats:{atk:55,hp:0,def:32,shieldBonus:0.12,hpPct:0.12},look:{weapon:'paladin_hammer'}},
-  mythic_artemis:{id:'mythic_artemis',name:'月神星隕弓',slot:'weapon',wtype:'bow',classId:null,tier:'unique',rarity:'mythic',price:2400,sell:1050,salvage:{wood:40,ore:24},stats:{atk:60,hp:0,def:0,crit:0.20,critDmg:0.35,atkSpd:0.14},look:{weapon:'archer_bow'}},
-  mythic_astrum:{id:'mythic_astrum',name:'創世星界杖',slot:'weapon',wtype:'staff',classId:null,tier:'unique',rarity:'mythic',price:2400,sell:1050,salvage:{wood:38,ore:26},stats:{atk:60,hp:0,def:0,skillPct:0.35,healPct:0.35,crit:0.10},look:{weapon:'sorc_staff'}},
-  mythic_eclipse:{id:'mythic_eclipse',name:'永夜斷魂刃',slot:'weapon',wtype:'dagger',classId:null,tier:'unique',rarity:'mythic',price:2400,sell:1050,salvage:{ore:38,leather:26},stats:{atk:65,hp:0,def:0,crit:0.22,critDmg:0.55,lifesteal:0.05},look:{weapon:'assn_dagger'}},
+  mythic_excalibur:{id:'mythic_excalibur',name:'破曉之誓',slot:'weapon',wtype:'sword',classId:null,tier:'unique',rarity:'mythic',price:2400,sell:1050,salvage:{ore:40,wood:24},stats:{atk:62,hp:0,def:0,hpPct:0.20,atkPct:0.10,lifesteal:0.06},look:{weapon:'berserk_sword'}},
+  mythic_mjolnir:{id:'mythic_mjolnir',name:'雷鳴之錘',slot:'weapon',wtype:'blunt',classId:null,tier:'unique',rarity:'mythic',price:2400,sell:1050,salvage:{ore:40,wood:24},stats:{atk:55,hp:0,def:32,shieldBonus:0.12,hpPct:0.12},look:{weapon:'paladin_hammer'}},
+  mythic_artemis:{id:'mythic_artemis',name:'星隕之弦',slot:'weapon',wtype:'bow',classId:null,tier:'unique',rarity:'mythic',price:2400,sell:1050,salvage:{wood:40,ore:24},stats:{atk:60,hp:0,def:0,crit:0.20,critDmg:0.35,atkSpd:0.14},look:{weapon:'archer_bow'}},
+  mythic_astrum:{id:'mythic_astrum',name:'太初之語',slot:'weapon',wtype:'staff',classId:null,tier:'unique',rarity:'mythic',price:2400,sell:1050,salvage:{wood:38,ore:26},stats:{atk:60,hp:0,def:0,skillPct:0.35,healPct:0.35,crit:0.10},look:{weapon:'sorc_staff'}},
+  mythic_eclipse:{id:'mythic_eclipse',name:'永夜噬影',slot:'weapon',wtype:'dagger',classId:null,tier:'unique',rarity:'mythic',price:2400,sell:1050,salvage:{ore:38,leather:26},stats:{atk:65,hp:0,def:0,crit:0.22,critDmg:0.55,lifesteal:0.05},look:{weapon:'assn_dagger'}},
 
   // ── 2026-12-25 主流 RPG 完整品階金字塔擴充（白 → 綠 → 藍 → 紫 → 金 → 紅，+77 件，總計 226 件裝備）──
   // G) 【白裝・普通 common】最容易取得（22 件：粗製旅人 11 件 + 民兵鐵製 11 件，野外 ~12% 掉落）
@@ -440,12 +440,12 @@ export const EQUIPMENT={
   shadow_gloves_leg:{id:'shadow_gloves_leg',name:'影王刺殺手甲',slot:'gloves',classId:null,tier:'unique',rarity:'legendary',price:1020,sell:450,salvage:{leather:18,ore:16},stats:{atk:16,hp:28,def:7,crit:0.10,critDmg:0.25},look:{}},
 
   // L) 【紅裝・神話 mythic】（6 件：永恆創世套 4 件 + 2 件神話極品散件）
-  eternal_helm:{id:'eternal_helm',name:'創世聖冠',slot:'helm',classId:null,tier:'unique',rarity:'mythic',setId:'eternity',price:1720,sell:755,salvage:{ore:28,cloth:24},stats:{atk:16,hp:60,def:16,healPct:0.16,skillPct:0.16},look:{hat:'priest_veil'}},
-  eternal_chest:{id:'eternal_chest',name:'創世神鎧',slot:'chest',classId:null,tier:'unique',rarity:'mythic',setId:'eternity',price:2280,sell:1000,salvage:{ore:36,cloth:28},stats:{atk:18,hp:166,def:22,shieldBonus:0.08,hpPct:0.10},look:{top:'priest_robe'}},
+  eternal_helm:{id:'eternal_helm',name:'永恆之冕',slot:'helm',classId:null,tier:'unique',rarity:'mythic',setId:'eternity',price:1720,sell:755,salvage:{ore:28,cloth:24},stats:{atk:16,hp:60,def:16,healPct:0.16,skillPct:0.16},look:{hat:'priest_veil'}},
+  eternal_chest:{id:'eternal_chest',name:'永恆聖衣',slot:'chest',classId:null,tier:'unique',rarity:'mythic',setId:'eternity',price:2280,sell:1000,salvage:{ore:36,cloth:28},stats:{atk:18,hp:166,def:22,shieldBonus:0.08,hpPct:0.10},look:{top:'priest_robe'}},
   eternal_belt:{id:'eternal_belt',name:'永恆星帶',slot:'belt',classId:null,tier:'unique',rarity:'mythic',setId:'eternity',price:1560,sell:685,salvage:{cloth:26,ore:22},stats:{atk:14,hp:46,def:12,skillPct:0.14,healPct:0.14},look:{}},
-  eternal_boots:{id:'eternal_boots',name:'星界神靴',slot:'boots',classId:null,tier:'unique',rarity:'mythic',setId:'eternity',price:1600,sell:700,salvage:{cloth:26,leather:22},stats:{atk:12,hp:48,def:13,atkSpd:0.10,hpPct:0.06},look:{shoes:'priest_boots'}},
-  god_gloves:{id:'god_gloves',name:'諸神黃昏拳套',slot:'gloves',classId:null,tier:'unique',rarity:'mythic',price:1800,sell:790,salvage:{ore:30,leather:24},stats:{atk:24,hp:44,def:11,atkPct:0.12,crit:0.10,critDmg:0.30},look:{}},
-  void_legs:{id:'void_legs',name:'虛空行者護腿',slot:'legs',classId:null,tier:'unique',rarity:'mythic',price:1840,sell:810,salvage:{cloth:28,leather:26},stats:{atk:18,hp:82,def:14,atkSpd:0.12,lifesteal:0.06},look:{bottom:'assn_legs'}},
+  eternal_boots:{id:'eternal_boots',name:'星界行靴',slot:'boots',classId:null,tier:'unique',rarity:'mythic',setId:'eternity',price:1600,sell:700,salvage:{cloth:26,leather:22},stats:{atk:12,hp:48,def:13,atkSpd:0.10,hpPct:0.06},look:{shoes:'priest_boots'}},
+  god_gloves:{id:'god_gloves',name:'黃昏之握',slot:'gloves',classId:null,tier:'unique',rarity:'mythic',price:1800,sell:790,salvage:{ore:30,leather:24},stats:{atk:24,hp:44,def:11,atkPct:0.12,crit:0.10,critDmg:0.30},look:{}},
+  void_legs:{id:'void_legs',name:'虛空行者',slot:'legs',classId:null,tier:'unique',rarity:'mythic',price:1840,sell:810,salvage:{cloth:28,leather:26},stats:{atk:18,hp:82,def:14,atkSpd:0.12,lifesteal:0.06},look:{bottom:'assn_legs'}},
 };
 
 // ── 2026-12-25 全 6 職業專屬套裝（初階綠 → 中階藍 → 高階紫 → 最高階神話紅，6 職業 × 4 階 × 4 件 = 96 件，總裝備 322 件）──
@@ -459,7 +459,7 @@ const CLASS_GEAR_PLANS=[
   {cid:'berserker',wtype:'sword',slots:['weapon','helm','chest','gloves'],
    looks:[{weapon:'berserk_sword'},{hat:'berserk_helm'},{top:'berserk_armor'},{}],salMats:['ore','leather'],
    tiers:[
-     {set:'cls_ber_1',setNm:'狂蠻見習套裝',names:['血怒戰斧劍','蠻骨頭環','獸皮戰甲','粗鐵護腕'],
+     {set:'cls_ber_1',setNm:'狂蠻見習套裝',names:['粗鋼戰劍','蠻骨頭環','獸皮戰甲','粗鐵護腕'],
       wSub:{hpPct:0.04,lifesteal:0.02},aSub:[{atkPct:0.02},{hpPct:0.04},{crit:0.03}],
       b2:['生命 +8%、吸血 +2%',{hpPct:0.08,lifesteal:0.02}],b4:['攻擊 +8%、反傷 +10%',{atkPct:0.08,thorns:0.10}]},
      {set:'cls_ber_2',setNm:'血怒狂戰套裝',names:['嗜血斬劍','血狼戰盔','狂怒重鎧','碎骨護手'],
@@ -581,8 +581,8 @@ const MIST_ICONIC_ITEMS=[
   ['mist_crimson_crown','赤血狂面','helm','legendary',1250,550,{ore:20,cloth:14},{atk:20,hp:30,def:4,atkPct:0.18,critDmg:0.55,dmgRed:-0.10},{hat:'berserk_helm'},'極致爆發散件：暴傷 +55%、攻 +18%，代價是承受傷害 +10%'],
   ['mist_heart_plate','暮谷巨心鎧','chest','legendary',1550,680,{ore:26,leather:18},{atk:0,hp:280,def:18,hpPct:0.30,thorns:0.25},{top:'paladin_armor'},'血牛反傷核心：生命 +280、最大生命 +30%、反傷 +25%'],
   ['mist_pure_robe','素靈啟蒙袍','chest','rare',480,210,{cloth:16,herb:6},{atk:0,hp:10,def:0,skillPct:0.28,cdr:0.18,xpPct:0.25},{top:'priest_robe'},'轉世衝等神衣：零防禦換取技能 +28%、冷卻 -18%、經驗 +25%'],
-  ['mist_huntlord_belt','百獸獵王腰帶','belt','mythic',2400,1050,{leather:30,ore:22},{atk:24,hp:60,def:10,atkPct:0.15,atkSpd:0.14,crit:0.10,goldPct:0.35,bossDmg:0.25},{},'終局刷圖核心：爆發、攻速、打寶與首領斬殺一次到位'],
-  ['mist_aether_belt','永恆靈流腰帶','belt','mythic',2400,1050,{cloth:28,ore:24},{atk:14,hp:90,def:16,dmgRed:0.14,atkSpd:0.12,cdr:0.14,hpPct:0.15,healPct:0.20},{},'終局生存核心：全減傷 +14%、冷卻 -14%、攻速與治療全面強化'],
+  ['mist_huntlord_belt','獵首束帶','belt','mythic',2400,1050,{leather:30,ore:22},{atk:24,hp:60,def:10,atkPct:0.15,atkSpd:0.14,crit:0.10,goldPct:0.35,bossDmg:0.25},{},'終局刷圖核心：爆發、攻速、打寶與首領斬殺一次到位'],
+  ['mist_aether_belt','魔血腰帶','belt','mythic',2400,1050,{cloth:28,ore:24},{atk:14,hp:90,def:16,dmgRed:0.14,atkSpd:0.12,cdr:0.14,hpPct:0.15,healPct:0.20},{},'終局生存核心：全減傷 +14%、冷卻 -14%、攻速與治療全面強化'],
   ['mist_gilded_boots','流金商旅靴','boots','rare',380,168,{leather:10,cloth:8},{atk:0,hp:16,def:4,goldPct:0.45,xpPct:0.15,atkSpd:0.05},{shoes:'archer_boots'},'經濟打寶核心：打怪金幣 +45%、經驗 +15%'],
   ['mist_ironfist_gloves','碎岩霸拳','gloves','heroic',820,360,{leather:16,ore:12},{atk:22,hp:24,def:5,atkPct:0.18,critDmg:0.45,bossDmg:0.20},{},'純物理重擊核心：暴傷 +45%、攻擊 +18%、首領增傷 +20%'],
   ['mist_veil_robe','霧影星紋袍','chest','legendary',1480,650,{cloth:26,herb:16},{atk:14,hp:96,def:12,skillPct:0.30,healPct:0.25,dmgRed:0.10,cdr:0.12},{top:'sorc_robe'},'法系治療夢幻散件：兼顧技能爆發、治療與全減傷'],
@@ -615,33 +615,33 @@ for(const [id,name,slot,rarity,price,sell,salvage,stats,look,lore,wtype] of MIST
 
 // B) 30 件全品階功能特化散裝基底（白／綠／藍／紫，每件皆針對單一實用定位，開局到後期各有用途！）
 const MIST_BASE_STANDALONES=[
-  // 白裝特化基底（8 件，新手期就能挑屬性混搭！）
-  ['base_leech_gloves','吸血粗皮手','gloves','common',46,19,{leather:2},{atk:1,hp:3,def:1,lifesteal:0.02},{},'散裝基底：固有吸血 +2%'],
-  ['base_xp_helm','學者布帽','helm','common',48,20,{cloth:2},{atk:0,hp:5,def:1,xpPct:0.10},{hat:'novice_sorc_hat'},'散裝基底：固有經驗 +10%'],
-  ['base_gold_belt','商販錢袋帶','belt','common',44,18,{leather:2},{atk:0,hp:4,def:1,goldPct:0.10},{},'散裝基底：固有金幣 +10%'],
-  ['base_spd_boots','疾行草鞋','boots','common',44,18,{cloth:2},{atk:0,hp:4,def:1,atkSpd:0.03},{shoes:'novice_archer_boots'},'散裝基底：固有攻速 +3%'],
-  ['base_thorn_chest','棘刺木甲','chest','common',62,25,{wood:3,leather:1},{atk:0,hp:14,def:2,thorns:0.08},{top:'novice_berserk_armor'},'散裝基底：固有反傷 +8%'],
-  ['base_cdr_legs','冥想布褲','legs','common',48,20,{cloth:2},{atk:0,hp:7,def:1,cdr:0.03},{bottom:'novice_assn_legs'},'散裝基底：固有冷卻 -3%'],
-  ['base_crit_dagger','精磨骨刃','weapon','common',56,23,{ore:2,wood:1},{atk:6,hp:0,def:0,crit:0.03},{weapon:'novice_assn_dagger'},'散裝基底：固有暴擊 +3%','dagger'],
-  ['base_boss_sword','獵魔鐵劍','weapon','common',56,23,{ore:2,wood:1},{atk:6,hp:0,def:0,bossDmg:0.08},{weapon:'novice_berserk_sword'},'散裝基底：固有首領傷 +8%','sword'],
-  // 綠裝特化基底（8 件）
-  ['base_cdr_helm','時紋法帽','helm','uncommon',125,54,{cloth:4,herb:2},{atk:1,hp:10,def:3,cdr:0.06},{hat:'sorc_hat'},'散裝基底：固有冷卻 -6%'],
-  ['base_dr_chest','精鋼鎖子甲','chest','uncommon',185,80,{ore:6,leather:3},{atk:0,hp:32,def:6,dmgRed:0.05},{top:'paladin_armor'},'散裝基底：固有全減傷 +5%'],
-  ['base_thorn_legs','帶刺鐵腿甲','legs','uncommon',140,60,{ore:5,leather:2},{atk:0,hp:18,def:4,thorns:0.14},{bottom:'paladin_greaves'},'散裝基底：固有反傷 +14%'],
-  ['base_xp_belt','賢徒腰帶','belt','uncommon',118,52,{cloth:4,herb:2},{atk:0,hp:8,def:2,xpPct:0.15},{},'散裝基底：固有經驗 +15%'],
+  // 白裝特化基底（8 件，PoE 白裝風格：純材質基底名，不帶魔法詞彙）
+  ['base_leech_gloves','縫線粗皮手套','gloves','common',46,19,{leather:2},{atk:1,hp:3,def:1,lifesteal:0.02},{},'散裝基底：固有吸血 +2%'],
+  ['base_xp_helm','灰布軟帽','helm','common',48,20,{cloth:2},{atk:0,hp:5,def:1,xpPct:0.10},{hat:'novice_sorc_hat'},'散裝基底：固有經驗 +10%'],
+  ['base_gold_belt','寬版皮帶','belt','common',44,18,{leather:2},{atk:0,hp:4,def:1,goldPct:0.10},{},'散裝基底：固有金幣 +10%'],
+  ['base_spd_boots','編織草鞋','boots','common',44,18,{cloth:2},{atk:0,hp:4,def:1,atkSpd:0.03},{shoes:'novice_archer_boots'},'散裝基底：固有攻速 +3%'],
+  ['base_thorn_chest','粗木胸板','chest','common',62,25,{wood:3,leather:1},{atk:0,hp:14,def:2,thorns:0.08},{top:'novice_berserk_armor'},'散裝基底：固有反傷 +8%'],
+  ['base_cdr_legs','素麻長褲','legs','common',48,20,{cloth:2},{atk:0,hp:7,def:1,cdr:0.03},{bottom:'novice_assn_legs'},'散裝基底：固有冷卻 -3%'],
+  ['base_crit_dagger','磨尖骨刀','weapon','common',56,23,{ore:2,wood:1},{atk:6,hp:0,def:0,crit:0.03},{weapon:'novice_assn_dagger'},'散裝基底：固有暴擊 +3%','dagger'],
+  ['base_boss_sword','鍛鐵闊劍','weapon','common',56,23,{ore:2,wood:1},{atk:6,hp:0,def:0,bossDmg:0.08},{weapon:'novice_berserk_sword'},'散裝基底：固有首領傷 +8%','sword'],
+  // 綠裝特化基底（8 件，青銅／鍛鐵／初階職裝語氣）
+  ['base_cdr_helm','灰紋布帽','helm','uncommon',125,54,{cloth:4,herb:2},{atk:1,hp:10,def:3,cdr:0.06},{hat:'sorc_hat'},'散裝基底：固有冷卻 -6%'],
+  ['base_dr_chest','環扣鎖甲','chest','uncommon',185,80,{ore:6,leather:3},{atk:0,hp:32,def:6,dmgRed:0.05},{top:'paladin_armor'},'散裝基底：固有全減傷 +5%'],
+  ['base_thorn_legs','鉚釘鐵護腿','legs','uncommon',140,60,{ore:5,leather:2},{atk:0,hp:18,def:4,thorns:0.14},{bottom:'paladin_greaves'},'散裝基底：固有反傷 +14%'],
+  ['base_xp_belt','書記皮帶','belt','uncommon',118,52,{cloth:4,herb:2},{atk:0,hp:8,def:2,xpPct:0.15},{},'散裝基底：固有經驗 +15%'],
   ['base_heal_gloves','草藥師手套','gloves','uncommon',118,52,{cloth:4,herb:2},{atk:1,hp:8,def:2,healPct:0.10},{},'散裝基底：固有治療 +10%'],
-  ['base_boss_bow','獵王長弓','weapon','uncommon',145,62,{wood:5,leather:3},{atk:12,hp:0,def:0,bossDmg:0.14,crit:0.03},{weapon:'archer_bow'},'散裝基底：固有首領傷 +14%','bow'],
-  ['base_skill_staff','共鳴水晶杖','weapon','uncommon',145,62,{wood:4,ore:4},{atk:12,hp:0,def:0,skillPct:0.10,cdr:0.04},{weapon:'sorc_staff'},'散裝基底：固有技能 +10%、冷卻 -4%','staff'],
-  ['base_tank_hammer','壁壘鐵錘','weapon','uncommon',145,62,{ore:6,wood:2},{atk:10,hp:0,def:5,dmgRed:0.05},{weapon:'paladin_hammer'},'散裝基底：固有全減傷 +5%','blunt'],
-  // 藍裝特化基底（8 件）
-  ['base_vamp_belt','嗜血骨環帶','belt','rare',240,106,{leather:7,ore:4},{atk:4,hp:16,def:4,lifesteal:0.04,hpPct:0.04},{},'散裝基底：固有吸血 +4%'],
-  ['base_cd_gloves','星紗時光手','gloves','rare',245,108,{cloth:7,herb:4},{atk:4,hp:14,def:3,cdr:0.08,skillPct:0.06},{},'散裝基底：固有冷卻 -8%'],
-  ['base_boss_helm','獵龍瞄準鏡盔','helm','rare',270,118,{ore:7,leather:5},{atk:5,hp:20,def:5,bossDmg:0.18,crit:0.04},{hat:'archer_hood'},'散裝基底：固有首領傷 +18%'],
-  ['base_xp_boots','旅者博學靴','boots','rare',235,104,{leather:6,cloth:5},{atk:2,hp:16,def:4,xpPct:0.20,atkSpd:0.04},{shoes:'sorc_boots'},'散裝基底：固有經驗 +20%'],
-  ['base_dr_legs','星鋼重護腿','legs','rare',285,125,{ore:9,cloth:4},{atk:2,hp:32,def:7,dmgRed:0.07},{bottom:'craft_greaves'},'散裝基底：固有全減傷 +7%'],
-  ['base_crit_chest','暗影伏擊皮鎧','chest','rare',360,158,{leather:10,cloth:6},{atk:6,hp:48,def:6,crit:0.06,critDmg:0.14},{top:'assn_garb'},'散裝基底：固有暴擊 +6%、暴傷 +14%'],
-  ['base_gold_sword','黃金傭兵劍','weapon','rare',290,128,{ore:8,wood:5},{atk:18,hp:0,def:0,goldPct:0.22,atkSpd:0.04},{weapon:'craft_sword'},'散裝基底：固有金幣 +22%','sword'],
-  ['base_heal_staff','聖泉牧者杖','weapon','rare',290,128,{wood:7,herb:6},{atk:17,hp:0,def:0,healPct:0.18,cdr:0.06},{weapon:'priest_staff'},'散裝基底：固有治療 +18%、冷卻 -6%','staff'],
+  ['base_boss_bow','硬木獵弓','weapon','uncommon',145,62,{wood:5,leather:3},{atk:12,hp:0,def:0,bossDmg:0.14,crit:0.03},{weapon:'archer_bow'},'散裝基底：固有首領傷 +14%','bow'],
+  ['base_skill_staff','石英法杖','weapon','uncommon',145,62,{wood:4,ore:4},{atk:12,hp:0,def:0,skillPct:0.10,cdr:0.04},{weapon:'sorc_staff'},'散裝基底：固有技能 +10%、冷卻 -4%','staff'],
+  ['base_tank_hammer','厚頭鐵錘','weapon','uncommon',145,62,{ore:6,wood:2},{atk:10,hp:0,def:5,dmgRed:0.05},{weapon:'paladin_hammer'},'散裝基底：固有全減傷 +5%','blunt'],
+  // 藍裝特化基底（8 件，精鋼／荒野／中階冒險語氣）
+  ['base_vamp_belt','赤骨扣帶','belt','rare',240,106,{leather:7,ore:4},{atk:4,hp:16,def:4,lifesteal:0.04,hpPct:0.04},{},'散裝基底：固有吸血 +4%'],
+  ['base_cd_gloves','銀絲法手套','gloves','rare',245,108,{cloth:7,herb:4},{atk:4,hp:14,def:3,cdr:0.08,skillPct:0.06},{},'散裝基底：固有冷卻 -8%'],
+  ['base_boss_helm','精準獵手盔','helm','rare',270,118,{ore:7,leather:5},{atk:5,hp:20,def:5,bossDmg:0.18,crit:0.04},{hat:'archer_hood'},'散裝基底：固有首領傷 +18%'],
+  ['base_xp_boots','遠行皮靴','boots','rare',235,104,{leather:6,cloth:5},{atk:2,hp:16,def:4,xpPct:0.20,atkSpd:0.04},{shoes:'sorc_boots'},'散裝基底：固有經驗 +20%'],
+  ['base_dr_legs','精鋼重護腿','legs','rare',285,125,{ore:9,cloth:4},{atk:2,hp:32,def:7,dmgRed:0.07},{bottom:'craft_greaves'},'散裝基底：固有全減傷 +7%'],
+  ['base_crit_chest','黑羽輕皮鎧','chest','rare',360,158,{leather:10,cloth:6},{atk:6,hp:48,def:6,crit:0.06,critDmg:0.14},{top:'assn_garb'},'散裝基底：固有暴擊 +6%、暴傷 +14%'],
+  ['base_gold_sword','鍍金傭兵劍','weapon','rare',290,128,{ore:8,wood:5},{atk:18,hp:0,def:0,goldPct:0.22,atkSpd:0.04},{weapon:'craft_sword'},'散裝基底：固有金幣 +22%','sword'],
+  ['base_heal_staff','清泉牧者杖','weapon','rare',290,128,{wood:7,herb:6},{atk:17,hp:0,def:0,healPct:0.18,cdr:0.06},{weapon:'priest_staff'},'散裝基底：固有治療 +18%、冷卻 -6%','staff'],
   // 紫裝高階特化散件（6 件）
   ['base_epic_cdr_helm','虛空計時冠','helm','heroic',680,300,{cloth:14,ore:10},{atk:8,hp:30,def:7,cdr:0.12,skillPct:0.10},{hat:'sorc_hat'},'高階散裝：極致冷卻 -12%、技能 +10%'],
   ['base_epic_boss_belt','屠王戰利腰帶','belt','heroic',640,280,{leather:14,ore:10},{atk:10,hp:28,def:6,bossDmg:0.26,critDmg:0.16},{},'高階散裝：首領斬殺專用，首領增傷 +26%'],
@@ -655,32 +655,92 @@ for(const [id,name,slot,rarity,price,sell,salvage,stats,look,lore,wtype] of MIST
 }
 
 // ── 2026-12-25 進階秘傳鍛造系列（5 階完整鍛造線：青銅綠 → 符文鋼藍 → 秘銀 → 龍鱗紫 → 星辰神鑄金，共 55 件）──
+// 2026-12-27 平衡：實際材料改由 advancedCraftCost(itemId) 依「武器類型／防具部位權重」計算並同步分解返還材料，分散鐵礦與星晶壓力；costBase 僅保留向後相容參考。
 export const ADVANCED_CRAFT_SERIES=Object.freeze([
   {id:'bronze',name:'青銅精鍛（綠）',rarity:'uncommon',forgeLv:1,bestFloor:0,desc:'鐵匠鋪 Lv.1 即可鍛造；新手第一套帶副屬性的精良裝備',
     items:['bronze_sword','bronze_hammer','bronze_bow','bronze_staff','bronze_dagger','bronze_helm','bronze_chest','bronze_belt','bronze_legs','bronze_boots','bronze_gloves'],
-    costBase:{weapon:{ore:12,wood:8,gold:120},armor:{ore:8,cloth:6,leather:6,gold:95}}},
+    budget:{mats:18,gold:110,gems:0},
+    costBase:{weapon:{ore:11,wood:7,gold:110},armor:{ore:8,cloth:6,leather:6,gold:95}}},
   {id:'runesteel',name:'符文鋼鍛（藍）',rarity:'rare',forgeLv:2,bestFloor:5,desc:'鐵匠鋪 Lv.2 且地下城通過 F5 解鎖；高性價比藍裝主力',
     items:['rune_sword','rune_hammer','rune_bow','rune_staff','rune_dagger','rune_helm','rune_chest','rune_belt','rune_legs','rune_boots','rune_gloves'],
-    costBase:{weapon:{ore:20,wood:12,gold:230},armor:{ore:14,cloth:10,leather:10,gold:185}}},
+    budget:{mats:30,gold:210,gems:0},
+    costBase:{weapon:{ore:18,wood:12,gold:210},armor:{ore:14,cloth:10,leather:10,gold:185}}},
   {id:'mithril',name:'秘銀鍛造（藍紫）',rarity:'superior',forgeLv:3,bestFloor:10,desc:'鐵匠鋪 Lv.3 且地下城通過 F10 解鎖；自帶副屬性與品質骰',
     items:['mithril_sword','mithril_hammer','mithril_bow','mithril_staff','mithril_dagger','mithril_helm','mithril_chest','mithril_belt','mithril_legs','mithril_boots','mithril_gloves'],
-    costBase:{weapon:{ore:28,wood:16,gold:350},armor:{ore:20,cloth:14,leather:12,gold:280}}},
+    budget:{mats:42,gold:330,gems:0},
+    costBase:{weapon:{ore:25,wood:17,gold:330},armor:{ore:20,cloth:14,leather:12,gold:280}}},
   {id:'dragonscale',name:'龍鱗鍛造（紫）',rarity:'heroic',forgeLv:4,bestFloor:25,desc:'鐵匠鋪 Lv.4 且地下城通過 F25 解鎖；高機率鍛出史詩／雙詞綴',
     items:['dragon_sword','dragon_hammer','dragon_bow','dragon_staff','dragon_dagger','dragon_helm','dragon_chest','dragon_belt','dragon_legs','dragon_boots','dragon_gloves'],
-    costBase:{weapon:{ore:42,leather:28,gems:4,gold:720},armor:{ore:32,leather:24,herb:16,gems:3,gold:560}}},
+    budget:{mats:64,gold:640,gems:3},
+    costBase:{weapon:{ore:38,wood:26,gems:3,gold:640},armor:{ore:32,leather:24,herb:16,gems:3,gold:560}}},
   {id:'celestial',name:'星辰神鑄（金）',rarity:'legendary',forgeLv:5,bestFloor:45,desc:'鐵匠鋪 Lv.5 且地下城通過 F45 解鎖；終局畢業鍛造，高機率傳說／神話品質',
     items:['celestial_sword','celestial_hammer','celestial_bow','celestial_staff','celestial_dagger','celestial_helm','celestial_chest','celestial_belt','celestial_legs','celestial_boots','celestial_gloves'],
-    costBase:{weapon:{ore:60,wood:36,gems:12,gold:1400},armor:{ore:45,cloth:28,leather:24,gems:9,gold:1100}}},
+    budget:{mats:88,gold:1180,gems:8},
+    costBase:{weapon:{ore:53,wood:35,gems:8,gold:1180},armor:{ore:45,cloth:28,leather:24,gems:8,gold:1100}}},
 ]);
+const ADVANCED_CRAFT_SERIES_MAP=Object.freeze(Object.fromEntries(ADVANCED_CRAFT_SERIES.map(s=>[s.id,s])));
+const ADVANCED_CRAFT_SLOT_WEIGHTS=Object.freeze({
+  weapon:{mats:1.00,gold:1.00,gems:1.00},
+  chest:{mats:1.15,gold:1.15,gems:1.00},
+  legs:{mats:0.90,gold:0.90,gems:0.70},
+  helm:{mats:0.80,gold:0.80,gems:0.70},
+  boots:{mats:0.65,gold:0.65,gems:0.45},
+  belt:{mats:0.65,gold:0.65,gems:0.45},
+  gloves:{mats:0.65,gold:0.65,gems:0.45},
+});
+const ADVANCED_CRAFT_PROFILES=Object.freeze({
+  sword:{ore:0.60,wood:0.40},
+  blunt:{ore:0.65,wood:0.35},
+  bow:{wood:0.60,leather:0.40},
+  staff:{wood:0.50,herb:0.30,cloth:0.20},
+  dagger:{ore:0.50,leather:0.35,herb:0.15},
+  chest:{ore:0.50,leather:0.30,cloth:0.20},
+  legs:{ore:0.45,cloth:0.35,leather:0.20},
+  helm:{ore:0.45,cloth:0.35,herb:0.20},
+  boots:{leather:0.60,cloth:0.25,ore:0.15},
+  belt:{leather:0.55,cloth:0.25,herb:0.20},
+  gloves:{cloth:0.45,leather:0.40,herb:0.15},
+});
+const ADVANCED_CRAFT_COST_CACHE=new Map();
+/** 進階秘傳鍛造的單件實際材料成本（依系列預算 × 部位權重 × 武器類型／部位配比；不含 0 值欄位）。 */
+export function advancedCraftCost(itemId){
+  if(ADVANCED_CRAFT_COST_CACHE.has(itemId))return ADVANCED_CRAFT_COST_CACHE.get(itemId);
+  const it=itemId&&EQUIPMENT[itemId];
+  const ser=it&&it.craftSeries&&ADVANCED_CRAFT_SERIES_MAP[it.craftSeries];
+  if(!ser||!ser.budget)return null;
+  const w=ADVANCED_CRAFT_SLOT_WEIGHTS[it.slot]||ADVANCED_CRAFT_SLOT_WEIGHTS.weapon;
+  const prof=ADVANCED_CRAFT_PROFILES[it.slot==='weapon'?it.wtype:it.slot]||ADVANCED_CRAFT_PROFILES.sword;
+  const cost={};
+  const matTotal=ser.budget.mats*w.mats;
+  for(const [k,share] of Object.entries(prof)){
+    const q=Math.max(1,Math.round(matTotal*share));
+    cost[k]=q;
+  }
+  if(ser.budget.gems>0) cost.gems=Math.max(1,Math.round(ser.budget.gems*w.gems));
+  cost.gold=Math.max(1,Math.round(ser.budget.gold*w.gold));
+  const frozen=Object.freeze(cost);
+  ADVANCED_CRAFT_COST_CACHE.set(itemId,frozen);
+  return frozen;
+}
+// 讓 55 件進階鍛造裝的分解返還與實際製作材料種類對齊（約返還 45% 材料，不含金幣與星晶，杜絕憑空產礦或套利）
+for(const ser of ADVANCED_CRAFT_SERIES){
+  for(const iid of ser.items){
+    const it=EQUIPMENT[iid],cost=advancedCraftCost(iid);
+    if(!it||!cost)continue;
+    const sal={};
+    for(const [k,v] of Object.entries(cost)) if(MATERIALS[k]) sal[k]=Math.max(1,Math.round(v*0.45));
+    it.salvage=sal;
+  }
+}
 
-// ── 2026-12-25 裝備品質分級（只乘基礎 atk/hp/def，不乘百分比副屬性）──
+// ── 2026-12-27 裝備工藝品質（與稀有度脫鉤，對齊 PoE 品質概念：精工／卓越／大師／秘鑄／神鑄，不跟「史詩／傳說」稀有度打架）──
 export const GEAR_QUALITIES=Object.freeze({
   normal:{id:'normal',name:'普通',mult:1.00,color:'#d3cab2'},
-  fine:{id:'fine',name:'精良',mult:1.08,color:'#8fd694'},
-  rare:{id:'rare',name:'稀有',mult:1.18,color:'#6caeee'},
-  epic:{id:'epic',name:'史詩',mult:1.30,color:'#c184e1'},
-  legendary:{id:'legendary',name:'傳說',mult:1.45,color:'#efb955'},
-  mythic:{id:'mythic',name:'神話',mult:1.65,color:'#ff6b6b'},
+  fine:{id:'fine',name:'精工',mult:1.08,color:'#8fd694'},
+  rare:{id:'rare',name:'卓越',mult:1.18,color:'#6caeee'},
+  epic:{id:'epic',name:'大師',mult:1.30,color:'#c184e1'},
+  legendary:{id:'legendary',name:'秘鑄',mult:1.45,color:'#efb955'},
+  mythic:{id:'mythic',name:'神鑄',mult:1.65,color:'#ff6b6b'},
 });
 export const GEAR_QUALITY_KEYS=Object.freeze(Object.keys(GEAR_QUALITIES));
 export const GEAR_STAR_MAX=5;
@@ -953,14 +1013,15 @@ export function gearItemView(inst){
   if(affixId){
     const af=GEAR_AFFIXES[affixId];
     for(const [k,v] of Object.entries(af.stats)) st[k]=Math.round(((st[k]||0)+v)*1000)/1000;
-    name=`${af.name}・${name}`;
+    name=`${af.name}的 ${name}`;
     extra={...extra,affix:affixId,affixName:af.name,affixDesc:af.desc};
   }
   if(suffixId){
     const sf=GEAR_SUFFIXES[suffixId];
     for(const [k,v] of Object.entries(sf.stats)) st[k]=Math.round(((st[k]||0)+v)*1000)/1000;
-    name=`${name}・${sf.name}`;
-    extra={...extra,suffix:suffixId,suffixName:sf.name,suffixDesc:sf.desc};
+    const sfLabel=sf.name.replace(/之$/,'');
+    name=`${name} 之 ${sfLabel}`;
+    extra={...extra,suffix:suffixId,suffixName:sfLabel,suffixDesc:sf.desc};
   }
   if(qId){
     const q=GEAR_QUALITIES[qId];

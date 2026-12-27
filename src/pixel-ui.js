@@ -7,7 +7,7 @@ import {sfx,sfxMuted,ambientSet,ambientRain} from './sfx.js';
 import {UI_ICONS} from './ui-icons.js';   // T-ui: PixelLab 產的圖示（存在才覆蓋）
 import {REGION_MONSTERS,MONSTER_NAME,MONSTER_LORE} from './lore.js';
 import {createPixelWorld,drawPortrait,buildingDataURL,MAP_PALETTE,MAP_ACCENT,monsterPortrait} from './pixel-world.js';
-import {academySkillMult,AFFINITY,BUILDINGS,CLASSES,RARITIES,TRAITS,MATERIALS,PRODUCTS,RECIPES,GEAR_TIERS,gearAt,DIFFICULTIES,PILOT_ATTACK,SKILLS,SAVE_KEY,MERCHANT,EQUIPMENT,EQUIP_SLOTS,GEAR_SETS,GEAR_AFFIXES,GEAR_STAR_MAX,ADVANCED_CRAFT_SERIES,CONSUMABLES,CONSUMABLE_KEYS,gearItemView,recipeItemId,canWield,WEAPON_TYPES,CLASS_WEAPON_TYPES,REALTIME} from './pixel-data.js';
+import {academySkillMult,AFFINITY,BUILDINGS,CLASSES,RARITIES,TRAITS,MATERIALS,PRODUCTS,RECIPES,GEAR_TIERS,gearAt,DIFFICULTIES,PILOT_ATTACK,SKILLS,SAVE_KEY,MERCHANT,EQUIPMENT,EQUIP_SLOTS,GEAR_SETS,GEAR_AFFIXES,GEAR_STAR_MAX,ADVANCED_CRAFT_SERIES,advancedCraftCost,CONSUMABLES,CONSUMABLE_KEYS,gearItemView,recipeItemId,canWield,WEAPON_TYPES,CLASS_WEAPON_TYPES,REALTIME} from './pixel-data.js';
 import {isRealNight,agoText,waitText,playTimeText} from './real-clock.js';   // 2026-11-26 拿掉遊戲內日夜:需要白天黑夜/「天」的地方改看真實時間
 import {tipAttr,initTips} from './ui-tip.js';   // Z2A:迷你視窗 tooltip(給任何面板用:元素加 ${tipAttr({name,grade,icon,stars,level,stats,lines})},說明見 ui-tip.js 開頭)
 import {hc,HC_TABS,initHunterUI,hunterDetailHTML,gearIconHTML,gearIconSrc} from './z2a-hunter.js';   // Z2A:獵人卡(2026-11-25 新獵人暗帶隨旅人一起取消)
@@ -834,7 +834,7 @@ function modalHTML(type){const s=game.state;
   const advList=ADVANCED_CRAFT_SERIES.map(ser=>{
     const fLv=s.buildings.forge||0,bf=s.dungeon?.bestFloor||0,unlocked=fLv>=ser.forgeLv&&bf>=ser.bestFloor;
     const lockMsg=!unlocked?`需要鐵匠鋪 Lv.${ser.forgeLv}（目前 ${fLv}）與地下城 F${ser.bestFloor}（目前 F${bf}）`:'已解鎖 · 鍛成後直接進裝備倉庫並隨機擲品質與詞綴';
-    const rows=ser.items.map(iid=>{const it=EQUIPMENT[iid],cost=it.slot==='weapon'?ser.costBase.weapon:ser.costBase.armor,canMake=unlocked&&affordableBatches(cost)>=1;
+    const rows=ser.items.map(iid=>{const it=EQUIPMENT[iid],cost=advancedCraftCost(iid),canMake=unlocked&&!!cost&&affordableBatches(cost)>=1;
       const who=it.wtype?`武器（${WEAPON_TYPES[it.wtype]||it.wtype}）`:'防具 · 全職業';
       return `<li class="zc-row z2b-row gc-row is-unique" data-id="${iid}" data-rarity="${it.rarity}"><i class="z2b-ic">${gearIconHTML(it,32)||iconHTML('anvil')}</i><div class="z2b-rb"><b class="z2b-nm" data-grade="${it.rarity}">${esc(it.name)}</b><p class="z2b-ds gc-who">${esc(who)} · ${esc(advStatLine(it))}</p><div class="z2b-chips">${needChips(cost)}</div></div><div class="z2b-act gc-act"><button class="pixel-button gold" data-action="craftAdvGear" data-id="${iid}" ${canMake?'':'disabled'}>${unlocked?(canMake?'神鑄':'資源不足'):'未解鎖'}</button></div></li>`;}).join('');
     return `<li class="gc-sec" role="presentation">${esc(ser.name)} <b>${ser.items.length} 件</b><small>${esc(lockMsg)}</small></li>${rows}`;
@@ -938,7 +938,7 @@ function modalHTML(type){const s=game.state;
    const buffBar=activeBuffs.length?`<div class="item-buff-bar" role="status"><b>運作中增益</b>${activeBuffs.map(([,b])=>`<span class="ib-pill">${esc(b.name)} <em>${Math.ceil(b.left/60)}分</em></span>`).join('')}</div>`:'';
    const ownedItems=CONSUMABLE_KEYS.map(id=>({id,c:CONSUMABLES[id],q:s.items?.[id]||0})).sort((a,b)=>(b.q>0)-(a.q>0));
    const itemSec=`<section class="stock-sec item-bag-sec" data-sec="道具與寶箱"><h4 class="stock-sec-h"><span>道具與寶箱</span><small>持有 ${ownedItems.filter(x=>x.q>0).length}／${ownedItems.length} 種 · 共 ${ownedItems.reduce((n,x)=>n+x.q,0)} 件</small></h4>${buffBar}<ul class="z2b-rows item-bag-list">${ownedItems.map(({id,c,q})=>{
-     const actBtn=(c.kind==='reforge'||c.kind==='starup'||c.kind==='suffix')?`<button type="button" class="pixel-button quiet" data-action="equipstore"${q>0?'':' disabled'}>去倉庫使用</button>`:`<button type="button" class="pixel-button ${c.kind==='chest'?'gold':''}" data-action="useItem" data-id="${id}"${q>0?'':' disabled'}>${c.kind==='chest'?'開啟':'使用'}</button>`;
+     const actBtn=(c.kind==='reforge'||c.kind==='starup'||c.kind==='suffix')?`<button type="button" class="pixel-button quiet" data-action="equipstore"${q>0?'':' disabled'}>去倉庫使用</button>`:(c.kind==='chest'&&q>=2?`<button type="button" class="pixel-button gold" data-action="useItem" data-id="${id}">開啟</button><button type="button" class="pixel-button quiet" data-action="useItemAll" data-id="${id}" title="一次開啟最多 10 個${esc(c.name)}">開${Math.min(10,q)}個</button>`:`<button type="button" class="pixel-button ${c.kind==='chest'?'gold':''}" data-action="useItem" data-id="${id}"${q>0?'':' disabled'}>${c.kind==='chest'?'開啟':'使用'}</button>`);
      return `<li class="z2b-row item-bag-row${q>0?'':' empty'}" data-id="${id}" data-rarity="${c.rarity||'rare'}"><i class="z2b-ic">${iconHTML(c.icon||'scroll')}<em class="z2b-q">${fmt(q)}</em></i><div class="z2b-rb"><b class="z2b-nm" data-grade="${c.rarity||'rare'}">${esc(c.name)}</b><p class="z2b-ds">${esc(c.desc)}</p></div><div class="z2b-act">${actBtn}</div></li>`;
    }).join('')}</ul></section>`;
 
@@ -989,7 +989,7 @@ function modalHTML(type){const s=game.state;
    const askAttr=(it,best)=>{const why=[];if(it.tier==='unique')why.push('稀有主題裝備');else if((it.grade||1)>=2)why.push(`${it.numeral||'Ⅱ'} 階以上的好裝備`);if(best)why.push(`${best.h.name}穿上能${STAT_NM[best.k]} ▲${Math.round(best.n)}`);return why.length?` data-ask="${esc(`${it.name}：${why.join('，')}。`)}"`:'';};
    const stones=s.items?.reforge_stone||0,starStones=s.items?.star_stone||0,sufScrolls=s.items?.suffix_scroll||0;
    const codex=game.gearCodexSummary?game.gearCodexSummary():null;
-   const codexBar=codex?`<div class="codex-bar" role="status"><b>裝備圖鑑</b><span>已收集 <b>${codex.count}</b>／${codex.total} 件主題與神鑄裝備</span><em class="cb-bonus">全村攻血 +${codex.bonusPct}%</em><small>每收集 5 件永久 +2%（上限 +30%）</small></div>`:'';
+   const codexBar=codex?`<div class="codex-bar" role="status"><b>裝備圖鑑</b><span>已收集 <b>${codex.count}</b>／${codex.total} 件主題與神鑄裝備</span><em class="cb-bonus">全村攻血 +${codex.bonusPct}%</em><small>每收集 5 件永久 +1%（上限 +20%）</small></div>`:'';
    const rowHTML=({g,it,n,can,best})=>{const ask=askAttr(it,best),setDef=it.setId&&GEAR_SETS[it.setId];
      const setTag=setDef?`<em class="eq-set-tag" data-grade="${setDef.rarity}">${esc(setDef.name)}</em>`:it.iconic?`<em class="eq-set-tag" data-grade="${it.rarity||'legendary'}">奇物散件</em>`:'';
      const afTag=it.affixName?`<em class="eq-affix">前綴：${esc(it.affixName)}</em>`:'';
@@ -1030,12 +1030,13 @@ function modalHTML(type){const s=game.state;
  if(type==='difficulty'){
    // 跟 game.setDifficulty() 同一個算法：全體獵人的轉世次數加總（不是村莊的 counts.rebirths）
    const rb=s.hunters.reduce((n,h)=>n+(h.rebirths||0),0);
+   const busy=!!(s.expedition.active||s.dungeon.active||s.arena.active);
    return `<p class="hv-note">難度提高魔物生命，攻擊漲得更快，獵人也更敢冒險，剛解鎖時可能被打倒；金幣與經驗小幅加成，野外材料掉落大幅增加（地下城與競技場不受影響）。切換會重生整張地圖的魔物。</p>
-   <div class="diff-summary" role="status">目前 <b>${DIFFICULTIES[s.difficulty].name}</b> · 累計轉世 <b>${rb}</b> 次</div>${(()=>{const d=game.downReport();return d.count?`<div class="diff-downs" role="status">最近 4 分鐘遊戲時間倒下 <b>${d.count}</b> 次${d.place?` · 多在 <b>${esc(d.place)}</b>`:''}${d.foe?` · 最常被 <b>${esc(d.foe)}</b> 打倒`:''}${d.count>=3&&s.difficulty>0?'<small>覺得太危險，可以選低一級的難度。</small>':''}</div>`:'';})()}
-   <div class="difficulty-grid">${DIFFICULTIES.map((d,i)=>{const cur=s.difficulty===d.id,locked=!cur&&rb<d.rebirths;return `<article class="difficulty-card ${cur?'current':''}${locked?' locked':''}" data-diff="${d.id}" ${locked?'aria-disabled="true"':''}><i>${iconHTML('diff-'+Math.min(4,i))}</i><h3>${d.name}${cur?'<em class="diff-now">目前</em>':''}</h3>
-     <dl class="diff-stats"><div><dt>魔物生命</dt><dd>×${d.mult}</dd></div><div><dt>魔物攻擊</dt><dd>×${d.atk}</dd></div><div><dt>金幣・經驗</dt><dd>×${(Math.sqrt(d.mult)).toFixed(2)}</dd></div><div><dt>材料掉落</dt><dd>×${+(1+(d.mult-1)/2).toFixed(2)}</dd></div></dl>
+   <div class="diff-summary" role="status">目前 <b>${DIFFICULTIES[s.difficulty].name}</b> · 累計轉世 <b>${rb}</b> 次${busy?' · <span class="no">討伐／地下城／對戰進行中，結束後才能切換</span>':''}</div>${(()=>{const d=game.downReport();return d.count?`<div class="diff-downs" role="status">最近 4 分鐘遊戲時間倒下 <b>${d.count}</b> 次${d.place?` · 多在 <b>${esc(d.place)}</b>`:''}${d.foe?` · 最常被 <b>${esc(d.foe)}</b> 打倒`:''}${d.count>=3&&s.difficulty>0?'<small>覺得太危險，可以選低一級的難度。</small>':''}</div>`:'';})()}
+   <div class="difficulty-grid">${DIFFICULTIES.map((d,i)=>{const cur=s.difficulty===d.id,locked=!cur&&rb<d.rebirths,blocked=!cur&&!locked&&busy;return `<article class="difficulty-card ${cur?'current':''}${locked?' locked':''}" data-diff="${d.id}" ${locked?'aria-disabled="true"':''}><i>${iconHTML('diff-'+Math.min(4,i))}</i><h3>${d.name}${cur?'<em class="diff-now">目前</em>':''}</h3>
+     <dl class="diff-stats"><div><dt>魔物生命</dt><dd>×${d.mult}</dd></div><div><dt>魔物攻擊</dt><dd>×${d.atk}</dd></div><div><dt>金幣・經驗</dt><dd>×${(Math.pow(d.mult,0.75)).toFixed(2)}</dd></div><div><dt>材料掉落</dt><dd>×${+(1+(d.mult-1)/2).toFixed(2)}</dd></div></dl>
      <small class="diff-gate ${locked?'short':''}">${locked?`需要累計轉世 ${d.rebirths} 次（目前 ${rb}）`:`轉世 ${d.rebirths} 次解鎖`}</small>
-     <button class="pixel-button ${cur?'gold':''}" data-action="setDifficulty" data-id="${d.id}"${cur?' data-zb-cur="1"':''} ${cur||locked?'disabled':''}>${cur?'目前難度':locked?'<i class="hv-lock" aria-hidden="true"></i>未解鎖':'選擇'}</button></article>`;}).join('')}</div>`;
+     <button class="pixel-button ${cur?'gold':''}" data-action="setDifficulty" data-id="${d.id}"${cur?' data-zb-cur="1"':''} ${cur||locked||blocked?'disabled':''}>${cur?'目前難度':locked?'<i class="hv-lock" aria-hidden="true"></i>未解鎖':blocked?'行動中':'選擇'}</button></article>`;}).join('')}</div>`;
  }
  // 2026-10-30:狩獵區立牌(2026-11-26 起立在村莊圍籬旁)點開的切換畫面。版面照「狩獵難度」頁面,但切的是這一區同時出現的魔物數量。
  if(type==='density'){const d=game.regionDensity(densityRegion);if(!d)return '<p class="modal-note">這裡沒有立牌。</p>';
@@ -1294,6 +1295,7 @@ if(a==='setDifficulty'){r=game.setDifficulty(Number(id));logToast(r.message,r.ok
   if(a==='craftItem'){r=game.craftItem(id,1);logToast(r.message,r.ok);if(r.ok)sfx('coin');openModal('craft');paint();save();return;}
   if(a==='craftAdvGear'){r=game.craftAdvancedGear(id);logToast(r.message,r.ok);if(r.ok)sfx('coin');openModal('craft');paint();save();return;}
   if(a==='useItem'){r=game.useItem(id,el.dataset.hid||null);logToast(r.message,r.ok);if(r.ok)sfx('coin');openModal(modal||'inventory');paint();save();return;}
+ if(a==='useItemAll'){const have=Math.min(10,game.state.items?.[id]||0);if(have<=0){logToast('沒有可開啟的寶箱。',false);return;}let okN=0,lastMsg='';for(let i=0;i<have;i++){const res=game.useItem(id,null);if(!res.ok)break;okN++;lastMsg=res.message;}logToast(okN>1?`已連續開啟 ${okN} 個「${CONSUMABLES[id]?.name||id}」，裝備與道具已放入倉庫！`:(lastMsg||'開啟失敗'),okN>0);if(okN>0)sfx('coin');openModal(modal||'inventory');paint();save();return;}
   if(a==='gearReforge'){r=game.reforgeGear({hunterId:id,slot:el.dataset.slot});logToast(r.message,r.ok);if(r.ok)sfx('coin');hc.tab='gear';openHunter(id);paint();save();return;}
   if(a==='gearStoreReforge'){r=game.reforgeGear({uid:el.dataset.uid});logToast(r.message,r.ok);if(r.ok)sfx('coin');openModal('equipstore');paint();save();return;}
   if(a==='gearStarUp'){r=game.starUpGear({hunterId:id,slot:el.dataset.slot});logToast(r.message,r.ok);if(r.ok)sfx('coin');hc.tab='gear';openHunter(id);paint();save();return;}
@@ -1649,6 +1651,19 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('keyup',e=>{const d=PILOT_KEYS[e.key];if(d){pilotKeys.delete(d);if(game?.state?.pilot)pilotInputFromKeys();}});
 /* T139:scroll-hint-listener */
 document.addEventListener('scroll',e=>{if(e.target&&e.target.id==='modal-content')syncScrollHint();},true);
+function startPilotById(id){
+  if(!game||!id)return;
+  const r=game.pilotStart(id);logToast(r.message,r.ok);
+  if(r.ok){
+    selCancel();hideUnitCard();if(selected&&!$('#inspector')?.classList.contains('hidden'))closeInspector();if(modal)closeModal(false);
+    if(game.state.paused){game.state.paused=false;paint();}
+    pilotOpen=true;pickOpen=false;pilotKeys.clear();
+    const h=pilotCur();
+    if(h)world?.lookAt(h.x,h.z,Math.max(1.9,world?.getScale?.()||1.9));
+    pilotFollow();
+  }
+  pilotPaint();
+}
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-pilot]'); if(!b)return;
   const a=b.dataset.pilot;
@@ -1656,11 +1671,7 @@ document.addEventListener('click',e=>{
   if(a==='pick'){pickOpen=!pickOpen;pilotPaint();return;}
   if(a==='nocd'){togglePilotNoCd();return;}
   if(a==='stop'){pilotStopAttack();pilotKeys.clear();game.pilotStop();pilotOpen=false;pickOpen=false;world?.setFollow(null);pilotPaint();return;}
-  if(a==='go'){const r=game.pilotStart(b.dataset.id);logToast(r.message,r.ok);
-    if(r.ok){pilotOpen=true;pickOpen=false;pilotKeys.clear();const h=pilotCur();
-      if(h)world?.lookAt(h.x,h.z,Math.max(1.9,world?.getScale?.()||1.9));
-      pilotFollow();}
-    pilotPaint();return;}
+  if(a==='go'){startPilotById(b.dataset.id);return;}
 });
 // FIX-A B3:選角清單(還沒開始操控)開著時,點清單外面(畫面其他地方)就收起來;pointerdown 先於 click,不會把剛按下的「手動操控」鈕又關掉
 document.addEventListener('pointerdown',e=>{if(!pilotOpen||pilotCur()||!pilotEl)return;if(e.target.closest?.('#pilotlab'))return;pilotOpen=false;pickOpen=false;pilotPaint();},true);
@@ -1740,7 +1751,7 @@ function selCraftState(id){const b=BUILDINGS.find(x=>x.id===id),s=game.state;if(
   const stock=s.stocks[b.product]||0;if(!costMissing(p.cost).length)return {merchant:false,product:b.product,label:`${b.name}：製作 ${p.amount} 份${p.name}（庫存 ${stock}）`};
   const q=game.merchantQuote?.(p.cost);return q?.ok?{merchant:true,product:b.product,label:`${b.name}：補料製作 ${p.amount} 份${p.name}（${fmt(q.gold)} 金，庫存 ${stock}）`}:null;}
 function selCraftPaint(id){const c=$('#hv-sel .hv-hex-craft');if(!c)return;const st=selCraftState(id);c.hidden=!st;c.classList.toggle('merchant',!!st?.merchant);if(st){c.title=st.label;c.setAttribute('aria-label',st.label);}}
-function selPilotState(id){if(!id||!id.startsWith('hunter:'))return null;const h=game.state.hunters.find(v=>v.id===id.slice(7));if(!h||!(h.hp>0))return null;return {id:h.id,label:`直接操控 ${h.name}（P）`};}
+function selPilotState(id){if(!id||!id.startsWith('hunter:'))return null;const h=game.state.hunters.find(v=>v.id===id.slice(7));if(!h||!(h.hp>0)||h.task==='dungeon'||h.task==='arena')return null;return {id:h.id,label:`直接操控 ${h.name}（P）`};}
 function selPilotPaint(id){const p=$('#hv-sel .hv-hex-pilot');if(!p)return;const st=selPilotState(id);p.hidden=!st;if(st){p.title=st.label;p.setAttribute('aria-label',st.label);}}
 function selName(id){if(id.startsWith('hunter:')){const h=game.state.hunters.find(v=>v.id===id.slice(7));return h?h.name:'獵人';}if(id.startsWith('foe:')){const e=(game.state.enemies||[]).find(v=>v.id===id.slice(4));return e?(MONSTER_NAME[e.type]||e.type):'魔物';}return BUILDINGS.find(b=>b.id===id)?.name||id;}
 function selCancel(){if(!selTarget)return;const t=selTarget;selTarget=null;selShownKey='';const el=$('#hv-sel');if(el){el.hidden=true;delete el.dataset.target;}if(!selected||selected!==t)world?.setSelected(selected||null);}
@@ -1926,7 +1937,7 @@ function z2cDungeonHTML(s){const d=s.dungeon,maxF=d.bestFloor+1,startF=Math.min(
  // 2026-11-17:已打過的樓層獎勵減少(pixel-game dgFloorReward)→ 預估跟 floorCleared 走同一支公式,重複層加註
  const rwA=game.dungeonReward?game.dungeonReward(realF):{first:realF>d.bestFloor,village:{gold:120+realF*40,ore:10+realF*5,gems:2+Math.floor(realF/2)}},rw=rwA.village;
  const rwHTML=['gold','ore','gems'].filter(k=>rw[k]>0).map(k=>`<span class="z2c-rw" title="${costName(k)}">${iconHTML(k,true)}<b>${fmt(rw[k])}</b></span>`).join('')+(rwA.first?'':'<small class="z2c-lower">已打過的樓層，獎勵減少</small>');
- const g=partyGate(d.hunterIds.length,d.cooldown,'派遣三人小隊 · 從第 '+realF+' 層',lock?lock.name:'');
+ const g=s.expedition?.active?{disabled:true,lock:true,label:'首領討伐中'}:partyGate(d.hunterIds.length,d.cooldown,'派遣三人小隊 · 從第 '+realF+' 層',lock?lock.name:'');
  return `${lock?z2cLockHint(lock):''}<div class="z1-box z2c-info"><div class="encounter-status" id="dg-status">${dungeonStatus()}</div><div class="z2c-rec"><span>第 ${realF} 層預估獎勵</span>${rwHTML}</div>${facts}${dgRiskHTML(d,startF)}`
   +`<div class="z2c-steps"><div class="floor-pick z2c-floors" role="group" aria-label="起始層"><span class="z2c-fl-l">起始層</span><button class="pixel-button" data-action="dgFloor" data-id="-1" ${startF<=1?'disabled':''} aria-label="往前一層">−</button><b>第 ${startF} 層</b><button class="pixel-button" data-action="dgFloor" data-id="1" ${startF>=maxF?'disabled':''} aria-label="往後一層">＋</button>${startF>=maxF?'':'<button class="pixel-button" data-action="dgFloor" data-id="max">最新</button>'}</div>${auto}</div></div>`
   +`<div class="z2c-party-h"><span>選 3 位獵人組隊</span><button class="pixel-button z2c-recbtn" data-zb="gold" data-action="dgRecommend" title="依職業組合與能力，挑出估計能最安全、推進最深的三人">推薦隊伍</button></div>`+`<div class="party-grid z2c-party">${partyList('dungeon',d.hunterIds,'toggleDungeonHunter','村裡還沒有獵人','先招募一位獵人，才能組隊遠征地下城')}</div>`

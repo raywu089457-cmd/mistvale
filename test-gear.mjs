@@ -1,7 +1,7 @@
 // 2026-11-15 裝備物品化測試:目錄完整性、初始套裝、卸下/出售/分解/倉庫、外觀連動、存檔遷移。
 import assert from 'node:assert/strict';
 import { createGame } from './src/pixel-game.js';
-import { EQUIPMENT, CLASS_STARTER, EQUIP_SLOTS, GEAR_SLOTS, CLASSES, MATERIALS, RECIPES, GEAR_DROP, GEAR_SELL_RATE, GEAR_CRAFT_POOL, GEAR_STARTER_POOL, craftWeaponFor, CRAFT_WEAPON_ITEMS, LEGACY_CRAFT_WEAPON, GEAR_SETS, GEAR_AFFIXES, GEAR_SUFFIXES, GEAR_QUALITIES, GEAR_BY_RARITY, ADVANCED_CRAFT_SERIES, CONSUMABLES, CONSUMABLE_KEYS, gearItemView, canWield } from './src/pixel-data.js';
+import { EQUIPMENT, CLASS_STARTER, EQUIP_SLOTS, GEAR_SLOTS, CLASSES, MATERIALS, RECIPES, GEAR_DROP, GEAR_SELL_RATE, GEAR_CRAFT_POOL, GEAR_STARTER_POOL, craftWeaponFor, CRAFT_WEAPON_ITEMS, LEGACY_CRAFT_WEAPON, GEAR_SETS, GEAR_AFFIXES, GEAR_SUFFIXES, GEAR_QUALITIES, GEAR_BY_RARITY, ADVANCED_CRAFT_SERIES, advancedCraftCost, CONSUMABLES, CONSUMABLE_KEYS, gearItemView, canWield } from './src/pixel-data.js';
 import { skillSlotCd } from './src/pixel-skills.js';
 import { heroloomLook, CLASS_LOOK } from './src/heroloom.js';
 
@@ -293,6 +293,38 @@ eq(g4.state.gearStorage.at(-1).itemId, 'paladin_plate', 'the replaced starter ch
   ok(Object.keys(GEAR_SUFFIXES).length === 18, '18 gear suffixes defined');
   ok(Object.keys(GEAR_QUALITIES).length === 6, '6 gear quality tiers defined');
   ok(ADVANCED_CRAFT_SERIES.length === 5, '5 advanced craft series (bronze/runesteel/mithril/dragonscale/celestial)');
+  eq(advancedCraftCost('nonexistent_item'), null, 'advancedCraftCost returns null for unknown item');
+  eq(advancedCraftCost('archer_bow'), null, 'advancedCraftCost returns null for non-advanced starter item');
+  const matCostVal = c => Object.entries(c).reduce((n, [k, v]) => n + (MATERIALS[k] ? v * MATERIALS[k].price : 0), 0);
+  const validCostKey = k => !!MATERIALS[k] || k === 'gold' || k === 'gems';
+  for (const ser of ADVANCED_CRAFT_SERIES) {
+    const bySlot = {};
+    for (const iid of ser.items) {
+      const it = EQUIPMENT[iid], cost = advancedCraftCost(iid);
+      ok(!!cost && Object.keys(cost).length >= 3, `${iid} has advancedCraftCost`);
+      for (const [k, v] of Object.entries(cost)) {
+        ok(validCostKey(k), `${iid} cost key ${k} is valid`);
+        ok(Number.isInteger(v) && v > 0, `${iid} cost ${k}=${v} is positive integer (no 0-value keys)`);
+      }
+      if (ser.budget.gems === 0) eq(cost.gems, undefined, `${iid} omits gems when budget.gems=0`);
+      const craftMatVal = matCostVal(cost);
+      const salMatVal = matCostVal(it.salvage);
+      ok(it.sell < cost.gold + craftMatVal, `${iid} sell (${it.sell}) < craft gold+mats (${cost.gold + craftMatVal})`);
+      ok(salMatVal < craftMatVal * 0.65, `${iid} salvage (${salMatVal}) < 65% of craft mats (${craftMatVal})`);
+      // 分解返還的材料種類與實際鍛造材料一致
+      const craftMatKeys = Object.keys(cost).filter(k => !!MATERIALS[k]).sort();
+      const salMatKeys = Object.keys(it.salvage).sort();
+      eq(salMatKeys, craftMatKeys, `${iid} salvage material keys match craft material keys`);
+      if (it.slot !== 'weapon') bySlot[it.slot] = { gold: cost.gold, matVal: craftMatVal, gems: cost.gems || 0 };
+    }
+    // 防具部位權重拉開：胸甲 > 腿甲 > 頭盔 > 靴／腰帶／手套
+    ok(bySlot.chest.gold > bySlot.legs.gold && bySlot.legs.gold > bySlot.helm.gold && bySlot.helm.gold > bySlot.boots.gold,
+      `${ser.id} armor gold order chest > legs > helm > small`);
+    ok(bySlot.chest.matVal > bySlot.legs.matVal && bySlot.legs.matVal > bySlot.helm.matVal && bySlot.helm.matVal > bySlot.belt.matVal,
+      `${ser.id} armor material value order chest > legs > helm > small`);
+    ok(bySlot.chest.gems >= bySlot.legs.gems && bySlot.legs.gems >= bySlot.helm.gems && bySlot.helm.gems >= bySlot.boots.gems,
+      `${ser.id} armor gems order chest >= legs >= helm >= small`);
+  }
   ok(CONSUMABLE_KEYS.length === 16, '16 usable consumable items defined');
   for (const rKey of ['common', 'uncommon', 'rare', 'heroic', 'legendary', 'mythic']) {
     ok((GEAR_BY_RARITY[rKey] || []).length >= 6, `rarity pool ${rKey} has items (${(GEAR_BY_RARITY[rKey] || []).length})`);

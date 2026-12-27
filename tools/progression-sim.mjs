@@ -13,7 +13,7 @@
 //              academy+enhancement only for the top 6 by level); both together = the old player, byte for byte
 // Nothing under src/ is touched; this only drives the public game API.
 import { createGame } from '../src/pixel-game.js';
-import { BUILDINGS, PRODUCTS, MATERIALS, DIFFICULTIES, EQUIPMENT, MERCHANT, RECIPES, craftWeaponFor } from '../src/pixel-data.js';
+import { BUILDINGS, PRODUCTS, MATERIALS, DIFFICULTIES, EQUIPMENT, MERCHANT, RECIPES, ADVANCED_CRAFT_SERIES, advancedCraftCost, craftWeaponFor } from '../src/pixel-data.js';
 import { writeFileSync } from 'node:fs';
 import { VILLAGE_BOUNDS, EXITS } from '../src/village-grid.js';
 
@@ -28,6 +28,8 @@ const ARENA = process.argv.includes('--arena');   // --save FILE: write the fina
 const saveOut = arg('--save');   // --sell: sell surplus materials to the merchant (50 at a time while stock ≥ 150)
 const SELL = process.argv.includes('--sell');   // --promote: once every building is Lv.5, spend gold above 2,000 on 晉升 (highest-level hunter first, cheapest step)
 const PROMOTE_ON = process.argv.includes('--promote');   // --stay-easy: never raise difficulty
+const ADV_CRAFT = process.argv.includes('--adv-craft');   // --adv-craft: also craft unlocked advanced gear when reserves allow (off by default → baseline byte-identical)
+let advCrafted = 0;
 const IDLE = process.argv.includes('--idle');   // --idle: only claim quests and recruit (2026-11-25 recruit-affinity check: what affinity does when the village is neglected)
 // 2026-11-26 dungeon party upkeep (see policy): --no-dg-swap = never retreat a stale auto-continue party; --old-invest = academy/enhancement only
 // for the top 6 by level (the policy before 2026-11-26). Both flags reproduce the old player for before/after tables.
@@ -81,7 +83,21 @@ function policy() {
   // gear tiers (2026-11-16): keep 2 of the best tier the forge can make (older builds: flat numeric stock)
   if (s.buildings.forge) { const top = g.forgeTier ? g.forgeTier() : 1; // 2026-11-24 weapons come in five types: keep stock only of the types the roster can wield (older builds: one 'weapon' recipe)
     const wTypes = RECIPES && RECIPES.some(r => r.id === 'sword') ? [...new Set(s.hunters.map(h => RECIPES.find(r => r.item === craftWeaponFor(h.classId))?.id).filter(Boolean))] : ['weapon'];
-    for (const t of [...wTypes, 'chest', 'helm', 'legs', 'boots', 'gloves', 'belt']) if ((g.gearStockOf ? g.gearStockOf(t, top) : (s.gearStock[t] || 0)) < 2) g.craftEquipment(t); }
+    for (const t of [...wTypes, 'chest', 'helm', 'legs', 'boots', 'gloves', 'belt']) if ((g.gearStockOf ? g.gearStockOf(t, top) : (s.gearStock[t] || 0)) < 2) g.craftEquipment(t);
+    if (ADV_CRAFT && g.craftAdvancedGear) {
+      const fLv = s.buildings.forge || 0, bf = s.dungeon?.bestFloor || 0;
+      const unlocked = ADVANCED_CRAFT_SERIES.filter(ser => fLv >= ser.forgeLv && bf >= ser.bestFloor);
+      const ser = unlocked[unlocked.length - 1];
+      if (ser && (s.gold || 0) >= 2000 && (s.gems || 0) >= 120) {
+        const iid = ser.items[advCrafted % ser.items.length];
+        const cost = advancedCraftCost(iid);
+        if (cost && Object.entries(cost).every(([k, v]) => (s[k] || 0) >= v + (k === 'gold' ? 1500 : k === 'gems' ? 100 : 80))) {
+          const r = g.craftAdvancedGear(iid);
+          if (r.ok) { advCrafted++; ev(`advCraft ${iid}`); }
+        }
+      }
+    }
+  }
   // upgrade: hall first when it gates, then cheapest
   const ups = BUILDINGS.map(b => b.id).filter(id => s.buildings[id] && s.buildings[id] < 5)
     .map(id => ({ id, cost: g.getUpgradeCost(id) })).sort((a, b) => (a.id === 'hall' ? -1 : 0) - (b.id === 'hall' ? -1 : 0) || (a.cost.gold || 0) - (b.cost.gold || 0));
@@ -221,7 +237,7 @@ if (SUMMARY) {
   console.log(downLine());
   writeSave();
   const r = rows.at(-1), dayOf = q => rows.find(x => x.quest >= q)?.min ?? '-';
-  console.log(`seed ${SEED ?? 'default'} | ${r.min}m gold ${r.gold} gems ${s.gems} promo ${s.counts.promoted || 0} gemBuy ${s.counts.gemsBought || 0} rar ${['normal','rare','superior','heroic','legendary'].map(k => s.hunters.filter(h => h.rarity === k).length).join('/')} wood ${r.wood} ore ${r.ore} | lv ${r.lvMin}/${r.lvMed}/${r.lvMax} hg ${r.hGold} | dead ${r.deaths} kills ${s.totalKills} | Q${r.quest} (Q8@${dayOf(8)}m Q12@${dayOf(12)}m Q16@${dayOf(16)}m) done[${Object.entries(claimDay).filter(([c]) => c >= 15).map(([c, d]) => `${c}@${d}m`).join(' ')}] floor ${r.floor} bLv ${r.b} | store ${(()=>{const by={};for(const it of s.gearStorage||[]){const k=EQUIPMENT[it.itemId]?.tier||"?";by[k]=(by[k]||0)+1;}return (s.gearStorage||[]).length+" "+JSON.stringify(by);})()} | rebirths ${s.counts.rebirths || 0} diff ${DIFFICULTIES[s.difficulty]?.name} | arena ${s.arena?.wins || 0}W/${s.arena?.losses || 0}L | merchant ${s.counts.merchantBuys || 0} svc ${s.counts.serviceIncome} gear ${s.counts.gearIncome ?? '-'} up ${s.counts.gearUpgrades ?? '-'} forge ${s.buildings.forge} dgSwap ${dgSwaps}`);
+  console.log(`seed ${SEED ?? 'default'} | ${r.min}m gold ${r.gold} gems ${s.gems} promo ${s.counts.promoted || 0} gemBuy ${s.counts.gemsBought || 0} rar ${['normal','rare','superior','heroic','legendary'].map(k => s.hunters.filter(h => h.rarity === k).length).join('/')} wood ${r.wood} ore ${r.ore} | lv ${r.lvMin}/${r.lvMed}/${r.lvMax} hg ${r.hGold} | dead ${r.deaths} kills ${s.totalKills} | Q${r.quest} (Q8@${dayOf(8)}m Q12@${dayOf(12)}m Q16@${dayOf(16)}m) done[${Object.entries(claimDay).filter(([c]) => c >= 15).map(([c, d]) => `${c}@${d}m`).join(' ')}] floor ${r.floor} bLv ${r.b} | store ${(()=>{const by={};for(const it of s.gearStorage||[]){const k=EQUIPMENT[it.itemId]?.tier||"?";by[k]=(by[k]||0)+1;}return (s.gearStorage||[]).length+" "+JSON.stringify(by);})()} | rebirths ${s.counts.rebirths || 0} diff ${DIFFICULTIES[s.difficulty]?.name} | arena ${s.arena?.wins || 0}W/${s.arena?.losses || 0}L | merchant ${s.counts.merchantBuys || 0} svc ${s.counts.serviceIncome} gear ${s.counts.gearIncome ?? '-'} up ${s.counts.gearUpgrades ?? '-'} forge ${s.buildings.forge} dgSwap ${dgSwaps}${ADV_CRAFT ? ` | advCraft ${advCrafted} mats h${r.herb}/c${r.cloth}/f${r.flour}/l${r.leather}` : ''}`);
   process.exit(0);
 }
 for (const r of rows) console.log(fmt(r));

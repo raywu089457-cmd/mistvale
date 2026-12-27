@@ -4,7 +4,7 @@ import {WORLD,REGIONS,RING_ORDER,walkable,inVillage,regionAt,regionContains,regi
 import {VILLAGE_BOUNDS,EXITS,blockAt,BUILDING_NUDGE,BUILDING_SLOTS,blockCenter,BLOCK_PLAN,rectOnMainRoad,onMainRoad,legacyBlockIndex} from './village-grid.js';
 import {wildProps,signProps,villageProps,createPropIndex,UNIT_R} from './world-props.js';
 import {sfx} from './sfx.js';
-import { SKILLS, BUILDINGS, CLASSES, RARITIES, PROMOTE, TRAITS, AFFINITY, MATERIALS, PRODUCTS, RECIPES, GEAR_SLOTS, EQUIP_SLOTS, GEAR_TIERS, GEAR_TIER_MAX, CLASS_ARMOR_WEIGHT, gearAt, DIFFICULTIES, CAMP, HUNT_ZONE, PILOT_ATTACK, PILOT_ORB, MERCHANT, TRADE_RESERVE, AI_ATTACK_LOCK, KITE, PROVOKE, MONSTER_RANGED, LEGACY_LAYOUT_V14, LEGACY_LAYOUT_V15, LEGACY_LAYOUT_V16, ART_LAYOUT_HISTORY, REGION_DENSITY, DEFAULT_REGION_DENSITY, MONSTER_POP, MONSTER_SPEED_MULT, MONSTER_ATTACK_RATE, EQUIPMENT, CLASS_STARTER, GEAR_DROP, gearItemView, gearGradeOf, dungeonGearGrade, recipeItemId, recipesForSlot, canWield, migrateGearId, craftWeaponFor, LEGACY_CRAFT_WEAPON, CRAFT_WEAPON_ITEMS, CLASS_WEAPON_TYPES, WEAPON_TYPES, academySkillMult, REALTIME, GEAR_SETS, GEAR_AFFIXES, GEAR_AFFIX_KEYS, GEAR_UNIQUE_BY_BIOME, GEAR_RELIC_WEAPONS, GEAR_BY_RARITY, GEAR_CHEST_POOLS, CONSUMABLES, CONSUMABLE_KEYS, ADVANCED_CRAFT_SERIES, GEAR_QUALITIES, GEAR_QUALITY_KEYS, GEAR_STAR_MAX, GEAR_SUFFIXES, GEAR_SUFFIX_KEYS } from './pixel-data.js';
+import { SKILLS, BUILDINGS, CLASSES, RARITIES, PROMOTE, TRAITS, AFFINITY, MATERIALS, PRODUCTS, RECIPES, GEAR_SLOTS, EQUIP_SLOTS, GEAR_TIERS, GEAR_TIER_MAX, CLASS_ARMOR_WEIGHT, gearAt, DIFFICULTIES, CAMP, HUNT_ZONE, PILOT_ATTACK, PILOT_ORB, MERCHANT, TRADE_RESERVE, AI_ATTACK_LOCK, KITE, PROVOKE, MONSTER_RANGED, LEGACY_LAYOUT_V14, LEGACY_LAYOUT_V15, LEGACY_LAYOUT_V16, ART_LAYOUT_HISTORY, REGION_DENSITY, DEFAULT_REGION_DENSITY, MONSTER_POP, MONSTER_SPEED_MULT, MONSTER_ATTACK_RATE, EQUIPMENT, CLASS_STARTER, GEAR_DROP, gearItemView, gearGradeOf, dungeonGearGrade, recipeItemId, recipesForSlot, canWield, migrateGearId, craftWeaponFor, LEGACY_CRAFT_WEAPON, CRAFT_WEAPON_ITEMS, CLASS_WEAPON_TYPES, WEAPON_TYPES, academySkillMult, REALTIME, GEAR_SETS, GEAR_AFFIXES, GEAR_AFFIX_KEYS, GEAR_UNIQUE_BY_BIOME, GEAR_RELIC_WEAPONS, GEAR_BY_RARITY, GEAR_CHEST_POOLS, CONSUMABLES, CONSUMABLE_KEYS, ADVANCED_CRAFT_SERIES, advancedCraftCost, GEAR_QUALITIES, GEAR_QUALITY_KEYS, GEAR_STAR_MAX, GEAR_SUFFIXES, GEAR_SUFFIX_KEYS } from './pixel-data.js';
 import { SPECS, SPEC_BY_ID, STATUS_DEFS, SPEC_SWITCH_LV, SCHOOL_COLORS, defaultSpecOf, specsOf, specOf, unlockedSkills, heroSkills, skillSlotMult as skillSlotMultBase, skillSlotCd, heroWeaponType } from './pixel-skills.js';
 
 // 村莊版面版本:3 = 2026-10-19 緊湊棋盤,4 = 2026-11-28 十字大街,5 = 2026-11-28 圍欄外擴＋全建地四面環路(讀檔時 ≤4 的存檔照街區編號搬到新建地,見 migrateLayoutV3)
@@ -198,7 +198,7 @@ const QUESTS = [
   { title: '磨利每一把刀', description: '在強化精煉所強化獵人的武器，全村武器強化合計 +15', target: 15, reward: { gold: 750, leather: 60, gems: 8 }, metric: s => s.hunters.reduce((n, h) => n + h.weaponLevel, 0) },
   { title: '中堅的實力', description: '讓 1 位獵人升到 Lv.45', target: 45, reward: { gold: 850, wood: 80, flour: 100 }, metric: s => maxHunterLevel(s) },
   { title: '地城的深淵', description: '把地下城最佳紀錄推進到第 22 層', target: 22, reward: { gold: 950, wood: 100, cloth: 60, gems: 10 }, metric: s => s.dungeon.bestFloor },
-  { title: '領主剋星', description: '出征冷卻一好就召集獵人，累計擊敗 30 位森林領主', target: 30, reward: { gold: 1050, wood: 110, gems: 12 }, metric: s => s.bossKills },
+  { title: '領主剋星', description: '出征冷卻一好就召集獵人，累計擊敗 15 位森林領主', target: 15, reward: { gold: 1050, wood: 110, gems: 12 }, metric: s => s.bossKills },
   { title: '傳奇的前夜', description: '讓 1 位獵人升到 Lv.65，轉世就在前方', target: 65, reward: { gold: 1200, wood: 120, gems: 15 }, metric: s => maxHunterLevel(s) },
   // ── 後期委託(2026-11-18,QUEST_REVISION 3):Lv.65(約第 12–15 天)到第一次轉世(約第 21–25 天)之間空 8–10 天,
   // 補 4 章,門檻照 tools/progression-sim.mjs(24 天、--sell、seed 1–5)的實測日期挑,讓每章間隔約 1–3 天。見 docs/BALANCE.md「後期委託」。
@@ -888,7 +888,7 @@ export function createGame(saved = null, opts = {}) {
   const UNIQUE_GEAR_IDS = Object.values(EQUIPMENT).filter(isCodexItem).map(it => it.id);
   function gearCodexBonus() {
     const n = state.gearCodex ? Object.keys(state.gearCodex).length : 0;
-    return Math.min(0.30, Math.floor(n / 5) * 0.02);   // 每收集 5 件不同稀有／套裝／神鑄裝備：全村獵人攻擊與生命 +2%，上限 +30%
+    return Math.min(0.20, Math.floor(n / 5) * 0.01);   // 每收集 5 件不同稀有／套裝／神鑄裝備：全村獵人攻擊與生命 +1%，上限 +20%
   }
   function recordGearCodex(itemId) {
     if (!itemId || !isCodexItem(EQUIP[itemId])) return false;
@@ -915,9 +915,11 @@ export function createGame(saved = null, opts = {}) {
     const vbHpPct = villageBuffVal('def')?.hpPct || 0;
     const vbSwift = villageBuffVal('swift')?.val || 0;
     const vbCrit = villageBuffVal('swift')?.crit || 0;
-    h.maxHp = Math.round((c.hp + bonus.hp) * (1 + (h.level - 1) * 0.075) * rarity * rebirth * (1 + (bonus.hpPct || 0) + vbHpPct + codexPct) * (h.trait === 'stout' ? 1.15 : 1));
-    h.attack = Math.round((c.attack + bonus.atk) * (1 + (h.level - 1) * 0.065) * rarity * rebirth * (1 + h.skillLevel * 0.1) * (1 + weaponLevel * enhPerLv) * (1 + (bonus.atkPct || 0) + vbAtk + codexPct) * (h.trait === 'brave' ? 1.1 : 1));
-    h.defense = Math.round((c.defense + bonus.def) * (1 + (h.level - 1) * 0.025 + h.rebirths * 0.15) * (1 + vbDef));
+    const isWanderer = wandererOf(h) || (typeof h.id === 'string' && h.id.startsWith('w'));
+    const wDiff = isWanderer && state.difficulty > 0 ? (1 + state.difficulty * 0.45) : 1;
+    h.maxHp = Math.round((c.hp + bonus.hp) * (1 + (h.level - 1) * 0.075) * rarity * rebirth * wDiff * (1 + (bonus.hpPct || 0) + vbHpPct + codexPct) * (h.trait === 'stout' ? 1.15 : 1));
+    h.attack = Math.round((c.attack + bonus.atk) * (1 + (h.level - 1) * 0.065) * rarity * rebirth * wDiff * (1 + h.skillLevel * 0.1) * (1 + weaponLevel * enhPerLv) * (1 + (bonus.atkPct || 0) + vbAtk + codexPct) * (h.trait === 'brave' ? 1.1 : 1));
+    h.defense = Math.round((c.defense + bonus.def) * (1 + (h.level - 1) * 0.025 + h.rebirths * 0.15) * wDiff * (1 + vbDef));
     h.crit = (bonus.crit || 0) + vbCrit; h.critDmg = bonus.critDmg || 0; h.skillPct = bonus.skillPct || 0; h.healPct = bonus.healPct || 0; h.shieldBonus = bonus.shieldBonus || 0;
     h.atkSpd = (bonus.atkSpd || 0) + vbSwift; h.lifesteal = bonus.lifesteal || 0; h.goldPct = bonus.goldPct || 0;
     h.cdr = bonus.cdr || 0; h.dmgRed = bonus.dmgRed || 0; h.thorns = bonus.thorns || 0; h.bossDmg = bonus.bossDmg || 0; h.xpPct = bonus.xpPct || 0;
@@ -1038,7 +1040,7 @@ export function createGame(saved = null, opts = {}) {
     if (!EQUIP[itemId]) return null;
     const inst = newGearItem(itemId, grade, affix, opts), item = gearItemOf(inst);
     recordGearCodex(itemId);
-    if (junkable && (state.autoJunk === 'sell' || state.autoJunk === 'salvage') && isOldGear(inst)) { stashReplaced(inst); return inst; }
+    if (junkable && (state.autoJunk === 'sell' || state.autoJunk === 'salvage') && (isOldGear(inst) || isDuplicateUniqueJunk(inst))) { autoJunkItem(inst); return inst; }
     state.gearStorage.push(inst);
     log(`${sourceLabel}：獲得${item.name}（已放入裝備倉庫）。`, 'loot');
     return inst;
@@ -1618,15 +1620,32 @@ export function createGame(saved = null, opts = {}) {
     const gr = gearGradeOf(g);
     return gr > 0 && gr < top;
   }
+  function isDuplicateUniqueJunk(inst) {
+    if (forgeTier() < 3) return false;   // 前期(鐵匠鋪 Lv.1–2)保留重複掉落讓全隊獵人分穿；中後期(Lv.3+)才自動整理重複主題裝
+    const it = EQUIP[inst?.itemId];
+    if (!it || it.tier !== 'unique') return false;
+    if (it.rarity === 'legendary' || it.rarity === 'mythic') return false;
+    if ((inst.stars || 0) > 0) return false;
+    const qRank = q => Math.max(0, GEAR_QUALITY_KEYS.indexOf(q || 'normal'));
+    const myQ = qRank(inst.quality);
+    if (myQ >= 3) return false;   // 保護史詩／傳說／神話品質
+    const myAff = (inst.affix ? 1 : 0) + (inst.suffix ? 1 : 0);
+    return (state.gearStorage || []).some(g => g.itemId === inst.itemId && qRank(g.quality) >= myQ && ((g.affix ? 1 : 0) + (g.suffix ? 1 : 0)) >= myAff);
+  }
+  function autoJunkItem(inst, oneTime = false) {
+    const mode = state.autoJunk, it = gearItemOf(inst);
+    if (!it || (mode !== 'sell' && mode !== 'salvage')) { state.gearStorage.push(inst); return; }
+    // 離線取樣期:只有換裝(oneTime)是一次性的,才記進帳本 res 扣掉外推;野外持續掉落的自動整理照正常速率外推
+    const got = mode === 'sell' ? { gold: it.sell || 0 } : (it.salvage || {});
+    for (const [k, n] of Object.entries(got)) { state[k] = (state[k] || 0) + n; if (oneTime && dgLedger) dgLedger.res[k] = (dgLedger.res[k] || 0) + n; }
+    if (mode === 'sell') state.counts.autoJunkGold = (state.counts.autoJunkGold || 0) + (it.sell || 0);
+    state.counts.autoJunk = (state.counts.autoJunk || 0) + 1;
+  }
   // 2026-11-17 UX:獵人在鍛造屋換新裝時,換下來的舊件依「自動整理」設定直接賣出/分解,不再塞滿倉庫(30 天約 300 件);關閉時照舊進倉庫
   function stashReplaced(inst) {
     const mode = state.autoJunk, it = gearItemOf(inst);
     if (!it || (mode !== 'sell' && mode !== 'salvage') || !isOldGear(inst)) { state.gearStorage.push(inst); return; }
-    // 離線取樣期:跟換裝一樣是一次性的,記進帳本 res(offlineFinish 會從外推速率扣掉,不會乘倍率重複算)
-    const got = mode === 'sell' ? { gold: it.sell || 0 } : (it.salvage || {});
-    for (const [k, n] of Object.entries(got)) { state[k] = (state[k] || 0) + n; if (dgLedger) dgLedger.res[k] = (dgLedger.res[k] || 0) + n; }
-    if (mode === 'sell') state.counts.autoJunkGold = (state.counts.autoJunkGold || 0) + (it.sell || 0);
-    state.counts.autoJunk = (state.counts.autoJunk || 0) + 1;
+    autoJunkItem(inst, true);
   }
   function shop(h) {
     if (!h.gear) giveStarterGear(h);   // 保險:沒有裝備資料的物件(舊測試/外部呼叫)先補上初始套裝
@@ -2545,14 +2564,14 @@ export function createGame(saved = null, opts = {}) {
         if (id) grantGear(id, '傳說戰利品', undefined, false, rollAffixDet(0.85, wSalt + 29), { quality: rollQualityFrom('abyss', detHash01(wSalt + 31)) });
       } else if (rPyr < 0.0074 && (state.difficulty >= 1 || zoneRk >= 1.8)) {
         const id = pickPool(GEAR_BY_RARITY.heroic, 13);
-        if (id) grantGear(id, '史詩戰利品', undefined, false, rollAffixDet(0.6, wSalt + 29), { quality: rollQualityFrom('relic', detHash01(wSalt + 31)) });
+        if (id) grantGear(id, '史詩戰利品', undefined, true, rollAffixDet(0.6, wSalt + 29), { quality: rollQualityFrom('relic', detHash01(wSalt + 31)) });
       } else if (rPyr < 0.0254) {
         const biomePool = GEAR_UNIQUE_BY_BIOME[enemy.regionId];
         const id = pickPool(biomePool && detHash01(wSalt + 19) < 0.65 ? biomePool : GEAR_BY_RARITY.rare, 13);
-        if (id) grantGear(id, '稀有戰利品', undefined, false, rollAffixDet(0.45, wSalt + 29));
+        if (id) grantGear(id, '稀有戰利品', undefined, true, rollAffixDet(0.45, wSalt + 29));
       } else if (rPyr < 0.0704) {
         const id = pickPool(GEAR_BY_RARITY.uncommon, 13);
-        if (id) grantGear(id, '精良戰利品', undefined, !EQUIP[id]?.setId, rollAffixDet(0.25, wSalt + 29));
+        if (id) grantGear(id, '精良戰利品', undefined, true, rollAffixDet(0.25, wSalt + 29));
       } else if (rPyr < 0.1904) {
         const id = pickPool(GEAR_BY_RARITY.common, 13);
         if (id) grantGear(id, '野外戰利品', undefined, true);
@@ -4259,6 +4278,14 @@ export function createGame(saved = null, opts = {}) {
       const cost = getUpgradeCost(buildingId); if (!canPay(cost)) return result(false, '升級資源不足，請收購更多材料或提供獵人服務。');
       pay(cost); state.buildings[buildingId]++; state.capacity = Math.max(8, CLASSES.length + 2) + (state.buildings.house - 1) * 2;
       if (buildingId === 'enhancement') for (const h of state.hunters) updateStats(h, true);
+      if (buildingId === 'hall') {
+        const floor = 40 + (state.buildings.hall - 1) * 40;
+        for (const k of MATERIAL_KEYS) {
+          if (state.tradeStanding?.[k] && (state.tradeRequests[k] || 0) > 0 && state.tradeRequests[k] < floor) {
+            state.tradeRequests[k] = floor;
+          }
+        }
+      }
       effect('upgrade', buildingPoint(buildingId)); log(`${b.name} 升至 Lv.${state.buildings[buildingId]}。`, 'success'); refreshQuest(); return result(true, `${b.name}升級到 Lv.${state.buildings[buildingId]}！`);
     },
     // 2026-10-15 使用者指定:「把建築放進各個街區,讓整個村莊看起來整齊」。
@@ -4517,7 +4544,9 @@ export function createGame(saved = null, opts = {}) {
       if (state.expedition.active || state.dungeon.active || state.arena.active) return result(false, '討伐、地下城或對戰進行中，請結束後再切換難度。');
       const rebirths = state.hunters.reduce((sum, h) => sum + h.rebirths, 0); if (rebirths < difficulty.rebirths) return result(false, `${difficulty.name}難度需要全體獵人累計 ${difficulty.rebirths} 次轉世。`);
       state.difficulty = difficulty.id; clearPendingHits(); recentDowns.length = 0; state.enemies = []; const dm = mixOf(state.region || 'meadow'); for (let i = 0; i < 8 * MONSTER_POP; i++) spawn(dm[Math.floor(random() * dm.length)], null, state.region && state.region !== 'village' ? state.region : 'meadow');
-      for (const h of state.hunters) h.targetId = null; log(`狩獵難度切換為「${difficulty.name}」。`, 'warning'); return result(true, `已切換為${difficulty.name}難度。`);
+      for (const h of state.hunters) h.targetId = null;
+      for (const w of state.wanderers || []) { w.targetId = null; updateStats(w, true); }
+      log(`狩獵難度切換為「${difficulty.name}」。`, 'warning'); return result(true, `已切換為${difficulty.name}難度。`);
     },
     setTradeRequest(materialId, amount) {
       if (!own(MATERIALS, materialId)) return result(false, '找不到這項材料。');
@@ -5278,7 +5307,7 @@ export function createGame(saved = null, opts = {}) {
     gearCodexSummary() {
       const count = state.gearCodex ? Object.keys(state.gearCodex).length : 0;
       const bonusPct = Math.round(gearCodexBonus() * 100);
-      return { count, total: UNIQUE_GEAR_IDS.length, bonusPct, nextMilestone: Math.min(75, (Math.floor(count / 5) + 1) * 5) };
+      return { count, total: UNIQUE_GEAR_IDS.length, bonusPct, nextMilestone: Math.min(100, (Math.floor(count / 5) + 1) * 5) };
     },
     craftAdvancedGear(itemId) {
       const base = EQUIP[itemId];
@@ -5287,9 +5316,10 @@ export function createGame(saved = null, opts = {}) {
       if (!ser) return result(false, '找不到所屬鍛造系列。');
       if ((state.buildings.forge || 0) < ser.forgeLv) return result(false, `需要鐵匠鋪 Lv.${ser.forgeLv} 才能鍛造${ser.name}。`);
       if ((state.dungeon?.bestFloor || 0) < ser.bestFloor) return result(false, `需要地下城最佳紀錄達第 ${ser.bestFloor} 層才能解鎖${ser.name}。`);
-      const cost = base.slot === 'weapon' ? ser.costBase.weapon : ser.costBase.armor;
+      const cost = advancedCraftCost(itemId);
+      if (!cost) return result(false, '找不到這份進階鍛造的成本配方。');
       if (!Object.entries(cost).every(([k, v]) => (state[k] || 0) >= v)) return result(false, '材料或金幣不足，無法鍛造。');
-      for (const [k, v] of Object.entries(cost)) state[k] -= v;
+      for (const [k, v] of Object.entries(cost)) state[k] = Math.max(0, (state[k] || 0) - v);
       const quality = rollQualityFrom(ser.id, random());
       const affix = (ser.id !== 'mithril' || random() < 0.7) ? GEAR_AFFIX_KEYS[Math.floor(random() * GEAR_AFFIX_KEYS.length)] : undefined;
       const suffix = (ser.id === 'celestial' || (ser.id === 'dragonscale' && random() < 0.5)) ? GEAR_SUFFIX_KEYS[Math.floor(random() * GEAR_SUFFIX_KEYS.length)] : undefined;
