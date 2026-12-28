@@ -1,0 +1,156 @@
+/* ui-redesign.css — 2026-12 UI redesign (docs/ui/UI-REDESIGN-PLAN.md)
+   Loaded LAST in build.mjs, after ui-hv.css, so it overrides every earlier theme layer.
+   Phase P1 (tokens) + P2 (HUD shell: top bar, bottom bar labels, phone two-row top bar).
+
+   Breakpoints (see plan §3):
+     desktop : >= 1024px            reference 1440x900, check 1920x1080 / 2560x1080
+     tablet  : 761..1023px          reference 820x1180, 1024x768
+     phone   : <= 760px, portrait   reference 402x712, check 375x667 / 430x932 / 360x640
+     short   : max-height 520px     landscape phones / tiny windows
+
+   Rules: keep bottom bar = the only main nav (5 tabs, icon + label on every platform).
+   All sizes come from tokens below; no raw px in later phases' components. */
+
+/* ═══ 1. Tokens ═══ */
+:root{
+  /* type: Ark Pixel 12 is native at 12px; 24px is the clean 2x step. 13/16px are used by the
+     old skin already and kept for HUD numbers / body where 24 would not fit. */
+  --rd-fs-small:12px;
+  --rd-fs-body:13px;
+  --rd-fs-num:16px;
+  --rd-fs-title:24px;
+  --rd-lh:1.4;
+
+  --rd-pad:8px;
+  --rd-gap:8px;
+  --rd-radius:3px;
+  --rd-hit:44px;
+
+  --rd-ink:#14110f;
+  --rd-ink-a:rgba(20,17,15,.82);
+  --rd-ink-soft:rgba(20,17,15,.58);
+  --rd-line:#4a4138;
+  --rd-line-hi:#6b5e50;
+  --rd-text:#f4ecd6;
+  --rd-text-dim:#b3a78f;
+  --rd-gold:#e6b43c;
+  --rd-ok:#8fd16a;
+  --rd-warn:#e0604a;
+
+  /* z layers */
+  --rd-z-hud:20;
+  --rd-z-drawer:25;
+  --rd-z-modal:30;
+  --rd-z-toast:40;
+
+  /* HUD metrics */
+  --rd-topbar-h:64px;
+  --rd-tab-h:64px;
+  --rd-gut:12px;
+  /* bottom bar height is driven by the old skin's --hv-tab-h */
+  --hv-tab-h:64px;
+}
+@media(min-width:761px) and (max-width:1023px){
+  :root{--rd-topbar-h:60px;--rd-tab-h:60px;--rd-gut:10px;--rd-fs-num:15px;--hv-tab-h:60px}
+}
+@media(max-width:760px){
+  :root{--rd-topbar-h:92px;--rd-tab-h:64px;--rd-gut:8px;--rd-fs-num:15px;--hv-tab-h:64px}
+}
+@media(max-height:520px){
+  :root{--rd-topbar-h:48px;--rd-tab-h:46px;--hv-tab-h:46px}
+}
+
+/* ═══ 2. Top bar: desktop / tablet ═══ */
+/* resources get a readable dark plate so the numbers stop floating on the bright map */
+html body #topbar .treasury{
+  padding:5px 10px 5px 8px!important;
+  background:#14110f!important;
+  border:1px solid var(--rd-line)!important;
+  border-radius:var(--rd-radius)!important;
+  box-shadow:0 2px 0 rgba(0,0,0,.5)!important;
+  gap:0!important;
+}
+html body #topbar .treasury .res-row{height:22px!important}
+html body #topbar .treasury b{font-size:var(--rd-fs-num)!important;letter-spacing:.03em}
+html body #topbar .treasury [data-icon]{width:20px!important;height:20px!important;flex:0 0 20px!important}
+
+/* ═══ 3. Top bar: phone (two rows) ═══ */
+/* row 1: crest + right cluster; row 2: full-width resource strip (gold/gems/wood/ore in one line) */
+@media(max-width:760px){
+  html body #topbar{
+    display:grid!important;
+    grid-template-columns:auto minmax(0,1fr)!important;
+    grid-template-areas:"crest tr" "res res"!important;
+    align-items:start!important;
+    gap:4px 6px!important;
+    padding:calc(6px + env(safe-area-inset-top,0px)) var(--rd-gut) 0!important;
+    height:auto!important;min-height:0!important;
+  }
+  html body #topbar .hv-tl{display:contents!important}
+  html body #topbar .hv-crest{grid-area:crest;width:52px!important}
+  /* right cluster becomes one horizontal row (pause/speed/population + quests/help/settings) */
+  html body #topbar .hv-tr{
+    grid-area:tr;margin-left:0!important;align-self:center!important;
+    flex-direction:row!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:flex-end!important;gap:2px!important;
+  }
+  html body #topbar .hv-tr1,html body #topbar .hv-tr2{flex:0 0 auto!important;gap:2px!important}
+  html body #topbar #save-label{display:none!important}
+  html body #topbar #region-badge{display:none!important}
+  html body #topbar .play-controls>button{width:34px!important;height:34px!important;min-width:34px!important}
+  html body #topbar .population{height:34px!important}
+  html body #topbar .hv-ico{width:36px!important;height:36px!important;min-width:36px!important}
+  html body #topbar .hv-ico [data-icon],html body #topbar .hv-ico.square>:is(canvas,img){width:24px!important;height:24px!important}
+  html body #topbar .hv-ico :is(canvas,img){width:24px!important;height:24px!important}
+  html body #topbar .treasury{
+    grid-area:res;
+    display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;align-items:center!important;
+    width:100%!important;gap:2px 4px!important;padding:4px 6px!important;min-height:0!important;height:auto!important;margin:0!important;
+    column-gap:4px!important;
+  }
+  html body #topbar .treasury .res-row{
+    display:flex!important;align-items:center!important;justify-content:flex-start!important;
+    min-width:0!important;width:auto!important;height:26px!important;gap:3px!important;grid-template-columns:none!important;column-gap:3px!important;
+  }
+  html body #topbar .treasury .res-row:has(.res-plus){min-width:0!important}
+  html body #topbar .treasury [data-icon]{width:17px!important;height:17px!important;flex:0 0 17px!important}
+  html body #topbar .treasury [data-icon] :is(canvas,img){width:17px!important;height:17px!important}
+  html body #topbar .treasury b{font-size:13px!important;letter-spacing:0}
+  html body #topbar .treasury .res-plus{width:16px!important;height:16px!important;min-width:16px!important;flex:0 0 16px!important;margin-left:auto!important}
+  /* keep the main HUD anchors below the new two-row top bar */
+  :root{--hv-top-left-h:84px;--hv-left-top:calc(env(safe-area-inset-top,0px) + 94px)}
+}
+
+/* ═══ 4. Bottom bar: 5 tabs, icon + label on every platform ═══ */
+html body #bottom-bar>button{
+  flex-direction:column!important;
+  justify-content:center!important;
+  gap:3px!important;
+  padding:5px 2px 4px!important;
+}
+html body #bottom-bar>button b{
+  position:static!important;
+  width:auto!important;height:auto!important;min-width:0!important;
+  overflow:visible!important;clip:auto!important;
+  margin:0!important;padding:0!important;border:0!important;
+  font:700 12px/1 var(--font-ui)!important;
+  letter-spacing:.04em!important;
+  white-space:nowrap!important;
+}
+html body #bottom-bar>button [data-icon],
+html body #bottom-bar>button [data-icon] :is(canvas,img){width:30px!important;height:30px!important}
+/* keyboard hints: desktop with a fine pointer only */
+@media(hover:none),(pointer:coarse),(max-width:760px){
+  html body #bottom-bar>button kbd{display:none!important}
+}
+@media(hover:hover) and (pointer:fine) and (min-width:761px) and (min-height:521px){
+  html body #bottom-bar>button kbd{display:grid!important}
+}
+@media(max-width:760px){
+  html body #bottom-bar>button{gap:4px!important;padding:6px 0 5px!important}
+  html body #bottom-bar>button b{font-size:12px!important}
+}
+@media(max-height:520px){
+  html body #bottom-bar>button{flex-direction:row!important;gap:6px!important;padding:0 4px!important}
+  html body #bottom-bar>button [data-icon],
+  html body #bottom-bar>button [data-icon] :is(canvas,img){width:24px!important;height:24px!important}
+}
