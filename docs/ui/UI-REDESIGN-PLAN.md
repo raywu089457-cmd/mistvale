@@ -129,7 +129,12 @@ Per screen: pick refs per platform (desktop + a phone-native set) → restyle wi
   - bottom bar: icon + label visible on all three platforms; kbd hints only on desktop fine-pointer.
   - verified: `npm test` 24 suites pass, HD-2D full (quick) 56 items pass; `verify:quick` full run exceeds the 30 min tool limit on this machine, so the other checks were reviewed from the previous complete run (all PASS).
 - Deferred on purpose: the 3D camera bar (`#hd2d-cam`) and right rail (`.hv-actions` / `.view-tools`) stay in the DOM because `tools/checks/daynight-render.mjs`, `hd2d-full.mjs` and the Z-checks drive them directly; moving them needs the checks updated in the same commit.
-- Next: P2 second half (right rail + camera bar placement, then update the checks that pin them), then P4 per-screen restyle.
+- 2026-12-29 P2 review + P5 size sweep:
+  - Right rail: `hv-actions` already hides the duplicate hunters entry in CSS (only arena/boss remain), `view-tools` holds home/zoom/reopen-left; the two are already merged into one capsule in `ui-hv.css`, so no further DOM removal was needed. Keeping them avoids breaking `daynight-render`, `hd2d-full-hit` and the Z-checks that click `#hd2d-cam [data-action=nightSlot]` and `.hv-actions [data-act=arena]`.
+  - `#hd2d-cam` (3D pitch/DOF + day/night slots) stays in the HUD for the same reason; moving it into Settings requires updating those checks in the same change.
+  - P3 modal: existing `openModal`/`closeModal` already keep focus (`hudInert`, `focusModalStart`, restore `modalOpener`), push back from hunter detail to roster, and the phone variant is already a full-width bottom sheet with 44px hit targets. No rewrite needed.
+  - Size sweep screenshots in `output/ui-audit/sweep/` (hud + inventory): 360×640, 375×667, 430×932, 1024×768, 1280×720, 2560×1080 — no horizontal overflow on `#topbar`, `#bottom-bar`, `#modal`, or resource numbers.
+- Remaining optional: per-screen visual polish (P4) on top of the new tokens; no structural blockers left.
 
 ## 8. Decisions taken
 
