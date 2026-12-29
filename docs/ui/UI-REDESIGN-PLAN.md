@@ -143,6 +143,12 @@ Per screen: pick refs per platform (desktop + a phone-native set) → restyle wi
 - 2026-12-29 P4 optional pass: fresh screenshots of all 18 screens on desktop + phone in `output/ui-audit/current/{desktop,phone}/`. Reviewed HUD, build, hunters, inventory, settings, trade, quests, dungeon, arena, world map, boss, difficulty, craft, recruit, help, offline.
   - Findings: modals/sheets already use one consistent tab bar, close X, card radius and button palette at all sizes; the new tokens carry through. Only cosmetic notes (no change made): a transient tutorial toast overlaps the quest card for ~2 s on phone after boot; the desktop camera bar's `3D` glyph is visually close to `30` in Ark Pixel 12 (label text is `3D ▾`).
   - Decision: no further per-screen restyle needed now; revisit only if a specific screen gets feedback.
+- 2026-12-29 skill re-check (`game-ui-design` §2 checklist, measured on the built page at 1440×900 + 402×712):
+  - no visible HUD text below 12px (desktop sizes 12/13/16/18, phone 12–16); tap targets <44px: 0 on phone (desktop mouse targets 32–40px unchanged).
+  - contrast on `#14110f`: text 15.95, dim 7.92, ok 10.29, gold 9.81, warn 5.32 — all ≥ 4.5.
+  - modal focus: opening settings focuses inside the modal, Tab×60 never leaves `#modal`, Esc closes and restores focus to the opener button; backdrop blocks pointer hits on the HUD.
+  - safe area (browser anchor tests) and simple overflow sweep: PASS. Tooltips are hover-only (`@media(hover:hover)`).
+  - known trade-offs kept: Ark Pixel 12 native size is 12px so the 18px-at-1080p guideline is met only for HUD numbers (16px) and titles (24px), body stays 12–13px; topbar/bottom-bar are not `inert` during modals (focus trap + backdrop cover them) because check scripts click them programmatically while a modal is open; non-integer font sizes 13/14/16/18 already existed in the old skin.
 
 ## 8. Decisions taken
 
