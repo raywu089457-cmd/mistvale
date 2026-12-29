@@ -55,7 +55,9 @@ for (const name of only) {
   const errs = []; page.on('pageerror', e => errs.push('pageerror ' + String(e).slice(0, 160))); page.on('console', m => { if (m.type() === 'error') errs.push('console ' + m.text().slice(0, 160)); });
   await L.boot(page, url);
   await page.evaluate(() => { const g = globalThis.__mistvaleGame; for (const k of ['resources', 'buildings', 'heal']) g.cheat(k); g.state.paused = true; });
-  const wantTab = landscape ? 46 : 52;   // 2026-11-27 HUD 簡化:頁籤只留圖示,手機直向 66／桌機 72 → 52(橫向維持 46:熱區要 ≥44,bar 有 1px 上框)
+  // 2026-12 UI redesign (docs/ui/UI-REDESIGN-PLAN.md): tabs show icon + label on every platform.
+  // heights: desktop 64 / tablet (761-1023) 60 / phone 64 / landscape 46.
+  const wantTab = landscape ? 46 : v.w <= 760 ? 64 : v.w <= 1023 ? 60 : 64;
 
   trace(label + ' A');
   // ───── A. 頁籤列 ─────
@@ -68,10 +70,10 @@ for (const name of only) {
     if (g.n !== 5 || g.acts.join() !== 'build,dungeon,hunters,inventory,trade') fix(`${label}/A: 頁籤列要 5 格 建設、地下城、獵人、倉庫、交易,實際 ${g.n} 格 ${g.acts.join('/')}`);
     else if (g.labels.join() !== '建設,地下城,獵人,倉庫,交易') fix(`${label}/A: 頁籤標籤 ${g.labels.join('/')}`);
     else ok(`${label}/A: 頁籤列 5 格 ${g.labels.join('、')}`);
-    // 2026-11-27 HUD 簡化:名稱不顯示,但 aria-label 要在(有徽章時是「名稱：N …」)、滑過提示(data-tip)含名稱、<b> 縮成 1px 只給螢幕閱讀器
+    // 2026-12 UI redesign: name label is visible on every platform (icon + label), aria-label and data-tip stay too.
     if (g.aria.some((a, i) => !(a || '').startsWith(g.labels[i]))) fix(`${label}/A: 頁籤 aria-label ${g.aria.join('/')}`);
     if (g.tip.some((t, i) => !t.startsWith(g.labels[i]))) fix(`${label}/A: 頁籤 data-tip 要含名稱:${g.tip.join('/')}`);
-    if (g.bRect.some(r => r.w > 2 || r.h > 2)) fix(`${label}/A: 頁籤文字標籤應視覺隱藏(只留圖示),<b> 尺寸 ${g.bRect.map(r => Math.round(r.w) + '×' + Math.round(r.h)).join(',')}`);
+    if (g.bRect.some(r => !r || r.w < 10 || r.h < 10)) fix(`${label}/A: 頁籤文字標籤應顯示(圖示＋文字),<b> 尺寸 ${g.bRect.map(r => r ? Math.round(r.w) + '×' + Math.round(r.h) : 'null').join(',')}`);
     const hh = g.bar.h - (await page.evaluate(() => { const p = document.createElement('div'); p.style.paddingBottom = 'var(--z1-sab)'; document.body.append(p); const v = parseFloat(getComputedStyle(p).paddingBottom) || 0; p.remove(); return v; }));
     const okH = Array.isArray(wantTab) ? hh >= wantTab[0] - 1 && hh <= wantTab[1] + 1 : Math.abs(hh - wantTab) <= 1.5;
     if (!okH) fix(`${label}/A: 頁籤列高 ${g.bar.h.toFixed(1)} 應為 ${wantTab}`);
@@ -258,7 +260,7 @@ for (const name of only) {
     if (name === 'phone') {
       if (q.ir.b > q.br.t - 15) fix(`${label}/I: R2 模擬下方安全區 34px,建築詳情底 ${q.ir.b.toFixed(0)} 要在頁籤列頂 ${q.br.t.toFixed(0)} 上方 ≥16`);
       if (q.foot.some(r => r.b > q.br.t)) fix(`${label}/I: R2 底部按鈕被頁籤列蓋到`);
-      if (Math.abs(q.br.h - (52 + 34)) > 1.5) fix(`${label}/I: 頁籤列高要含安全區(52+34),實際 ${q.br.h}`);
+      if (Math.abs(q.br.h - (64 + 34)) > 1.5) fix(`${label}/I: 頁籤列高要含安全區(64+34),實際 ${q.br.h}`);
     } else {
       if (q.ir.l < 47 - 0.5 || q.ir.r > v.w - 47 + 0.5) fix(`${label}/I: R3 建築詳情要在左右安全區 47px 內(${q.ir.l.toFixed(0)}–${q.ir.r.toFixed(0)})`);
     }

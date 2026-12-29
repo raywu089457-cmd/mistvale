@@ -71,7 +71,7 @@ html body #topbar .treasury{
   gap:0!important;
 }
 html body #topbar .treasury .res-row{height:22px!important}
-html body #topbar .treasury b{font-size:var(--rd-fs-num)!important;letter-spacing:.03em}
+html body #topbar .treasury b{font-size:16px!important;letter-spacing:.03em}
 html body #topbar .treasury [data-icon]{width:20px!important;height:20px!important;flex:0 0 20px!important}
 
 /* ═══ 3. Top bar: phone (two rows) ═══ */
@@ -96,28 +96,28 @@ html body #topbar .treasury [data-icon]{width:20px!important;height:20px!importa
   html body #topbar .hv-tr1,html body #topbar .hv-tr2{flex:0 0 auto!important;gap:2px!important}
   html body #topbar #save-label{display:none!important}
   html body #topbar #region-badge{display:none!important}
-  html body #topbar .play-controls>button{width:34px!important;height:34px!important;min-width:34px!important}
-  html body #topbar .population{height:34px!important}
-  html body #topbar .hv-ico{width:36px!important;height:36px!important;min-width:36px!important}
+  html body #topbar .play-controls>button{width:44px!important;height:44px!important;min-width:44px!important}
+  html body #topbar .population{height:44px!important;min-height:44px!important}
+  html body #topbar .hv-ico{width:44px!important;height:44px!important;min-width:44px!important}
   html body #topbar .hv-ico [data-icon],html body #topbar .hv-ico.square>:is(canvas,img){width:24px!important;height:24px!important}
   html body #topbar .hv-ico :is(canvas,img){width:24px!important;height:24px!important}
   html body #topbar .treasury{
     grid-area:res;
     display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;align-items:center!important;
-    width:100%!important;gap:2px 4px!important;padding:4px 6px!important;min-height:0!important;height:auto!important;margin:0!important;
+    width:100%!important;gap:2px 4px!important;padding:6px 6px 6px 6px!important;min-height:44px!important;height:44px!important;margin:0!important;
     column-gap:4px!important;
   }
   html body #topbar .treasury .res-row{
     display:flex!important;align-items:center!important;justify-content:flex-start!important;
-    min-width:0!important;width:auto!important;height:26px!important;gap:3px!important;grid-template-columns:none!important;column-gap:3px!important;
+    min-width:0!important;width:auto!important;height:30px!important;gap:3px!important;grid-template-columns:none!important;column-gap:3px!important;
   }
   html body #topbar .treasury .res-row:has(.res-plus){min-width:0!important}
   html body #topbar .treasury [data-icon]{width:17px!important;height:17px!important;flex:0 0 17px!important}
   html body #topbar .treasury [data-icon] :is(canvas,img){width:17px!important;height:17px!important}
-  html body #topbar .treasury b{font-size:13px!important;letter-spacing:0}
+  html body #topbar .treasury b{font-size:16px!important;letter-spacing:0}
   html body #topbar .treasury .res-plus{width:16px!important;height:16px!important;min-width:16px!important;flex:0 0 16px!important;margin-left:auto!important}
   /* keep the main HUD anchors below the new two-row top bar */
-  :root{--hv-top-left-h:84px;--hv-left-top:calc(env(safe-area-inset-top,0px) + 94px)}
+  :root{--hv-top-left-h:84px;--hv-left-top:calc(env(safe-area-inset-top,0px) + 104px)}
 }
 
 /* ═══ 4. Bottom bar: 5 tabs, icon + label on every platform ═══ */
@@ -137,7 +137,7 @@ html body #bottom-bar>button b{
   white-space:nowrap!important;
 }
 html body #bottom-bar>button [data-icon],
-html body #bottom-bar>button [data-icon] :is(canvas,img){width:30px!important;height:30px!important}
+html body #bottom-bar>button [data-icon] :is(canvas,img){width:32px!important;height:32px!important}
 /* keyboard hints: desktop with a fine pointer only */
 @media(hover:none),(pointer:coarse),(max-width:760px){
   html body #bottom-bar>button kbd{display:none!important}
@@ -152,5 +152,12 @@ html body #bottom-bar>button [data-icon] :is(canvas,img){width:30px!important;he
 @media(max-height:520px){
   html body #bottom-bar>button{flex-direction:row!important;gap:6px!important;padding:0 4px!important}
   html body #bottom-bar>button [data-icon],
-  html body #bottom-bar>button [data-icon] :is(canvas,img){width:24px!important;height:24px!important}
+  html body #bottom-bar>button [data-icon] :is(canvas,img){width:28px!important;height:28px!important}
+}
+
+/* touch devices (phone + tablet touch): top bar controls meet the 44px target */
+@media(pointer:coarse){
+  html body #topbar .play-controls>button{width:44px!important;height:44px!important;min-width:44px!important}
+  html body #topbar .population{height:44px!important;min-height:44px!important}
+  html body #topbar .hv-ico{width:44px!important;height:44px!important;min-width:44px!important}
 }

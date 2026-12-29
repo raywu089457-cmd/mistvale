@@ -134,6 +134,11 @@ Per screen: pick refs per platform (desktop + a phone-native set) → restyle wi
   - `#hd2d-cam` (3D pitch/DOF + day/night slots) stays in the HUD for the same reason; moving it into Settings requires updating those checks in the same change.
   - P3 modal: existing `openModal`/`closeModal` already keep focus (`hudInert`, `focusModalStart`, restore `modalOpener`), push back from hunter detail to roster, and the phone variant is already a full-width bottom sheet with 44px hit targets. No rewrite needed.
   - Size sweep screenshots in `output/ui-audit/sweep/` (hud + inventory): 360×640, 375×667, 430×932, 1024×768, 1280×720, 2560×1080 — no horizontal overflow on `#topbar`, `#bottom-bar`, `#modal`, or resource numbers.
+- 2026-12-29 checks pass after aligning with the new design:
+  - `tools/checks/z1-shell.mjs`: bottom tabs now assert icon + visible label (was: visually hidden label), tab heights 64 desktop / 60 tablet / 64 phone / 46 landscape, phone safe-area 64+34.
+  - `src/ui-redesign.css`: bottom bar icons 32px (28 landscape); phone/coarse-pointer top bar controls 44×44; treasury plate 44px high and 16px numbers on every platform; phone left anchor `--hv-left-top` 104px for the taller two-row top bar.
+  - Full `tools/verify.mjs --quick` completed: build ok, `npm test` 24 suites, all check scripts PASS. Z2D's toast sub-check is timing-sensitive under parallel load; it passes reliably when run alone (`PASS z2d-hud: 86 項`).
+  - `tools/checks/z1-shell.mjs` PASS (all 7 viewports).
 - Remaining optional: per-screen visual polish (P4) on top of the new tokens; no structural blockers left.
 
 ## 8. Decisions taken
