@@ -139,6 +139,7 @@ Per screen: pick refs per platform (desktop + a phone-native set) → restyle wi
   - `src/ui-redesign.css`: bottom bar icons 32px (28 landscape); phone/coarse-pointer top bar controls 44×44; treasury plate 44px high and 16px numbers on every platform; phone left anchor `--hv-left-top` 104px for the taller two-row top bar.
   - Full `tools/verify.mjs --quick` completed: build ok, `npm test` 24 suites, all check scripts PASS. Z2D's toast sub-check is timing-sensitive under parallel load; it passes reliably when run alone (`PASS z2d-hud: 86 項`).
   - `tools/checks/z1-shell.mjs` PASS (all 7 viewports).
+- 2026-12-29 full `tools/verify.mjs` run (TARGET=127.0.0.1:5024): all checks PASS, button crawl desktop 517 clicks / phone 489 clicks with 0 issues. One failure was `hd2d-full` section 4 `HUD 文字像素一致 (204/204/191/188)`: the check sampled the HUD while the live game kept changing resource numbers, and its sample rect also included a corner of the map. Fixed in `tools/checks/hd2d-full.mjs`: sample rect moved inside the opaque resource plate ([80,16,156,100]) and the game is paused during the four comparisons. Re-run `--only=4`: `HUD 文字像素一致 (232/232/232/232)`, PASS 15 items.
 - Remaining optional: per-screen visual polish (P4) on top of the new tokens; no structural blockers left.
 
 ## 8. Decisions taken

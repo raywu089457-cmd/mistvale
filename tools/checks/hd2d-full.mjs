@@ -247,7 +247,8 @@ try {
         rep(r.seaV.lines + r.seaH.lines > 0 && r.seaV.flagged === 0 && r.seaH.flagged === 0, `海面無硬邊色帶 (${s}): 水面段 ${r.seaV.lines + r.seaH.lines} 條, 直 ${r.seaV.flagged} 橫 ${r.seaH.flagged} 條線 ${JSON.stringify(r.seaV.worst || r.seaH.worst || '')}`);
       }
       // UI 文字像素:地名牌(canvas 內、在所有後處理之後)與 HUD(DOM)在 強度 0/100、日/夜 都一致
-      await page.evaluate(() => __mistvaleView.setPitchDeg(32.1, true));
+      // 暫停模擬：HUD 資源數字在遊戲進行中會一直變（採集／消費），會讓 DOM 文字像素數在四組之間自然浮動
+      await page.evaluate(() => { __mistvaleView.setPitchDeg(32.1, true); if (globalThis.__mistvaleGame) globalThis.__mistvaleGame.state.paused = true; });
       const grab = async tag => {
         await page.waitForTimeout(1500);
         const labels = await page.evaluate(() => (globalThis.__mistvaleMapLabels?.().labels || []).filter(l => l.built).slice(0, 12).map(l => [l.x, l.y, l.x + l.w, l.y + l.h]));
@@ -262,7 +263,8 @@ try {
       // 以第一組的地名牌位置量其它組(同一視角,位置相同)
       const rects = sets[0].labels;
       const cols = [];
-      for (const s of sets) { const r = await an(page, s.buf, { t: { type: 'color', rects, c: [244, 236, 214], tol: 5 }, hud: { type: 'color', rects: [[70, 10, 160, 95]], c: [255, 240, 200], tol: 40 } }); cols.push(r); }
+      // HUD sample: inside the opaque resource plate (ui-redesign.css), so the world behind cannot leak into the count
+      for (const s of sets) { const r = await an(page, s.buf, { t: { type: 'color', rects, c: [244, 236, 214], tol: 5 }, hud: { type: 'color', rects: [[80, 16, 156, 100]], c: [255, 240, 200], tol: 40 } }); cols.push(r); }
       const tot = r => r.t.reduce((a, q) => a + q.n, 0), avg = r => { let n = 0, sr = 0; for (const q of r.t) if (q.avg) { n += q.n; sr += q.avg[0] * q.n; } return n ? sr / n : 0; };
       const t0 = tot(cols[0]);
       rep(t0 > 150, `地名牌文字像素在場 (${t0} 個)`);
