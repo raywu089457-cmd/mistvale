@@ -1,0 +1,855 @@
+/* ==========================================================================
+   Mistvale UI Remake — 1. Design Tokens, Typography & Base Components
+   Color language preserved: warm obsidian/charcoal surfaces, antique brass/gold
+   hairlines, parchment ink, olive confirm, amber action, terracotta close,
+   teal merchant, Ark Pixel 12 crisp pixel typography.
+   Zero legacy overrides — single source of truth.
+   ========================================================================== */
+
+@font-face {
+  font-family: 'Ark Pixel 12';
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: block;
+  src: url('media/fonts/ark-pixel-12-zh_tw.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Ark Pixel Mono 12';
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: block;
+  src: url('media/fonts/ark-pixel-12-mono-zh_tw.woff2') format('woff2');
+}
+
+:root {
+  color-scheme: dark;
+
+  /* Typography */
+  --font-ui: 'Ark Pixel 12', 'Microsoft JhengHei', 'PingFang TC', 'Noto Sans TC', sans-serif;
+  --font-num: 'Ark Pixel Mono 12', Consolas, Menlo, 'Microsoft JhengHei', monospace;
+
+  --fs-xs: 12px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-lg: 15px;
+  --fs-num: 16px;
+  --fs-title: 18px;
+  --fs-hero: 24px;
+  --lh-tight: 1.3;
+  --lh-body: 1.5;
+
+  /* Surfaces: 5 warm charcoal/obsidian elevation tiers */
+  --bg-0: #0d0b0a;
+  --bg-1: #14110f;
+  --bg-2: #1f1b18;
+  --bg-3: #2a2520;
+  --bg-4: #352e28;
+  --bg-chrome: rgba(20, 17, 15, 0.94);
+  --bg-chrome-soft: rgba(20, 17, 15, 0.84);
+  --bg-scrim: rgba(8, 6, 5, 0.68);
+  --bg-scrim-light: rgba(8, 6, 5, 0.34);
+
+  /* Borders & antique brass hierarchy */
+  --line-0: #2b2520;
+  --line-1: #3c342d;
+  --line-2: #4e443a;
+  --line-3: #6e5f50;
+  --brass: #c9a14a;
+  --brass-dim: #8b713a;
+  --gold: #e6b43c;
+  --gold-hi: #f5d87e;
+  --sand: #eccf9a;
+
+  /* Parchment Ink */
+  --ink: #f4ecd6;
+  --ink-dim: #c8beaa;
+  --ink-mute: #a99f8c;
+  --ink-dark: #1d1814;
+
+  /* Active tab (iconic Mistvale parchment block) */
+  --tab-on-bg: #d9d2bf;
+  --tab-on-ink: #1e1915;
+  --tab-on-rim: #f7eed3;
+
+  /* Semantic Actions (Mistvale visual vocabulary) */
+  --olive: #586810;
+  --olive-hi: #6b7f16;
+  --olive-lo: #3c480a;
+  --olive-edge: #869c25;
+
+  --amber: #8a6420;
+  --amber-hi: #a47928;
+  --amber-lo: #604413;
+  --amber-edge: #c49539;
+
+  --crimson: #9a3324;
+  --crimson-hi: #b53f2d;
+  --crimson-lo: #6b2217;
+  --crimson-edge: #cf5b47;
+
+  --teal: #2f7a6e;
+  --teal-hi: #3b9587;
+  --teal-lo: #1f554c;
+  --teal-edge: #5cb5a7;
+
+  --lock-bg: #2e2a26;
+  --lock-ink: #847d72;
+
+  /* Status & Feedback */
+  --ok: #8fd16a;
+  --ok-dim: #548a38;
+  --warn: #e0604a;
+  --warn-soft: #ef9a7a;
+  --info: #6aaae0;
+  --gem: #7cc4fa;
+  --bar-hp: #d95645;
+  --bar-sat: #e3a24a;
+  --bar-sta: #78b962;
+  --bar-mood: #5294cf;
+  --bar-exp-a: #98cb62;
+  --bar-exp-b: #5c8a36;
+
+  /* Rarity */
+  --r-normal: #c8bfa8;
+  --r-rare: #6dc485;
+  --r-superior: #5ca9ee;
+  --r-heroic: #bf84f5;
+  --r-legendary: #f5b841;
+
+  /* Dialog (NPC warm parchment contrast) */
+  --dlg-bg: #e7e3d6;
+  --dlg-bg-2: #dad4c2;
+  --dlg-ink: #24201c;
+  --dlg-dim: #5c5347;
+  --dlg-line: #2f2820;
+
+  /* Pixel text outlines & shadows */
+  --outline: 1px 0 0 #000, -1px 0 0 #000, 0 1px 0 #000, 0 -1px 0 #000, 1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000;
+  --icon-outline: drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000) drop-shadow(0 1px 0 #000) drop-shadow(0 -1px 0 #000);
+  --shadow-sm: 0 2px 0 rgba(0, 0, 0, 0.55);
+  --shadow-md: 0 4px 0 rgba(0, 0, 0, 0.6), 0 8px 20px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 6px 0 rgba(0, 0, 0, 0.65), 0 18px 42px rgba(0, 0, 0, 0.62);
+  --bevel: inset 0 1px 0 rgba(255, 244, 214, 0.08);
+  --bevel-gold: inset 0 1px 0 rgba(245, 216, 126, 0.22);
+
+  /* Crisp pixel SVG icons */
+  --ic-x: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23f4ecd6' d='M0 0h2v1h1v1h2V1h1V0h2v2H7v1H6v2h1v1h1v2H6V7H5V6H3v1H2v1H0V6h1V5h1V3H1V2H0z'/%3E%3C/svg%3E");
+  --ic-lock: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 12' shape-rendering='crispEdges'%3E%3Cpath fill='%23a79f90' d='M3 0h4v1h1v1h1v3H8V2H7V1H3v1H2v3H1V2h1V1h1zM0 5h10v7H0z'/%3E%3Cpath fill='%231d1814' d='M4 7h2v3H4z'/%3E%3C/svg%3E");
+  --ic-chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 10' shape-rendering='crispEdges'%3E%3Cpath fill='%23000' d='M0 0h3v1h1v1h1V1h1V0h3v2H8v1H7v1H6v1H3V4H2V3H1V2H0zM0 5h3v1h1v1h1V6h1V5h3v2H8v1H7v1H6v1H3V9H2V8H1V7H0z'/%3E%3Cpath fill='%23e6b43c' d='M1 1h1v1h1v1h1v1h1V3h1V2h1V1h1v1H7v1H6v1H5v1H4V4H3V3H2V2H1zM1 6h1v1h1v1h1v1h1V8h1V7h1V6h1v1H7v1H6v1H5v1H4V9H3V8H2V7H1z'/%3E%3C/svg%3E");
+  --ic-finger: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 14' shape-rendering='crispEdges'%3E%3Cpath fill='%23000' d='M4 0h4v5h2v1h1v1h1v4h-1v2H9v1H3v-1H2v-2H1V8h1V7h2V0z'/%3E%3Cpath fill='%23f5d87e' d='M5 1h2v6h2v1h1v1h1v2h-1v1H9v1H4v-1H3v-1H2V9h1V8h2V1z'/%3E%3C/svg%3E");
+
+  /* Geometry & Breakpoint Metrics */
+  --r-sm: 2px;
+  --r-md: 3px;
+  --r-lg: 4px;
+  --gut: 12px;
+  --top-h: 46px;
+  --dock-h: 64px;
+  --hit: 36px;
+  --ui-scale: 1;
+  --hud-top: 62px;
+  --hud-bottom: 84px;
+
+  /* Z-index layers */
+  --z-world: 0;
+  --z-night: 2;
+  --z-hud: 20;
+  --z-rail: 22;
+  --z-dock: 25;
+  --z-sel: 28;
+  --z-inspector: 32;
+  --z-backdrop: 35;
+  --z-modal: 36;
+  --z-toast: 55;
+  --z-tip: 70;
+  --z-cmdk: 80;
+  --z-title: 90;
+  --z-loading: 100;
+}
+
+@media (max-width: 1023px) {
+  :root {
+    --gut: 10px;
+    --dock-h: 60px;
+    --fs-num: 15px;
+  }
+}
+
+@media (max-width: 760px) {
+  :root {
+    --gut: 8px;
+    --top-h: 96px;
+    --dock-h: 64px;
+    --hit: 44px;
+    --fs-md: 12px;
+    --fs-lg: 14px;
+    --fs-num: 15px;
+    --fs-title: 16px;
+  }
+}
+
+@media (max-height: 520px) {
+  :root {
+    --gut: 8px;
+    --top-h: 44px;
+    --dock-h: 46px;
+    --hit: 40px;
+    --fs-num: 14px;
+  }
+}
+
+/* ── Reset & Document Base ───────────────────────────────────────────────── */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-0);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--fs-md);
+  line-height: var(--lh-body);
+  -webkit-font-smoothing: none;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+canvas#world {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  z-index: var(--z-world);
+}
+
+#screen-grade {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+html.hd2d-grade #screen-grade,
+html.hd2d-grade #rain-tint {
+  display: none !important;
+}
+
+#night-tint {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: var(--z-night);
+  mix-blend-mode: multiply;
+}
+
+button, input, select, textarea {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+button {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+button:disabled,
+button[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
+img, canvas {
+  image-rendering: pixelated;
+}
+
+h1, h2, h3, h4, p, ul, ol, dl, dt, dd {
+  margin: 0;
+  padding: 0;
+}
+
+ul, ol {
+  list-style: none;
+}
+
+.hidden, [hidden] {
+  display: none !important;
+}
+
+.hv-sr,
+#scroll-hint > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  padding: 0;
+  margin: -1px;
+  border: 0;
+}
+
+:is(button, a, [tabindex], input, select, textarea):focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+/* Custom crisp pixel scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: var(--bg-0);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--line-2);
+  border: 1px solid var(--bg-0);
+  border-radius: 1px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--brass-dim);
+}
+
+/* UI scale: scale only upward on large monitors, never below 1 */
+#game-ui {
+  zoom: max(1, var(--ui-scale, 1));
+}
+
+/* ── Inline Pixel Icons ──────────────────────────────────────────────────── */
+.inline-icon,
+[data-icon] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  flex-shrink: 0;
+  image-rendering: pixelated;
+}
+
+.inline-icon > canvas,
+.inline-icon > img,
+[data-icon] > canvas,
+[data-icon] > img {
+  width: 16px;
+  height: 16px;
+  display: block;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.inline-icon[data-icon] > canvas,
+.inline-icon[data-icon] > img {
+  width: 15px;
+  height: 15px;
+}
+
+/* Genuine 32px Pixen icons, 64px Emblems & crisp SVG crosshair for keys not in icons@2x / UI_ICONS */
+:is([data-icon="diff-0"], [data-icon="diff-1"], [data-icon="diff-2"], [data-icon="diff-3"], [data-icon="diff-4"],
+    [data-icon="population"], [data-icon="hp"], [data-icon="satiety"], [data-icon="stamina"], [data-icon="mood"],
+    [data-icon="locate"], [data-icon="board"], [data-icon="trophy"], [data-icon="pouch"], [data-icon="help"],
+    [data-icon="flag"], [data-icon="gift"], [data-icon="torch"], [data-icon="search"], [data-icon="upgrade"],
+    [data-icon="time"], [data-icon="plus"], [data-icon="close"],
+    [data-icon="em-village"], [data-icon="em-meadow"], [data-icon="em-birch"], [data-icon="em-forest"],
+    [data-icon="em-taiga"], [data-icon="em-desert"], [data-icon="em-snow"], [data-icon="em-mountain"],
+    [data-icon="em-dungeon"], [data-icon="em-arena"]) {
+  width: 18px;
+  height: 18px;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+  image-rendering: pixelated;
+}
+:is([data-icon="diff-0"], [data-icon="diff-1"], [data-icon="diff-2"], [data-icon="diff-3"], [data-icon="diff-4"],
+    [data-icon="population"], [data-icon="hp"], [data-icon="satiety"], [data-icon="stamina"], [data-icon="mood"],
+    [data-icon="locate"], [data-icon="board"], [data-icon="trophy"], [data-icon="pouch"], [data-icon="help"],
+    [data-icon="flag"], [data-icon="gift"], [data-icon="torch"], [data-icon="search"], [data-icon="upgrade"],
+    [data-icon="time"], [data-icon="plus"], [data-icon="close"],
+    [data-icon="em-village"], [data-icon="em-meadow"], [data-icon="em-birch"], [data-icon="em-forest"],
+    [data-icon="em-taiga"], [data-icon="em-desert"], [data-icon="em-snow"], [data-icon="em-mountain"],
+    [data-icon="em-dungeon"], [data-icon="em-arena"]) > :is(canvas, img) {
+  display: none !important;
+}
+
+[data-icon="diff-0"] { background-image: var(--ui-px-ic-diff-0); }
+[data-icon="diff-1"] { background-image: var(--ui-px-ic-diff-1); }
+[data-icon="diff-2"] { background-image: var(--ui-px-ic-diff-2); }
+[data-icon="diff-3"] { background-image: var(--ui-px-ic-diff-3); }
+[data-icon="diff-4"] { background-image: var(--ui-px-ic-diff-4); }
+[data-icon="population"] { background-image: var(--ui-px-ic-population); }
+[data-icon="hp"] { background-image: var(--ui-px-ic-hp); }
+[data-icon="satiety"] { background-image: var(--ui-px-ic-satiety); }
+[data-icon="stamina"] { background-image: var(--ui-px-ic-stamina); }
+[data-icon="mood"] { background-image: var(--ui-px-ic-mood); }
+[data-icon="board"] { background-image: var(--ui-px-ic-board); }
+[data-icon="trophy"] { background-image: var(--ui-px-ic-trophy); }
+[data-icon="pouch"] { background-image: var(--ui-px-ic-pouch); }
+[data-icon="help"] { background-image: var(--ui-px-ic-help); }
+[data-icon="flag"] { background-image: var(--ui-px-ic-flag); }
+[data-icon="gift"] { background-image: var(--ui-px-ic-gift); }
+[data-icon="torch"] { background-image: var(--ui-px-ic-torch); }
+[data-icon="search"] { background-image: var(--ui-px-ic-search); }
+[data-icon="upgrade"] { background-image: var(--ui-px-ic-upgrade); }
+[data-icon="time"] { background-image: var(--ui-px-ic-time); }
+[data-icon="plus"] { background-image: var(--ui-px-ic-plus); }
+[data-icon="close"] { background-image: var(--ui-px-ic-close); }
+[data-icon="em-village"] { background-image: var(--ui-px-em-village); }
+[data-icon="em-meadow"] { background-image: var(--ui-px-em-meadow); }
+[data-icon="em-birch"] { background-image: var(--ui-px-em-birch); }
+[data-icon="em-forest"] { background-image: var(--ui-px-em-forest); }
+[data-icon="em-taiga"] { background-image: var(--ui-px-em-taiga); }
+[data-icon="em-desert"] { background-image: var(--ui-px-em-desert); }
+[data-icon="em-snow"] { background-image: var(--ui-px-em-snow); }
+[data-icon="em-mountain"] { background-image: var(--ui-px-em-mountain); }
+[data-icon="em-dungeon"] { background-image: var(--ui-px-em-dungeon); }
+[data-icon="em-arena"] { background-image: var(--ui-px-em-arena); }
+[data-icon="locate"] {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' shape-rendering='crispEdges'%3E%3Cpolygon fill='%23302c29' points='8,3 16,3 21,8 21,16 16,21 8,21 3,16 3,8'/%3E%3Cpolygon fill='%23fff0bf' points='9,5 15,5 19,9 19,15 15,19 9,19 5,15 5,9'/%3E%3Cpolygon fill='%23302c29' points='10,7 14,7 17,10 17,14 14,17 10,17 7,14 7,10'/%3E%3Cpath fill='%23302c29' d='M10 0h4v7h-4zM10 17h4v7h-4zM0 10h7v4H0zM17 10h7v4h-7z'/%3E%3Cpath fill='%23fff0bf' d='M11 1h2v6h-2zM11 17h2v6h-2zM1 11h6v2H1zM17 11h6v2h-6z'/%3E%3Crect x='10' y='10' width='4' height='4' fill='%23e8b84e'/%3E%3Crect x='11' y='11' width='2' height='2' fill='%23fff6d0'/%3E%3C/svg%3E");
+}
+
+.gico {
+  width: 32px;
+  height: 32px;
+  display: block;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+/* ── Rarity Color Utility ────────────────────────────────────────────────── */
+[data-grade="normal"], [data-grade="common"] { color: var(--r-normal); }
+[data-grade="rare"], [data-grade="uncommon"] { color: var(--r-rare); }
+[data-grade="superior"] { color: var(--r-superior); }
+[data-grade="heroic"] { color: var(--r-heroic); }
+[data-grade="legendary"], [data-grade="mythic"] { color: var(--r-legendary); }
+
+/* ── Semantic Tactile Pixel Button System ────────────────────────────────── */
+.pixel-button,
+.hv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--hit);
+  padding: 6px 14px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-3);
+  background: var(--bg-3);
+  color: var(--ink);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  box-shadow: var(--bevel), var(--shadow-sm);
+  transition: background-color 110ms ease, border-color 110ms ease, transform 70ms ease;
+}
+
+.pixel-button:hover:not(:disabled):not([aria-disabled="true"]),
+.hv-btn:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--bg-4);
+  border-color: var(--brass);
+  color: var(--gold-hi);
+}
+
+.pixel-button:active:not(:disabled):not([aria-disabled="true"]),
+.hv-btn:active:not(:disabled):not([aria-disabled="true"]) {
+  transform: translateY(1px);
+  box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.35);
+}
+
+/* Gold / Amber Action (list craft, buy, secondary positive) */
+.pixel-button[data-zbr="gold"],
+.pixel-button[data-zb="gold"],
+.hv-btn[data-zbr="gold"],
+.hv-btn[data-zb="gold"],
+.pixel-button.hv-sec {
+  background: var(--amber);
+  border-color: #0b0907;
+  color: #fffaf0;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.65);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.28), inset 0 -2px 0 rgba(0, 0, 0, 0.28), 0 2px 0 #090706;
+}
+.pixel-button[data-zbr="gold"]:hover:not(:disabled):not([aria-disabled="true"]),
+.pixel-button[data-zb="gold"]:hover:not(:disabled):not([aria-disabled="true"]),
+.hv-btn[data-zbr="gold"]:hover:not(:disabled):not([aria-disabled="true"]),
+.hv-btn[data-zb="gold"]:hover:not(:disabled):not([aria-disabled="true"]),
+.pixel-button.hv-sec:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--amber-hi);
+  border-color: #0b0907;
+  color: #fff;
+}
+
+/* Olive Primary Confirm / Upgrade / Deploy / Recruit */
+.pixel-button[data-zbr="olive"],
+.pixel-button[data-zb="olive"],
+.hv-btn[data-zbr="olive"],
+.hv-btn[data-zb="olive"],
+.pixel-button.gold:not([aria-pressed]):not([data-zbr="gold"]):not([data-zb="gold"]):not([data-zbr="red"]):not([data-zbr="teal"]),
+.hv-btn.primary:not(.merchant-btn):not([data-zbr="red"]):not([data-zb="red"]) {
+  background: var(--olive);
+  border-color: #0b0907;
+  color: #f9f7ea;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.65);
+  box-shadow: inset 0 1px 0 rgba(220, 245, 140, 0.25), inset 0 -2px 0 rgba(0, 0, 0, 0.3), 0 2px 0 #090706;
+}
+.pixel-button[data-zbr="olive"]:hover:not(:disabled):not([aria-disabled="true"]),
+.pixel-button[data-zb="olive"]:hover:not(:disabled):not([aria-disabled="true"]),
+.hv-btn[data-zbr="olive"]:hover:not(:disabled):not([aria-disabled="true"]),
+.hv-btn[data-zb="olive"]:hover:not(:disabled):not([aria-disabled="true"]),
+.pixel-button.gold:not([aria-pressed]):not([data-zbr="gold"]):not([data-zb="gold"]):not([data-zbr="red"]):not([data-zbr="teal"]):hover:not(:disabled):not([aria-disabled="true"]),
+.hv-btn.primary:not(.merchant-btn):not([data-zbr="red"]):not([data-zb="red"]):hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--olive-hi);
+  border-color: #0b0907;
+  color: #fff;
+}
+
+/* Terracotta Crimson Close / Cancel / Danger */
+.pixel-button[data-zbr="red"],
+.pixel-button[data-zb="red"],
+.hv-btn[data-zbr="red"],
+.hv-btn[data-zb="red"],
+.hv-btn.cancel,
+.pixel-button.z1-close {
+  background: var(--crimson);
+  border-color: #0b0907;
+  color: #fff6f2;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.65);
+  box-shadow: inset 0 1px 0 rgba(255, 195, 180, 0.24), inset 0 -2px 0 rgba(0, 0, 0, 0.3), 0 2px 0 #090706;
+}
+.pixel-button[data-zbr="red"]:hover:not(:disabled):not([aria-disabled="true"]),
+.pixel-button[data-zb="red"]:hover:not(:disabled):not([aria-disabled="true"]),
+.hv-btn[data-zbr="red"]:hover:not(:disabled):not([aria-disabled="true"]),
+.hv-btn[data-zb="red"]:hover:not(:disabled):not([aria-disabled="true"]),
+.hv-btn.cancel:hover:not(:disabled):not([aria-disabled="true"]),
+.pixel-button.z1-close:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--crimson-hi);
+  border-color: #0b0907;
+  color: #fff;
+}
+
+/* Outlined Danger (e.g. Reset Save) */
+.pixel-button.danger:not([data-zbr="red"]):not([data-zb="red"]) {
+  background: rgba(154, 51, 36, 0.16);
+  border-color: var(--warn);
+  color: #ff9c8a;
+  box-shadow: none;
+  text-shadow: none;
+}
+.pixel-button.danger:not([data-zbr="red"]):not([data-zb="red"]):hover:not(:disabled) {
+  background: var(--crimson);
+  color: #fff;
+}
+
+/* Merchant Teal Quick-Buy */
+.pixel-button[data-zbr="teal"],
+.pixel-button[data-zb="teal"],
+.hv-btn.merchant-btn,
+.pixel-button.merchant-btn {
+  background: var(--teal);
+  border-color: #0b0907;
+  color: #eefcf9;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.65);
+  box-shadow: inset 0 1px 0 rgba(170, 240, 228, 0.28), inset 0 -2px 0 rgba(0, 0, 0, 0.3), 0 2px 0 #090706;
+}
+.pixel-button[data-zbr="teal"]:hover:not(:disabled):not([aria-disabled="true"]),
+.pixel-button[data-zb="teal"]:hover:not(:disabled):not([aria-disabled="true"]),
+.hv-btn.merchant-btn:hover:not(:disabled):not([aria-disabled="true"]),
+.pixel-button.merchant-btn:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--teal-hi);
+  border-color: #0b0907;
+  color: #fff;
+}
+.merchant-btn small {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+  opacity: 0.95;
+}
+.merchant-btn small .inline-icon > :is(canvas, img) {
+  width: 13px;
+  height: 13px;
+}
+
+/* Quiet / Ghost */
+.pixel-button.quiet,
+.pixel-button[data-zbr="ghost"],
+.pixel-button[data-zb="ghost"] {
+  background: var(--bg-3);
+  border-color: var(--line-2);
+  color: var(--ink);
+  text-shadow: none;
+  box-shadow: var(--bevel), 0 1px 0 rgba(0, 0, 0, 0.45);
+}
+.pixel-button.quiet:hover:not(:disabled):not([aria-disabled="true"]),
+.pixel-button[data-zbr="ghost"]:hover:not(:disabled):not([aria-disabled="true"]),
+.pixel-button[data-zb="ghost"]:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--bg-4);
+  border-color: var(--line-3);
+  color: var(--gold-hi);
+}
+
+/* Segmented / Pressed Toggle Buttons */
+.pixel-button[aria-pressed] {
+  background: var(--bg-2);
+  border-color: var(--line-2);
+  color: var(--ink-dim);
+  text-shadow: none;
+  box-shadow: none;
+}
+.pixel-button[aria-pressed]:hover:not(:disabled):not([aria-pressed="true"]) {
+  background: var(--bg-3);
+  border-color: var(--line-3);
+  color: var(--ink);
+}
+.pixel-button[aria-pressed="true"] {
+  background: var(--tab-on-bg);
+  border-color: var(--tab-on-rim);
+  color: var(--tab-on-ink);
+  text-shadow: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+/* Disabled / Locked State */
+.pixel-button:disabled,
+.pixel-button[aria-disabled="true"],
+.hv-btn:disabled,
+.hv-btn.locked,
+.hv-btn[aria-disabled="true"] {
+  background: var(--lock-bg) !important;
+  border-color: var(--line-1) !important;
+  color: var(--lock-ink) !important;
+  text-shadow: none !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+}
+
+.hv-lock {
+  display: inline-block;
+  width: 10px;
+  height: 12px;
+  vertical-align: -1px;
+  background: var(--ic-lock) center / 10px 12px no-repeat;
+  flex-shrink: 0;
+}
+
+/* Shared Status Colors & Utility Chips */
+.ok { color: var(--ok); }
+.no, .short, .over { color: var(--warn); }
+.warn { color: var(--amber-edge); }
+.dim { color: var(--ink-mute); }
+
+.cost,
+.z2b-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+}
+
+.cost > span,
+.cost-chip,
+.hv-cost {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: var(--font-num);
+  font-size: 12px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.cost-chip {
+  padding: 2px 6px;
+  background: var(--bg-0);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-sm);
+}
+.cost-chip .nm {
+  font-family: var(--font-ui);
+  color: var(--ink-dim);
+}
+.cost-chip i {
+  font-style: normal;
+  color: var(--ink-mute);
+}
+.cost-chip.short,
+.hv-cost.short,
+.cost > span.short {
+  color: var(--warn-soft);
+  border-color: rgba(224, 96, 74, 0.5);
+}
+.cost-chip.short b,
+.hv-cost.short b {
+  color: var(--warn);
+}
+
+/* Shared Progress Bar */
+.progress {
+  position: relative;
+  height: 18px;
+  background: var(--bg-0);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+}
+.progress > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: linear-gradient(180deg, var(--bar-exp-a), var(--bar-exp-b));
+  transition: width 160ms ease;
+}
+.progress.red > span {
+  background: linear-gradient(180deg, #e0614f, #9c2b20);
+}
+.progress > b {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  font-family: var(--font-num);
+  font-size: 12px;
+  color: #fff;
+  text-shadow: var(--outline);
+}
+
+/* Empty State */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 28px 16px;
+  text-align: center;
+  background: var(--bg-2);
+  border: 1px dashed var(--line-2);
+  border-radius: var(--r-md);
+}
+.empty-state b {
+  color: var(--ink);
+  font-size: var(--fs-lg);
+}
+.empty-state small {
+  color: var(--ink-dim);
+  font-size: var(--fs-sm);
+}
+
+/* Shared Inset / Hint / Summary Strips */
+.hv-sumline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 8px 12px;
+  background: var(--bg-2);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
+  color: var(--ink-dim);
+}
+.hv-sumline b {
+  color: var(--ink);
+  font-family: var(--font-num);
+}
+
+.hv-note {
+  padding: 8px 12px;
+  background: rgba(230, 180, 60, 0.08);
+  border: 1px solid rgba(201, 161, 74, 0.35);
+  border-left: 3px solid var(--gold);
+  border-radius: var(--r-sm);
+  color: var(--ink-dim);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+.z1-inset,
+.z1-box {
+  padding: 10px 12px;
+  background: var(--bg-0);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  color: var(--ink);
+}
+
+.z1-hint {
+  position: relative;
+  padding: 10px 12px;
+  background: var(--bg-2);
+  border: 1px solid var(--line-2);
+  border-left: 3px solid var(--brass);
+  border-radius: var(--r-sm);
+  color: var(--ink-dim);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+/* Mouse-only crisp hover tooltip for HUD [data-tip] (non-JSON plain strings) */
+@media (hover: hover) and (pointer: fine) {
+  #topbar [data-tip],
+  #bottom-bar [data-tip],
+  .hv-rail [data-tip],
+  #hd2d-cam [data-tip] {
+    position: relative;
+  }
+  :is(#topbar, #bottom-bar, .hv-rail, #hd2d-cam) [data-tip]:hover::after,
+  :is(#topbar, #bottom-bar, .hv-rail, #hd2d-cam) [data-tip]:focus-visible::after {
+    content: attr(data-tip);
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 240px;
+    padding: 4px 8px;
+    z-index: var(--z-tip);
+    pointer-events: none;
+    background: var(--bg-1);
+    border: 1px solid var(--brass-dim);
+    border-radius: var(--r-sm);
+    color: var(--ink);
+    font: 500 12px/1.35 var(--font-ui);
+    text-shadow: none;
+    white-space: nowrap;
+    box-shadow: var(--shadow-sm);
+  }
+  #topbar .hv-tr [data-tip]:hover::after,
+  #topbar .hv-tr [data-tip]:focus-visible::after {
+    left: auto;
+    right: 0;
+    transform: none;
+  }
+  #bottom-bar [data-tip]:hover::after,
+  #bottom-bar [data-tip]:focus-visible::after {
+    top: auto;
+    bottom: calc(100% + 8px);
+  }
+  :is(.hv-rail, #hd2d-cam) [data-tip]:hover::after,
+  :is(.hv-rail, #hd2d-cam) [data-tip]:focus-visible::after {
+    top: 50%;
+    left: auto;
+    right: calc(100% + 8px);
+    transform: translateY(-50%);
+  }
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

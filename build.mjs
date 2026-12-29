@@ -40,16 +40,10 @@ async function media(absPath,name){
 }
 const ui=await build({entryPoints:[path.join(root,'src/pixel-ui.js')],bundle:true,minify:true,write:false,format:'iife',target:'es2020',legalComments:'eof'});
 let html=await fs.readFile(path.join(root,'src/pixel-index.html'),'utf8');
-let css=await fs.readFile(path.join(root,'src/pixel-style.css'),'utf8');
- try { css += '\n' + await fs.readFile(path.join(root,'src/ui-kit.css'),'utf8'); } catch {}
- try { css += '\n' + await fs.readFile(path.join(root,'src/ui-kit-extra.css'),'utf8'); } catch {}
- try { css += '\n' + await fs.readFile(path.join(root,'src/ui-tone.css'),'utf8'); } catch {}
-try { css += '\n' + await fs.readFile(path.join(root,'src/ui-motion.css'),'utf8'); } catch {}
- try { css += '\n' + await fs.readFile(path.join(root,'src/ui-grain.css'),'utf8'); } catch {}
- // 2026-11-11 獵魔村風格(docs/research/UI-REF-HUNTER-VILLAGE-2026-11-11.md):最後載入,蓋過前面所有主題層
- try { css += '\n' + await fs.readFile(path.join(root,'src/ui-hv.css'),'utf8'); } catch {}
- // 2026-12 UI redesign (docs/ui/UI-REDESIGN-PLAN.md): loaded last, after ui-hv.css
- try { css += '\n' + await fs.readFile(path.join(root,'src/ui-redesign.css'),'utf8'); } catch {}
+// Unified Mistvale UI Remake stylesheet stack (replaces legacy 8-layer CSS overrides)
+let css = await fs.readFile(path.join(root,'src/ui-remake-tokens.css'),'utf8');
+css += '\n' + await fs.readFile(path.join(root,'src/ui-remake-shell.css'),'utf8');
+css += '\n' + await fs.readFile(path.join(root,'src/ui-remake-screens.css'),'utf8');
 css=css.replace("@import url('');",'');
 let assetScript='';
 const put=(key,value)=>assetScript+=`window.PIXEL_ASSETS=window.PIXEL_ASSETS||{};window.PIXEL_ASSETS.${key}=${value};`;

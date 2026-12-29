@@ -263,8 +263,12 @@ try {
       // 以第一組的地名牌位置量其它組(同一視角,位置相同)
       const rects = sets[0].labels;
       const cols = [];
-      // HUD sample: inside the opaque resource plate (ui-redesign.css), so the world behind cannot leak into the count
-      for (const s of sets) { const r = await an(page, s.buf, { t: { type: 'color', rects, c: [244, 236, 214], tol: 5 }, hud: { type: 'color', rects: [[80, 16, 156, 100]], c: [255, 240, 200], tol: 40 } }); cols.push(r); }
+      // HUD sample: inside the opaque top resource plate, so the world behind cannot leak into the count
+      const hudRect = await page.evaluate(() => {
+        const r = document.querySelector('#topbar .treasury')?.getBoundingClientRect();
+        return r && r.width > 20 && r.height > 12 ? [Math.round(r.left + 4), Math.round(r.top + 4), Math.round(r.right - 4), Math.round(r.bottom - 4)] : [80, 16, 156, 100];
+      });
+      for (const s of sets) { const r = await an(page, s.buf, { t: { type: 'color', rects, c: [244, 236, 214], tol: 5 }, hud: { type: 'color', rects: [hudRect], c: [255, 240, 200], tol: 40 } }); cols.push(r); }
       const tot = r => r.t.reduce((a, q) => a + q.n, 0), avg = r => { let n = 0, sr = 0; for (const q of r.t) if (q.avg) { n += q.n; sr += q.avg[0] * q.n; } return n ? sr / n : 0; };
       const t0 = tot(cols[0]);
       rep(t0 > 150, `地名牌文字像素在場 (${t0} 個)`);

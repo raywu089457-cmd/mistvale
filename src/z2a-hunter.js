@@ -72,7 +72,8 @@ function infoPanel(h,cls,r){const dps=h.attack/attackInterval(h),tr=C.TRAITS.fin
   +`<p class="z2-train z1-hint">${trainHint(h)}</p>`+dismissRow(h);}
 // 2026-11-18 送別:資訊頁最底下一顆不顯眼的鈕(名額滿時讓位給更好的旅人)。能不能送別讀 game.dismissCheck(跟 dismissHunter 同一組條件);按了先跳確認框。
 function dismissRow(h){const c=C.game().dismissCheck?.(h.id);if(!c)return '';
- return `<div class="z2-dismiss"><button type="button" class="pixel-button quiet z2-dismiss-btn" data-action="dismissHunter" data-id="${h.id}" data-zb="ghost"${c.ok?'':' disabled aria-disabled="true"'} aria-label="送別 ${C.esc(h.name)}">送別</button><small class="z2-dismiss-why">${c.ok?'讓這位獵人離開村莊，空出一個名額':`<span class="no">${C.esc(c.why)}</span>`}</small></div>`;}
+ const canPilot=h.hp>0&&h.task!=='dungeon'&&h.task!=='arena';
+ return `<div class="z2-dismiss"><button type="button" class="pixel-button z2-pilot-btn" data-action="pilotHero" data-id="${h.id}" data-zb="gold"${canPilot?'':' disabled aria-disabled="true"'} aria-label="直接操控 ${C.esc(h.name)}">直接操控</button><button type="button" class="pixel-button quiet z2-dismiss-btn" data-action="dismissHunter" data-id="${h.id}" data-zb="ghost"${c.ok?'':' disabled aria-disabled="true"'} aria-label="送別 ${C.esc(h.name)}">送別</button><small class="z2-dismiss-why">${c.ok?'可親自操控或送別空出名額':`<span class="no">${C.esc(c.why)}</span>`}</small></div>`;}
 
 // 修煉的條件文字(給資訊頁底部,不夠時說明原因):與 game.train 的檢查同一組
 function trainState(h){const s=C.game().state;
