@@ -1,0 +1,509 @@
+{
+  "format": 1,
+  "title": "Mistvale (暮影村)",
+  "kind": "game",
+  "pitch": "You are the village chief of a pixel town. Hire hunters, let them hunt for you, turn what they bring back into meals, gear and stronger hunters, and rebuild the village until one hunter is ready to be reborn.",
+  "players": {
+    "who": "Busy players who leave an idle village running and check back in the evening",
+    "min": 1,
+    "max": 1
+  },
+  "session": "A few minutes in the evening: collect loot, trade, cook, craft, upgrade, send a dungeon party",
+  "lasts": 24,
+  "drives": {
+    "accomplishment": 7,
+    "ownership": 6,
+    "unpredictability": 5,
+    "meaning": 3
+  },
+  "resources": [
+    {
+      "id": "gold",
+      "name": "Village gold",
+      "kind": "spend",
+      "start": 500
+    },
+    {
+      "id": "material",
+      "name": "Loot materials",
+      "kind": "spend",
+      "start": 20
+    },
+    {
+      "id": "product",
+      "name": "Meals and supplies",
+      "kind": "spend",
+      "start": 0
+    },
+    {
+      "id": "gear",
+      "name": "Forged gear",
+      "kind": "spend",
+      "start": 0
+    },
+    {
+      "id": "building",
+      "name": "Building levels",
+      "kind": "progress",
+      "start": 1
+    },
+    {
+      "id": "skill",
+      "name": "Skill and weapon upgrades",
+      "kind": "progress",
+      "start": 0
+    },
+    {
+      "id": "power",
+      "name": "Strongest hunter level",
+      "kind": "progress",
+      "start": 1
+    },
+    {
+      "id": "floor",
+      "name": "Dungeon best floor",
+      "kind": "progress",
+      "start": 0
+    },
+    {
+      "id": "gem",
+      "name": "Gems",
+      "kind": "spend",
+      "start": 0
+    },
+    {
+      "id": "chapter",
+      "name": "Quest chapters done",
+      "kind": "progress",
+      "start": 1
+    },
+    {
+      "id": "bonus",
+      "name": "Permanent rebirth bonus",
+      "kind": "progress",
+      "start": 1
+    }
+  ],
+  "actions": [
+    {
+      "id": "hunt",
+      "name": "Hunters hunt on their own",
+      "does": "The hunters in the field fight monsters and drag the loot home.",
+      "gains": {
+        "material": {
+          "amount": [
+            2,
+            5
+          ]
+        },
+        "gold": {
+          "amount": [
+            15,
+            40
+          ]
+        },
+        "power": {
+          "amount": 1,
+          "per": "bonus",
+          "chance": 0.5
+        }
+      },
+      "risk": {
+        "chance": 0.1,
+        "lose": {
+          "gold": 10
+        }
+      },
+      "feedback": "Loot drops pop out of each monster and the hunter walks it back to the village.",
+      "cards": [
+        "caretaker",
+        "visible-progress"
+      ],
+      "choice": "Leave the hunters in the safe forest, or push them into a harder zone for more loot and more risk."
+    },
+    {
+      "id": "trade",
+      "name": "Buy loot at the trading post",
+      "does": "Post a buying order so hunters sell their loot to the village.",
+      "costs": {
+        "gold": 30
+      },
+      "gains": {
+        "material": 6
+      },
+      "choice": "Gold now or materials now, whichever the village is short of.",
+      "feedback": "The trading post board flips to the new order.",
+      "cards": [
+        "many-routes"
+      ]
+    },
+    {
+      "id": "cook",
+      "name": "Cook meals",
+      "does": "Turn materials into meals at the restaurant.",
+      "costs": {
+        "material": 3
+      },
+      "gains": {
+        "product": 2
+      },
+      "feedback": "The kitchen window lights up and hungry hunters queue."
+    },
+    {
+      "id": "sell-supplies",
+      "name": "Hunters buy supplies",
+      "does": "Hungry, tired or hurt hunters buy what they need and pay the village.",
+      "costs": {
+        "product": 1
+      },
+      "gains": {
+        "gold": 50,
+        "power": {
+          "amount": 1,
+          "chance": 0.3
+        }
+      },
+      "feedback": "Coins land in the village chest and the hunter goes back out happier.",
+      "cards": [
+        "visible-progress"
+      ]
+    },
+    {
+      "id": "forge",
+      "name": "Forge gear",
+      "does": "Spend materials and gold to forge a weapon or armour for the shop.",
+      "costs": {
+        "gold": 25,
+        "material": 4
+      },
+      "gains": {
+        "gear": 1
+      },
+      "feedback": "The anvil rings and a new item appears on the shop shelf."
+    },
+    {
+      "id": "sell-gear",
+      "name": "Hunters buy gear",
+      "does": "A hunter buys the forged gear and becomes a little stronger.",
+      "costs": {
+        "gear": 1
+      },
+      "gains": {
+        "gold": 70,
+        "power": 1
+      },
+      "choice": "Sell the sword for gold, or keep it for a hunter who is close to the next level.",
+      "feedback": "The hunter equips it on the spot and hits harder in the next fight.",
+      "cards": [
+        "visible-progress"
+      ]
+    },
+    {
+      "id": "upgrade",
+      "name": "Upgrade a building",
+      "does": "Spend gold and materials to raise one building one level. The hall caps the rest.",
+      "costs": {
+        "gold": {
+          "amount": 90,
+          "per": "building"
+        },
+        "material": {
+          "amount": 6,
+          "per": "building"
+        }
+      },
+      "gains": {
+        "building": 1,
+        "chapter": {
+          "amount": 1,
+          "chance": 0.15
+        }
+      },
+      "choice": "Raise the restaurant so hunters eat better, or the hall so everything else can go higher.",
+      "feedback": "Scaffolding goes up, the roof pops a level higher, and a quest chapter may tick over.",
+      "cards": [
+        "home-base"
+      ],
+      "needs": {
+        "chapter": 2
+      }
+    },
+    {
+      "id": "train",
+      "name": "Train and enhance",
+      "does": "Pay gold to train a hunter, teach a skill or enhance a weapon.",
+      "costs": {
+        "gold": 60
+      },
+      "gains": {
+        "skill": 1,
+        "power": {
+          "amount": 1,
+          "chance": 0.4
+        }
+      },
+      "choice": "Spend on one hunter who is close to rebirth, or spread it across the roster.",
+      "feedback": "A skill level ticks up and the hunter tries the new move in the yard.",
+      "cards": [
+        "mastery-marks"
+      ]
+    },
+    {
+      "id": "dungeon",
+      "name": "Send a dungeon party",
+      "does": "Send three hunters into the dungeon to push one floor deeper.",
+      "costs": {
+        "product": 1
+      },
+      "gains": {
+        "floor": [
+          1,
+          2
+        ],
+        "gem": {
+          "amount": 1,
+          "chance": 0.25
+        },
+        "material": {
+          "amount": [
+            3,
+            6
+          ]
+        }
+      },
+      "risk": {
+        "chance": 0.2,
+        "lose": {
+          "product": 1
+        }
+      },
+      "choice": "Push one more floor with tired hunters, or pull them out and heal first.",
+      "feedback": "The party disappears through the door and comes back with a chest.",
+      "cards": [
+        "rising-challenge",
+        "big-test"
+      ],
+      "needs": {
+        "skill": 3
+      }
+    },
+    {
+      "id": "claim-quest",
+      "name": "Claim a quest chapter",
+      "does": "Turn in a finished quest at the bounty board and collect the reward.",
+      "gains": {
+        "chapter": 1,
+        "gold": 300,
+        "material": 20
+      },
+      "feedback": "The chapter stamp lands with a thud and the reward pours into the chest.",
+      "cards": [
+        "visible-progress",
+        "first-win"
+      ]
+    },
+    {
+      "id": "rebirth",
+      "name": "Rebirth a Lv.100 hunter",
+      "does": "At the sanctuary, reset a Lv.100 hunter back to Lv.1 and keep a permanent bonus.",
+      "needs": {
+        "power": 100,
+        "floor": 15
+      },
+      "costs": {
+        "power": 100,
+        "gem": 3
+      },
+      "gains": {
+        "bonus": 1
+      },
+      "choice": "Reset your strongest hunter now, or push the dungeon a little further first.",
+      "feedback": "Light pours out of the sanctuary and the hunter starts again, stronger than before.",
+      "cards": [
+        "starter-gift"
+      ]
+    }
+  ],
+  "loops": [
+    {
+      "id": "field-tier",
+      "name": "A round of hunting",
+      "scale": "moment",
+      "steps": [
+        "hunt"
+      ],
+      "repeat": 8
+    },
+    {
+      "id": "evening",
+      "name": "One evening in the village",
+      "scale": "session",
+      "steps": [
+        "field-tier",
+        "trade?",
+        "cook?",
+        "sell-supplies?",
+        "forge?",
+        "sell-gear?",
+        "train?",
+        "upgrade?",
+        "dungeon?",
+        "claim-quest?",
+        "rebirth?"
+      ]
+    },
+    {
+      "id": "rebirth-cycle",
+      "name": "A hunter's whole life",
+      "scale": "long",
+      "steps": [
+        "rebirth?"
+      ],
+      "repeat": 1
+    }
+  ],
+  "rules": [
+    {
+      "id": "setup",
+      "type": "setup",
+      "text": "The village starts with gold, seven hunters and a hall. Everything else is built from here."
+    },
+    {
+      "id": "order",
+      "type": "turn",
+      "text": "Hunters {hunt} without the player. The player only steps in to trade, cook, forge, upgrade and send the dungeon party."
+    },
+    {
+      "id": "hall-cap",
+      "type": "limit",
+      "text": "No building can go higher than the hall level, so the hall has to grow first."
+    },
+    {
+      "id": "offline",
+      "type": "care",
+      "text": "Away from the game, the village keeps hunting for up to 8 hours and the game says so when you return. Nothing is lost while you are gone."
+    },
+    {
+      "id": "first-prestige",
+      "type": "win",
+      "text": "When one hunter reaches Lv.100 and is reborn at the sanctuary for the first time, the first life of the village is complete.",
+      "when": {
+        "bonus": 2
+      },
+      "ends": "session"
+    },
+    {
+      "id": "chapters",
+      "type": "score",
+      "text": "The 22 quest chapters mark the road from first recruit to first rebirth."
+    }
+  ],
+  "journey": {
+    "discovery": {
+      "goal": "The first evening, a hunter brings back loot and the chest fills up.",
+      "cards": [
+        "caretaker",
+        "first-win"
+      ]
+    },
+    "onboarding": {
+      "goal": "By the third evening the player can cook, sell, forge and upgrade without being told.",
+      "cards": [
+        "visible-progress",
+        "many-routes"
+      ]
+    },
+    "scaffolding": {
+      "goal": "Mid-game the player chooses which hunter to push toward Lv.100 and how deep the dungeon goes.",
+      "cards": [
+        "rising-challenge",
+        "mastery-marks",
+        "home-base"
+      ]
+    },
+    "endgame": {
+      "goal": "The first rebirth resets one hunter but keeps a permanent bonus, and the next cycle starts faster.",
+      "cards": [
+        "starter-gift"
+      ]
+    }
+  },
+  "tests": [
+    {
+      "id": "regular-chief",
+      "name": "Plays every evening, does every optional step",
+      "expect": [
+        {
+          "of": "first-prestige",
+          "share": [
+            0.3,
+            0.99
+          ],
+          "first": [
+            12,
+            26
+          ]
+        },
+        {
+          "of": "chapter",
+          "amount": [
+            10,
+            22
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tired-chief",
+      "name": "Someone who skips the optional village chores one evening in three",
+      "player": {
+        "skips": 0.33
+      },
+      "expect": [
+        {
+          "of": "first-prestige",
+          "share": [
+            0.2,
+            0.9
+          ]
+        },
+        {
+          "of": "power",
+          "amount": [
+            20,
+            400
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cheap-hall",
+      "name": "What if the village started with only 100 gold instead of 500?",
+      "change": {
+        "gold.start": 100
+      },
+      "expect": [
+        {
+          "of": "first-prestige",
+          "share": [
+            0.5,
+            1
+          ]
+        },
+        {
+          "of": "chapter",
+          "amount": [
+            10,
+            22
+          ]
+        }
+      ]
+    }
+  ],
+  "accept": [
+    {
+      "check": "reward-heavy",
+      "because": "The core loop is a cosy idle game; the reward is the village visibly growing, not novelty. The player-facing choices sit in the evening loop (trade, forge, dungeon, rebirth)."
+    }
+  ]
+}
