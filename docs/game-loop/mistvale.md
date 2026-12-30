@@ -9,7 +9,7 @@ You are the village chief of a pixel town. Hire hunters, let them hunt for you, 
 ## Loops
 
 - **A round of hunting** (moment to moment): Hunters hunt on their own → again
-- **One evening in the village** (one session): A round of hunting ×8 → Buy loot at the trading post (if possible) → Cook meals (if possible) → Hunters buy supplies (if possible) → Forge gear (if possible) → Hunters buy gear (if possible) → Train and enhance (if possible) → Upgrade a building (if possible) → Send a dungeon party (if possible) → Claim a quest chapter (if possible) → Rebirth a Lv.100 hunter (if possible) → again
+- **One evening in the village** (one session): A round of hunting ×8 → Buy loot at the trading post (if possible) → Cook meals (if possible) → Hunters buy supplies (if possible) → Forge gear (if possible) → Hunters buy gear (if possible) → Promote a hunter rarity (if possible) → Train and enhance (if possible) → Upgrade a building (if possible) → Send a dungeon party (if possible) → Enter the arena ladder (if possible) → Claim a quest chapter (if possible) → Rebirth a Lv.100 hunter (if possible) → again
 - **A hunter's whole life** (long term): Rebirth a Lv.100 hunter (if possible) → again
 
 ```mermaid
@@ -25,9 +25,11 @@ flowchart LR
   r_gem(["Gems"])
   r_chapter(["Quest chapters done"])
   r_bonus(["Permanent rebirth bonus"])
+  r_rarity(["Top hunter rarity tier"])
   a_hunt["Hunters hunt on their own"]
   a_hunt --> r_material
   a_hunt --> r_gold
+  r_rarity -. boosts .-> a_hunt
   a_hunt --> r_power
   r_bonus -. boosts .-> a_hunt
   a_hunt -. may cost .-> r_gold
@@ -76,6 +78,17 @@ flowchart LR
   r_power -. needed .-> a_rebirth
   r_floor -. needed .-> a_rebirth
   a_rebirth --> r_bonus
+  a_promote["Promote a hunter rarity"]
+  r_gold --> a_promote
+  r_gem --> a_promote
+  r_power -. needed .-> a_promote
+  a_promote --> r_rarity
+  a_arena["Enter the arena ladder"]
+  r_power -. needed .-> a_arena
+  a_arena --> r_gold
+  a_arena --> r_gem
+  a_arena --> r_power
+  a_arena -. may cost .-> r_gold
 ```
 
 ## Actions
@@ -84,7 +97,7 @@ flowchart LR
 
 The hunters in the field fight monsters and drag the loot home.
 
-- **Gives:** 2 to 5 Loot materials, 15 to 40 Village gold, 1 Strongest hunter level for each Permanent rebirth bonus (50% of the time)
+- **Gives:** 2 to 5 Loot materials, 15 to 40 Village gold for each Top hunter rarity tier, 1 Strongest hunter level for each Permanent rebirth bonus (50% of the time)
 - **Risk:** 10% chance to lose 10 Village gold
 - **Choice:** Leave the hunters in the safe forest, or push them into a harder zone for more loot and more risk.
 - **Feedback:** Loot drops pop out of each monster and the hunter walks it back to the village.
@@ -178,6 +191,25 @@ At the sanctuary, reset a Lv.100 hunter back to Lv.1 and keep a permanent bonus.
 - **Choice:** Reset your strongest hunter now, or push the dungeon a little further first.
 - **Feedback:** Light pours out of the sanctuary and the hunter starts again, stronger than before.
 
+### Promote a hunter rarity
+
+Spend village gold and gems at the sanctuary to raise a hunter one rarity tier.
+
+- **Needs:** 25 Strongest hunter level
+- **Costs:** 1200 Village gold for each Top hunter rarity tier, 4 Gems for each Top hunter rarity tier
+- **Gives:** 1 Top hunter rarity tier
+- **Choice:** Spend a whole building upgrade worth of gold on one hunter, or keep building the village.
+- **Feedback:** The hunter card frame turns a new colour and their stats jump.
+
+### Enter the arena ladder
+
+Send three hunters against the NPC ladder; each win pays gold, xp and every fifth win pays gems.
+
+- **Needs:** 20 Strongest hunter level
+- **Gives:** 120 Village gold, 1 Gems (20% of the time), 1 Strongest hunter level (30% of the time)
+- **Risk:** 30% chance to lose 20 Village gold
+- **Feedback:** The arena gate opens and the ladder score moves.
+
 ## Rules
 
 ### Setting up
@@ -245,7 +277,7 @@ The first rebirth resets one hunter but keeps a permanent bonus, and the next cy
 | Social Influence & Relatedness | – | 0 | `░░░░░░░░░░` |
 | Scarcity & Impatience | – | 0 | `░░░░░░░░░░` |
 | Unpredictability & Curiosity | 5 | 10 | `██████████` |
-| Loss & Avoidance | – | 7 | `███████░░░` |
+| Loss & Avoidance | – | 9 | `█████████░` |
 
 The third column counts what is written in the actions and phases. It shows emphasis and does not predict whether people will enjoy the game.
 
@@ -255,7 +287,7 @@ The third column counts what is written in the actions and phases. It shows emph
 
 | Action | First done in session | Times per session |
 | --- | --- | --- |
-| Hunters hunt on their own | 1 | 6.5 |
+| Hunters hunt on their own | 1 | 6.4 |
 | Buy loot at the trading post | 1 | 0.8 |
 | Cook meals | 1 | 0.8 |
 | Hunters buy supplies | 1 | 0.8 |
@@ -266,27 +298,29 @@ The third column counts what is written in the actions and phases. It shows emph
 | Send a dungeon party | 3 | 0.7 |
 | Claim a quest chapter | 1 | 0.8 |
 | Rebirth a Lv.100 hunter | 18 | 0 |
+| Promote a hunter rarity | 11 | 0 |
+| Enter the arena ladder | 4 | 0.7 |
 
-- `first-prestige` (win) ends 25% of sessions.
+- `first-prestige` (win) ends 27% of sessions.
 
 ## Tests
 
 ### Plays every evening, does every optional step: holds
 
-- The rule "first-prestige" comes up in 94.5% of plays, wanted 30% to 99%
+- The rule "first-prestige" comes up in 94% of plays, wanted 70% to 100%
 - The rule "first-prestige" first comes up in session 18, wanted 12 to 26
 - "Quest chapters done" at the end: 21, wanted 10 to 22
 - 0% of plays run out of things to do, wanted none
 
 ### Someone who skips the optional village chores one evening in three: holds
 
-- The rule "first-prestige" comes up in 49.5% of plays, wanted 20% to 90%
-- "Strongest hunter level" at the end: 101, wanted 20 to 400
+- The rule "first-prestige" comes up in 52.5% of plays, wanted 20% to 90%
+- "Strongest hunter level" at the end: 32, wanted 1 to 400
 - 0% of plays run out of things to do, wanted none
 
 ### What if the village started with only 100 gold instead of 500?: holds
 
-- The rule "first-prestige" comes up in 94.5% of plays, wanted 50% to 100%
+- The rule "first-prestige" comes up in 94.5% of plays, wanted 70% to 100%
 - "Quest chapters done" at the end: 21, wanted 10 to 22
 - 0% of plays run out of things to do, wanted none
 

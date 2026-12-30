@@ -9,13 +9,15 @@ simulation say, and which knobs actually move the pace.
 
 | Real game (`src/pixel-game.js`, `src/pixel-data.js`) | Forge model |
 | --- | --- |
-| Hunters auto-hunt in 7 field zones, loot = materials + gold + xp | `hunt`: materials [2,5], gold [15,40], power (level) +1 with 50% chance |
+| Hunters auto-hunt in 7 field zones, loot = materials + gold + xp | `hunt`: materials [2,5], gold [15,40] × rarity, power (level) +1 with 50% chance |
 | Trading post buys loot with village gold | `trade`: 30 gold → 6 materials |
 | Restaurant cooks meals, hunters buy them | `cook` (3 material → 2 products), `sell-supplies` (1 product → 50 gold) |
 | Forge crafts gear, hunters buy it | `forge` (25 gold + 4 material → 1 gear), `sell-gear` (1 gear → 70 gold + 1 power) |
 | Building upgrades capped by hall level, cost grows each level | `upgrade`: needs ≥2 quest chapters; cost 90 gold × level and 6 material × level |
 | Academy / training / enhancement | `train`: 60 gold → 1 skill + 0.4 power |
 | Dungeon party of 3, auto-continue to next floor | `dungeon`: needs ≥3 skill; 1 product → 1–2 floors + 1–6 material + 25% gem |
+| Arena ladder (3 hunters, gold/xp per win, gems every 5 wins) | `arena`: needs power ≥20; gold 120, 30% power, 20% gem, 30% risk of −20 gold |
+| Rarity promotion (PROMOTE: gold + gems per tier, ×1 → ×1.5) | `promote`: needs power ≥25; 1200 gold × rarity + 4 gems × rarity → rarity +1 |
 | 22 quest chapters (7 opening + 10 mid + 4 late + rebirth) | `claim-quest`: +1 chapter, +300 gold, +20 material per session |
 | Rebirth at Lv.100 in the sanctuary | `rebirth`: needs power ≥100 and floor ≥15; costs 100 power + 3 gems; +1 permanent bonus |
 | Offline catch-up up to 8h, autosave | `offline` care rule (not simulated numerically) |
@@ -65,7 +67,7 @@ model the Lv.65–100 slow stretch or the 4 late quest chapters' real targets.
 | `gold.start` | 100 / 500 / 2000 | Almost none (chapters 22 / 21 / 21, buildings 14 / 15 / 16). Hunter income dwarfs starting gold. |
 | `hunt.gains.power.chance` | 0.3 / 0.5 / 0.7 | Big. 0.3 → chapters 27, only 1 rebirth bonus (slower); 0.7 → chapters 18. Hunter level growth is the master pace knob. |
 | `rebirth.needs.floor` | 10 / 15 / 20 | Full-time players: none (24.8% → 25.7% win per session). Casual/skipping players: sensitive — the tests only hold at 15. Dungeon depth is the casual bottleneck. |
-| `rebirth.costs.gem` | 1 / 3 / 6 | 30% / 24.8% / 9.7% win per session. In the model gems only drop from dungeon runs (25%), so this is a hard RNG gate inside the model — see the correction below. |
+| `rebirth.costs.gem` | 1 / 3 / 6 | 30% / 24.8% / 9.7% win per session. In the model gems only drop from dungeon/arena (25%/20%), so this is a hard RNG gate inside the model — see the correction below. |
 
 ## Against `docs/BALANCE.md` (checked 2026-12)
 
@@ -74,11 +76,13 @@ where the model is a simplification, not a recommendation:
 
 - **Rebirth in the real game costs nothing but Lv.100.** Gems (星晶) are not a
   rebirth cost; their sink is 晉升 (rarity promotion: 30/75/180/450 gems plus
-  gold) and they can also be bought from the trading post at Lv.5 (250 gold
-  each, 10 at a time). The model's `rebirth.costs.gem` is therefore only a
-  stand-in for "a priced long-term sink", and the 1/3/6 comparison must not be
-  read as advice to tune real rebirth. The real doc already solved the gem
-  supply question (promotion + merchant).
+  1500/4000/10000/25000 gold) and they can also be bought from the trading
+  post at Lv.5 (250 gold each, 10 at a time). The model keeps the 3 gems on
+  `rebirth` as a simplified long-term sink and now also has `promote` (4 gems +
+  1200 gold × tier, cheaper than live on purpose so a 24-session run can reach
+  it). The `rebirth.costs.gem 1/3/6` comparison must not be read as advice to
+  tune real rebirth; the live doc already settled gem supply via promotion +
+  merchant, and the model only gets ~1 gem per session from dungeon/arena drops.
 - **Real building cost grows ×2.1 per level** (`UPGRADE_GROWTH`), not linearly
   as in the model; the doc chose 2.1 after trying 1.6 and 1.75. The model still
   captures the shape (hall cap + increasing cost) and reproduces the same

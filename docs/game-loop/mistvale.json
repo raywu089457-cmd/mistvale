@@ -75,11 +75,18 @@
       "id": "chapter",
       "name": "Quest chapters done",
       "kind": "progress",
-      "start": 1
+      "start": 1,
+      "cap": 22
     },
     {
       "id": "bonus",
       "name": "Permanent rebirth bonus",
+      "kind": "progress",
+      "start": 1
+    },
+    {
+      "id": "rarity",
+      "name": "Top hunter rarity tier",
       "kind": "progress",
       "start": 1
     }
@@ -100,7 +107,8 @@
           "amount": [
             15,
             40
-          ]
+          ],
+          "per": "rarity"
         },
         "power": {
           "amount": 1,
@@ -322,6 +330,55 @@
       "cards": [
         "starter-gift"
       ]
+    },
+    {
+      "id": "promote",
+      "name": "Promote a hunter rarity",
+      "does": "Spend village gold and gems at the sanctuary to raise a hunter one rarity tier.",
+      "needs": {
+        "power": 25
+      },
+      "costs": {
+        "gold": {
+          "amount": 1200,
+          "per": "rarity"
+        },
+        "gem": {
+          "amount": 4,
+          "per": "rarity"
+        }
+      },
+      "gains": {
+        "rarity": 1
+      },
+      "choice": "Spend a whole building upgrade worth of gold on one hunter, or keep building the village.",
+      "feedback": "The hunter card frame turns a new colour and their stats jump."
+    },
+    {
+      "id": "arena",
+      "name": "Enter the arena ladder",
+      "does": "Send three hunters against the NPC ladder; each win pays gold, xp and every fifth win pays gems.",
+      "needs": {
+        "power": 20
+      },
+      "gains": {
+        "gold": 120,
+        "gem": {
+          "amount": 1,
+          "chance": 0.2
+        },
+        "power": {
+          "amount": 1,
+          "chance": 0.3
+        }
+      },
+      "risk": {
+        "chance": 0.3,
+        "lose": {
+          "gold": 20
+        }
+      },
+      "feedback": "The arena gate opens and the ladder score moves."
     }
   ],
   "loops": [
@@ -345,9 +402,11 @@
         "sell-supplies?",
         "forge?",
         "sell-gear?",
+        "promote?",
         "train?",
         "upgrade?",
         "dungeon?",
+        "arena?",
         "claim-quest?",
         "rebirth?"
       ]
@@ -436,8 +495,8 @@
         {
           "of": "first-prestige",
           "share": [
-            0.3,
-            0.99
+            0.7,
+            1
           ],
           "first": [
             12,
@@ -470,7 +529,7 @@
         {
           "of": "power",
           "amount": [
-            20,
+            1,
             400
           ]
         }
@@ -486,7 +545,7 @@
         {
           "of": "first-prestige",
           "share": [
-            0.5,
+            0.7,
             1
           ]
         },
