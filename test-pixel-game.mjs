@@ -2467,6 +2467,30 @@ run(manual, 30, false, assertFiniteEconomy);
   assert.equal(L.state.seed, createGame(JSON.parse(JSON.stringify(clean))).state.seed, 'renaming does not consume random numbers');
   const L2 = createGame(L.serialize()); assert.deepEqual(L2.state.wanderers.map(w => w.name), L.state.wanderers.map(w => w.name), 'stable on the next load');
 }
+{ // 2026-12 怪物圖鑑里程碑:50/200/500 殺給星晶,並讓全村攻血永久 +0.25%/階
+  const { regionCenter } = await import('./src/overworld.js');
+  const C = regionCenter('meadow'), g = createGame(), st = g.state, h = st.hunters.find(x => x.classId === 'berserker');
+  const proto = st.enemies.find(e => e.regionId === 'meadow') || { type: 'sprout', regionId: 'meadow' };
+  st.spawnTimer = -999; st.regionSpawn = {}; st.wanderers = []; st.hunters = [h]; st.codex = { sprout: 49 };
+  Object.assign(h, { x: C.x, z: C.z, hp: h.maxHp, satiety: 100, stamina: 100, mood: 100, inTown: false, huntRegion: 'meadow', task: null, route: [], attackTimer: 0, skillCds: [99, 99, 99, 99], skillCd: 99, _skillCdShadow: 99 });
+  const foe = { ...proto, id: 'cx_foe', type: 'sprout', x: C.x + 1.0, z: C.z, hp: 1, maxHp: 1, attack: 0, attackTimer: 99, rewarded: false, statuses: {}, buffs: {}, hitAt: null, regionId: 'meadow' };
+  st.enemies = [foe]; const gems0 = st.gems, kills0 = st.totalKills;
+  for (let i = 0; i < 20 && st.totalKills === kills0; i++) g.tick(0.05);
+  assert.equal(st.totalKills, kills0 + 1, 'the milestone test monster was killed');
+  assert.equal(st.codex.sprout, 50, 'codex count reaches 50');
+  assert.equal(st.gems - gems0, 5, '50-kill milestone pays 5 gems');
+  assert.equal(g.monsterCodexSummary().reached, 1, 'summary counts one reached milestone');
+  const summary = g.monsterCodexSummary();
+  assert.deepEqual(summary.milestones, [{ kills: 50, gems: 5 }, { kills: 200, gems: 10 }, { kills: 500, gems: 20 }]);
+  assert.equal(summary.bonusPct, 0.25, 'one milestone gives +0.25% attack and hp');
+  const raw = g.serialize();
+  raw.codex = {}; const gNo = createGame(JSON.parse(JSON.stringify(raw)));
+  raw.codex = { sprout: 500 }; const gYes = createGame(JSON.parse(JSON.stringify(raw)));
+  assert.equal(gYes.monsterCodexSummary().reached, 3, 'three milestones reached at 500 kills');
+  assert.equal(gYes.monsterCodexSummary().bonusPct, 0.75, 'three milestones give +0.75%');
+  assert.ok(gYes.state.hunters[0].attack > gNo.state.hunters[0].attack, 'codex milestones raise hunter attack after load');
+  assert.ok(gYes.state.hunters[0].maxHp > gNo.state.hunters[0].maxHp, 'codex milestones raise hunter max hp after load');
+}
 console.log(`PASS: ${CLASSES.length} hunters / ${CLASSES.length} classes, wanderer recruitment by affinity, conservation of personal and village gold, paid and emergency services, bounded trading, crafting and gear purchases, upgrades, training, skills, rebirth, difficulty gates, hunting, field boss, death/revival, dungeon combat and save continuation, NPC arena, navigation, malformed saves, pause, deterministic simulation, all ${questChain.length} quests and legacy (rev 1, rev 2) quest-save migration. Natural 60s: ${combat.state.totalKills} total kills; ${combat.state.counts.services} services.`);
 
 { // 2026-11-18 野外掉落(初始件)與首領寶箱的舊件照「自動整理」處理:自動賣出時倉庫不會有初始裝備;放進倉庫時照舊收著

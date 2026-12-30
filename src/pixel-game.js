@@ -252,6 +252,10 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const result = (ok, message) => ({ ok, message });
 const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 const xpNeeded = level => Math.round((30 + level * 8) * 1.4);
+// 2026-12 怪物圖鑑里程碑：每種魔物 50／200／500 殺各給星晶，並讓全村攻血永久 +0.25%（最多全部 22 種 × 3 階 = +16.5%）
+const MONSTER_CODEX_MILESTONES = [50, 200, 500];
+const MONSTER_CODEX_GEMS = [5, 10, 20];
+const MONSTER_CODEX_BONUS = 0.0025;
 // 2026-11-18 使用者要求拿掉修煉冷卻,只靠學費限制(docs/BALANCE.md「修煉」)。
 // 2026-11-17 修煉重訂:原本 20 金幣＋5 級、冷卻 10 秒 → 一直按修煉,第 8 天就 Lv.100、30 天轉世 94 次(長線目標全被跳過)。
 // 改成:每次給「目前等級 1 級份」的經驗(修煉地每升 1 級多 25%,Lv.5 = 2 級份),學費隨等級平方上漲,冷卻 30 秒;學費照舊付給村莊
@@ -890,6 +894,27 @@ export function createGame(saved = null, opts = {}) {
     const n = state.gearCodex ? Object.keys(state.gearCodex).length : 0;
     return Math.min(0.20, Math.floor(n / 5) * 0.01);   // 每收集 5 件不同稀有／套裝／神鑄裝備：全村獵人攻擊與生命 +1%，上限 +20%
   }
+  function monsterCodexBonus() {
+    const seen = state.codex || {};
+    let n = 0;
+    for (const type of Object.keys(ENEMIES)) {
+      const kills = seen[type] || 0;
+      for (const m of MONSTER_CODEX_MILESTONES) if (kills >= m) n++;
+    }
+    return Math.min(0.30, n * MONSTER_CODEX_BONUS);
+  }
+  function noteMonsterCodex(type) {
+    state.codex = state.codex || {};
+    const before = state.codex[type] || 0;
+    const after = before + 1;
+    state.codex[type] = after;
+    const idx = MONSTER_CODEX_MILESTONES.indexOf(after);
+    if (idx < 0) return;
+    const gems = MONSTER_CODEX_GEMS[idx];
+    state.gems = (state.gems || 0) + gems;
+    for (const h of state.hunters) updateStats(h, true);
+    log(`魔物圖鑑里程碑：${type} 累計擊殺 ${after} 隻，村莊獲得 ${gems} 星晶！`, 'success');
+  }
   function recordGearCodex(itemId) {
     if (!itemId || !isCodexItem(EQUIP[itemId])) return false;
     state.gearCodex ??= {};
@@ -909,7 +934,7 @@ export function createGame(saved = null, opts = {}) {
     // 2026-12-25 平衡共同解 + 主題套裝/雙詞綴/品質/升星/圖鑑收集/全村增益藥劑
     const bonus = gearBonus(h), weaponLevel = bonus.weapon ? h.weaponLevel || 0 : 0;
     const enhPerLv = 0.05 + 0.005 * Math.max(0, (state.buildings?.enhancement || 1) - 1);
-    const codexPct = gearCodexBonus();
+    const codexPct = gearCodexBonus() + monsterCodexBonus();
     const vbAtk = villageBuffVal('atk')?.val || 0;
     const vbDef = villageBuffVal('def')?.val || 0;
     const vbHpPct = villageBuffVal('def')?.hpPct || 0;
@@ -1398,7 +1423,7 @@ export function createGame(saved = null, opts = {}) {
   function wandererLoot(enemy, w) {
     if (enemy.rewarded) return;
     enemy.rewarded = true; enemy.hp = 0;
-    state.codex = state.codex || {}; state.codex[enemy.type] = (state.codex[enemy.type] || 0) + 1;   // T126:圖鑑擊殺紀錄
+    noteMonsterCodex(enemy.type);   // T126:圖鑑擊殺紀錄 + 2026-12 里程碑獎勵
     const data = ENEMIES[enemy.type], multiplier = DIFFICULTIES[state.difficulty].mult;
     const gold = Math.round(data.gold * Math.sqrt(multiplier));
     w.gold += gold; state.counts.wanderGold = (state.counts.wanderGold || 0) + gold;
@@ -2525,7 +2550,7 @@ export function createGame(saved = null, opts = {}) {
   function rewardEnemy(enemy, hunter) {
     if (enemy.rewarded) return;
     enemy.rewarded = true; enemy.hp = 0; state.totalKills++; state.kills = state.totalKills;
-    state.codex = state.codex || {}; state.codex[enemy.type] = (state.codex[enemy.type] || 0) + 1;   // T126:圖鑑擊殺紀錄
+    noteMonsterCodex(enemy.type);   // T126:圖鑑擊殺紀錄 + 2026-12 里程碑獎勵
     const data = ENEMIES[enemy.type], multiplier = DIFFICULTIES[state.difficulty].mult;
     // 2026-11-18 生態區危險度:魔物生命與攻擊本來就乘 region.risk,金幣與經驗原本沒跟上(山麓每點生命的金幣只有草原的一半)→ 金幣、經驗也乘危險度;掉落材料只有首領乘
     const zoneRk = bossRiskOf(enemy.regionId), bossRk = enemy.type === 'boss' ? zoneRk : 1, bossGems = Math.round(5 * bossRk);
@@ -5303,6 +5328,15 @@ export function createGame(saved = null, opts = {}) {
         return result(false, `請在裝備倉庫或獵人裝備頁對指定裝備使用${def.name}。`);
       }
       return result(false, '無法使用此道具。');
+    },
+    monsterCodexSummary() {
+      const seen = state.codex || {};
+      let reached = 0;
+      for (const type of Object.keys(ENEMIES)) {
+        const kills = seen[type] || 0;
+        for (const m of MONSTER_CODEX_MILESTONES) if (kills >= m) reached++;
+      }
+      return { bonusPct: Math.round(monsterCodexBonus() * 10000) / 100, reached, max: Object.keys(ENEMIES).length * MONSTER_CODEX_MILESTONES.length, milestones: MONSTER_CODEX_MILESTONES.map((kills, i) => ({ kills, gems: MONSTER_CODEX_GEMS[i] })) };
     },
     gearCodexSummary() {
       const count = state.gearCodex ? Object.keys(state.gearCodex).length : 0;

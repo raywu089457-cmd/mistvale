@@ -169,7 +169,12 @@ arena participation, median codex completion at D30/D90 (target: codex not
 finished before D180), ascension tier distribution at D90, gold/gem sinks
 vs income, progression-sim 60m seed spread.
 
-## 6. Model files
+## 6. Status update (2026-12)
+
+- **Implemented:** monster codex kill milestones (50/200/500 kills → 5/10/20 gems, +0.25% village attack/hp per milestone, shown in the 魔物圖鑑 modal via `game.monsterCodexSummary()`). Reviewed by Astra Team (APPROVE), `npm test` 16 suites PASS.
+- **Remaining in Phase 1:** daily bounties, arena seasons, mounts as collectibles.
+
+## 7. Model files
 
 - `docs/game-loop/mistvale-longterm.json` — 365-session forge model
 - `docs/game-loop/mistvale-longterm.md` — forge report
