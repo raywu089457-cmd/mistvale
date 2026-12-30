@@ -83,6 +83,15 @@ never promotes. The same seed with `--promote` ends at 15,874 gold, 37 gems,
 26 promotions and 80 gem buys — the promotion sink works, so the leftover gold
 is not a leak.
 
+
+Ten-seed confirmation (60m, default policy, ×1.4): Q22 44–49m (mean 45.9),
+dungeon floor 62–69, buildings 70/70 all seeds, deaths 0–3 (only seed 7 hit 3;
+target 0–2), gold 77–150K, gems 1,501–1,734, level max 85–99.
+
+Promotion check: seed 1 with `--promote` ends at 25,058 gold, 7 gems, 26
+promotions (vs 117,620 gold without it). Easy-difficulty check: seed 1 with
+`--stay-easy` still finishes Q22 at 47m, floor 64, 0 deaths.
+
 ## Independent review
 
 Astra Team independent reviewer (`command-code/deepseek/deepseek-v4.1-flash`)
