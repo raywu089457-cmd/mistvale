@@ -379,6 +379,36 @@
         }
       },
       "feedback": "The arena gate opens and the ladder score moves."
+    },
+    {
+      "id": "hard-zone",
+      "name": "Hunt a harder zone",
+      "does": "Send the hunters into a more dangerous region for better loot. The danger is optional; nothing forces it.",
+      "needs": {
+        "power": 40
+      },
+      "gains": {
+        "material": [
+          4,
+          9
+        ],
+        "gold": [
+          40,
+          90
+        ],
+        "power": {
+          "amount": 1,
+          "chance": 0.5
+        }
+      },
+      "risk": {
+        "chance": 0.12,
+        "lose": {
+          "gold": 30
+        }
+      },
+      "choice": "Stay in the safe zone and take steady loot, or risk the harder zone for more of everything.",
+      "feedback": "The region sign changes and the loot drops get bigger."
     }
   ],
   "loops": [
@@ -397,6 +427,7 @@
       "scale": "session",
       "steps": [
         "field-tier",
+        "hard-zone?",
         "trade?",
         "cook?",
         "sell-supplies?",
@@ -440,7 +471,7 @@
     {
       "id": "offline",
       "type": "care",
-      "text": "Away from the game, the village keeps hunting for up to 8 hours and the game says so when you return. Nothing is lost while you are gone."
+      "text": "Away from the game the village keeps hunting for up to 8 hours: first 60 seconds are replayed, the next 180 seconds set the rate, service income is capped by stock and gear is bought once. Nothing is lost while you are gone."
     },
     {
       "id": "first-prestige",

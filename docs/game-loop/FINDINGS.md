@@ -18,6 +18,8 @@ simulation say, and which knobs actually move the pace.
 | Dungeon party of 3, auto-continue to next floor | `dungeon`: needs ≥3 skill; 1 product → 1–2 floors + 1–6 material + 25% gem |
 | Arena ladder (3 hunters, gold/xp per win, gems every 5 wins) | `arena`: needs power ≥20; gold 120, 30% power, 20% gem, 30% risk of −20 gold |
 | Rarity promotion (PROMOTE: gold + gems per tier, ×1 → ×1.5) | `promote`: needs power ≥25; 1200 gold × rarity + 4 gems × rarity → rarity +1 |
+| Optional difficulty tiers (higher region = better loot, no forced danger) | `hard-zone`: needs power ≥40; materials [4,9], gold [40,90], 50% power, 12% risk of −30 gold |
+| Offline 8h: 60s replay + 180s rate window, stock-capped services, one-time gear | `offline` care rule text; not simulated numerically |
 | 22 quest chapters (7 opening + 10 mid + 4 late + rebirth) | `claim-quest`: +1 chapter, +300 gold, +20 material per session |
 | Rebirth at Lv.100 in the sanctuary | `rebirth`: needs power ≥100 and floor ≥15; costs 100 power + 3 gems; +1 permanent bonus |
 | Offline catch-up up to 8h, autosave | `offline` care rule (not simulated numerically) |
@@ -52,9 +54,9 @@ Baseline (`test`, 200 plays per profile):
 
 | Profile | First rebirth by session 24 | First rebirth (median session) |
 | --- | --- | --- |
-| Plays every evening | 94.5% | 18 |
-| Skips optional chores 1 evening in 3 | 49.5% | — |
-| Starts with 100 gold instead of 500 | 94.5% | similar |
+| Plays every evening | 95.5% | 17 |
+| Skips optional chores 1 evening in 3 | 48.5% | — |
+| Starts with 100 gold instead of 500 | 96.5% | similar |
 
 The real game's `tools/progression-sim.mjs` reports 21–25 days to first
 rebirth. The model lands a few sessions early, which is expected: it does not
@@ -124,6 +126,27 @@ where the model is a simplification, not a recommendation:
    model (gem cost on rebirth, 20% dungeon risk) are model artifacts; the live
    balance document already addresses the underlying systems.
 
+## progression-sim drift (observed 2026-12)
+
+Running `tools/progression-sim.mjs` against the current HEAD does **not**
+match the numbers recorded in `docs/BALANCE.md` (2026-11-16 targets).
+Commands run on 2026-12, seeds 1–3, output summarised:
+
+| Run | Doc target | Current result (seed 1) |
+| --- | --- | --- |
+| `56m --seed 1 --summary` (14 days) | Lv.71–90, Q18, buildings 57–63, village gold 513–3,938 | Lv.96, Q22 (Q22@32m = day 8), buildings 70/70, gold 139,603, gems 1,783, floor 71, rebirths 14, difficulty 噩夢 |
+| `96m --seed 1 --summary` (24 days) | Lv.100 day 22–24, final quest day 25–26 | Lv.92, Q22@32m (day 8), buildings 70, gold 614,608, rebirths 59 |
+| `24d --seed 1 --sell --summary` | same | gold 718,561, gems 3,724, floor 109, rebirths 61 |
+| `24d --seed 2 --sell --summary` | same | gold 738,263, gems 3,617, floor 107, rebirths 63 |
+| `24d --seed 3 --sell --summary` | same | gold 740,566, gems 3,838, floor 111, rebirths 63 |
+
+The drift is not caused by `--sell` or by the 24-day length alone: seed 1
+without any flags at 56m already reaches Lv.96 and 139K gold. Likely suspects
+are the December commits to crafting/gear (`5284eb1`, `5c84ce8`) and the
+automatic difficulty escalation to 噩夢 seen in the output. `docs/BALANCE.md`
+has not been re-run/re-tuned against the current HEAD; this should be
+investigated before trusting either the doc targets or the current sim.
+
 ## Rerun
 
 ```sh
@@ -132,4 +155,8 @@ node bin/forge.js check  ../mistvale/docs/game-loop/mistvale.json
 node bin/forge.js play   ../mistvale/docs/game-loop/mistvale.json
 node bin/forge.js test   ../mistvale/docs/game-loop/mistvale.json
 node bin/forge.js compare ../mistvale/docs/game-loop/mistvale.json rebirth.costs.gem 1 3 6
+
+# real-game pacing (run from repo root)
+node tools/progression-sim.mjs 56m --seed 1 --summary
+node tools/progression-sim.mjs 24d --seed 1 --sell --summary
 ```

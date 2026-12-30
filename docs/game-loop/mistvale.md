@@ -9,7 +9,7 @@ You are the village chief of a pixel town. Hire hunters, let them hunt for you, 
 ## Loops
 
 - **A round of hunting** (moment to moment): Hunters hunt on their own → again
-- **One evening in the village** (one session): A round of hunting ×8 → Buy loot at the trading post (if possible) → Cook meals (if possible) → Hunters buy supplies (if possible) → Forge gear (if possible) → Hunters buy gear (if possible) → Promote a hunter rarity (if possible) → Train and enhance (if possible) → Upgrade a building (if possible) → Send a dungeon party (if possible) → Enter the arena ladder (if possible) → Claim a quest chapter (if possible) → Rebirth a Lv.100 hunter (if possible) → again
+- **One evening in the village** (one session): A round of hunting ×8 → Hunt a harder zone (if possible) → Buy loot at the trading post (if possible) → Cook meals (if possible) → Hunters buy supplies (if possible) → Forge gear (if possible) → Hunters buy gear (if possible) → Promote a hunter rarity (if possible) → Train and enhance (if possible) → Upgrade a building (if possible) → Send a dungeon party (if possible) → Enter the arena ladder (if possible) → Claim a quest chapter (if possible) → Rebirth a Lv.100 hunter (if possible) → again
 - **A hunter's whole life** (long term): Rebirth a Lv.100 hunter (if possible) → again
 
 ```mermaid
@@ -89,6 +89,12 @@ flowchart LR
   a_arena --> r_gem
   a_arena --> r_power
   a_arena -. may cost .-> r_gold
+  a_hard-zone["Hunt a harder zone"]
+  r_power -. needed .-> a_hard-zone
+  a_hard-zone --> r_material
+  a_hard-zone --> r_gold
+  a_hard-zone --> r_power
+  a_hard-zone -. may cost .-> r_gold
 ```
 
 ## Actions
@@ -210,6 +216,16 @@ Send three hunters against the NPC ladder; each win pays gold, xp and every fift
 - **Risk:** 30% chance to lose 20 Village gold
 - **Feedback:** The arena gate opens and the ladder score moves.
 
+### Hunt a harder zone
+
+Send the hunters into a more dangerous region for better loot. The danger is optional; nothing forces it.
+
+- **Needs:** 40 Strongest hunter level
+- **Gives:** 4 to 9 Loot materials, 40 to 90 Village gold, 1 Strongest hunter level (50% of the time)
+- **Risk:** 12% chance to lose 30 Village gold
+- **Choice:** Stay in the safe zone and take steady loot, or risk the harder zone for more of everything.
+- **Feedback:** The region sign changes and the loot drops get bigger.
+
 ## Rules
 
 ### Setting up
@@ -234,7 +250,7 @@ Send three hunters against the NPC ladder; each win pays gold, xp and every fift
 
 ### Looking after the player
 
-1. Away from the game, the village keeps hunting for up to 8 hours and the game says so when you return. Nothing is lost while you are gone.
+1. Away from the game the village keeps hunting for up to 8 hours: first 60 seconds are replayed, the next 180 seconds set the rate, service income is capped by stock and gear is bought once. Nothing is lost while you are gone.
 
 ## The player's journey
 
@@ -277,7 +293,7 @@ The first rebirth resets one hunter but keeps a permanent bonus, and the next cy
 | Social Influence & Relatedness | – | 0 | `░░░░░░░░░░` |
 | Scarcity & Impatience | – | 0 | `░░░░░░░░░░` |
 | Unpredictability & Curiosity | 5 | 10 | `██████████` |
-| Loss & Avoidance | – | 9 | `█████████░` |
+| Loss & Avoidance | – | 10 | `██████████` |
 
 The third column counts what is written in the actions and phases. It shows emphasis and does not predict whether people will enjoy the game.
 
@@ -287,40 +303,41 @@ The third column counts what is written in the actions and phases. It shows emph
 
 | Action | First done in session | Times per session |
 | --- | --- | --- |
-| Hunters hunt on their own | 1 | 6.4 |
-| Buy loot at the trading post | 1 | 0.8 |
-| Cook meals | 1 | 0.8 |
-| Hunters buy supplies | 1 | 0.8 |
-| Forge gear | 1 | 0.8 |
-| Hunters buy gear | 1 | 0.8 |
+| Hunters hunt on their own | 1 | 6.2 |
+| Buy loot at the trading post | 1 | 0.7 |
+| Cook meals | 1 | 0.7 |
+| Hunters buy supplies | 1 | 0.7 |
+| Forge gear | 1 | 0.7 |
+| Hunters buy gear | 1 | 0.7 |
 | Upgrade a building | 2 | 0.6 |
-| Train and enhance | 1 | 0.8 |
+| Train and enhance | 1 | 0.7 |
 | Send a dungeon party | 3 | 0.7 |
-| Claim a quest chapter | 1 | 0.8 |
-| Rebirth a Lv.100 hunter | 18 | 0 |
+| Claim a quest chapter | 1 | 0.7 |
+| Rebirth a Lv.100 hunter | 17 | 0 |
 | Promote a hunter rarity | 11 | 0 |
-| Enter the arena ladder | 4 | 0.7 |
+| Enter the arena ladder | 4 | 0.6 |
+| Hunt a harder zone | 7 | 0.5 |
 
-- `first-prestige` (win) ends 27% of sessions.
+- `first-prestige` (win) ends 30% of sessions.
 
 ## Tests
 
 ### Plays every evening, does every optional step: holds
 
-- The rule "first-prestige" comes up in 94% of plays, wanted 70% to 100%
-- The rule "first-prestige" first comes up in session 18, wanted 12 to 26
-- "Quest chapters done" at the end: 21, wanted 10 to 22
+- The rule "first-prestige" comes up in 95.5% of plays, wanted 70% to 100%
+- The rule "first-prestige" first comes up in session 17, wanted 12 to 26
+- "Quest chapters done" at the end: 20, wanted 10 to 22
 - 0% of plays run out of things to do, wanted none
 
 ### Someone who skips the optional village chores one evening in three: holds
 
-- The rule "first-prestige" comes up in 52.5% of plays, wanted 20% to 90%
-- "Strongest hunter level" at the end: 32, wanted 1 to 400
+- The rule "first-prestige" comes up in 48.5% of plays, wanted 20% to 90%
+- "Strongest hunter level" at the end: 37, wanted 1 to 400
 - 0% of plays run out of things to do, wanted none
 
 ### What if the village started with only 100 gold instead of 500?: holds
 
-- The rule "first-prestige" comes up in 94.5% of plays, wanted 70% to 100%
+- The rule "first-prestige" comes up in 96.5% of plays, wanted 70% to 100%
 - "Quest chapters done" at the end: 21, wanted 10 to 22
 - 0% of plays run out of things to do, wanted none
 
