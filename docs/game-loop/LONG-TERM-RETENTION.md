@@ -174,7 +174,8 @@ vs income, progression-sim 60m seed spread.
 - **Implemented:** monster codex kill milestones (50/200/500 kills → 5/10/20 gems, +0.25% village attack/hp per milestone, shown in the 魔物圖鑑 modal via `game.monsterCodexSummary()`). Reviewed by Astra Team (APPROVE), `npm test` 16 suites PASS.
 - **Implemented:** daily bounties (3 per real-clock day, deterministic per-day selection from 8-bounty pool, progress measured against day-start counters, claim once per day for gold/gems/materials, forgiving reset — nothing is lost by missing a day; shown at the top of the 村長委託 modal). Reviewed by Astra Team (APPROVE after fixing bounty variety and grid cell), `npm test` 16 suites PASS.
 - **Implemented:** arena seasons (28 real-clock days; wins/losses and the opponent curve reset each season, lifetime best wins kept, season archive up to 12 seasons, end-of-season reward 5+ wins = 2 gems, 20+ = 5 gems, 50+ = 10 gems; rollover deferred while a match is active; shown in the arena modal as 賽季第 N/28 天). Reviewed by Astra Team (APPROVE), `npm test` 16 suites PASS.
-- **Remaining in Phase 1:** mounts as collectibles.
+- **Implemented:** mounts as collectibles (all 6 rideable species from `RIDEABLE`; tamed at 25 codex kills; each unlocked mount gives +1% village attack/hp, max +6%; hunter info page shows the collection with ride/dismount buttons and locked progress; old saves keep existing mounts). Also fixed the stale XP formula in the hunter detail UI (`xpNeed` / 訓练 hint now use the same ×1.4 curve as `pixel-game.js`). Reviewed by Astra Team (one stale trainHint denominator caught and fixed, then approved), `npm test` 16 suites PASS.
+- **Phase 1 complete.** Remaining phases: ascension tiers, dungeon bosses/biomes, quest chapters 23–30, weekly board/ladder/leaderboards/monuments.
 
 ## 7. Model files
 

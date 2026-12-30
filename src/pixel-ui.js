@@ -1289,6 +1289,7 @@ if(a==='setDifficulty'){r=game.setDifficulty(Number(id));logToast(r.message,r.ok
  // ── 獵人:詳情 / 學技能 / 修煉 / 強化 / 轉世
  if(a==='hunter'){openHunter(id);return;}
  if(a==='hunterCycle'){cycleHunter(id==='prev'?-1:1);return;}
+ if(a==='mountSet'){r=game.setMount(id, el.dataset.mount||null);logToast(r.message,r.ok);if(r.ok){sfx('ui');openHunter(id);}paint();save();return;}
  if(a==='hunterTab'){if(HC_TABS.some(t=>t[0]===id)&&modal==='hunter-detail'&&hc.id){hc.tab=id;openHunter(hc.id);}return;}   // Z2A:獵人卡的子頁籤
  if(a==='merchantSkill'||a==='merchantEnhance'){const cost=a==='merchantSkill'?game.skillCost(id):game.enhanceCost(id);if(!cost){logToast('找不到這位獵人。',false);return;}
    const buy=game.buyMaterials(cost);if(!buy.ok){logToast(buy.message,false);openHunter(id);paint();return;}r=a==='merchantSkill'?game.learnSkill(id):game.enhance(id);logToast(r.ok?`${buy.message} ${r.message}`:r.message,r.ok);openHunter(id);paint();save();return;}

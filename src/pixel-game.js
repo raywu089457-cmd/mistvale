@@ -305,6 +305,8 @@ export const MOUNT_SPEED_MULT = 1.3;
 // 騎乘(§20):只有四足、能「坐」的魔物可騎(assets/mounts.json seat=sit)。雙足/植物/雪人等 seat=stand 的物種
 // 騎上去是站在牠頭頂、不拿武器(DV2 乗る_立つ),畫面怪,2026-11-14 收斂成不可騎;ride_stand 動作仍在資料包。
 export const RIDEABLE = Object.freeze(['boar', 'goat', 'mole', 'ram', 'scorpion', 'stag']);
+// 2026-12 坐騎收集：圖鑑累計擊殺 25 隻可馴服該物種；每收集 1 種全體獵人攻血 +1%
+export const MOUNT_TAME_KILLS = 25;
 // 性別(docs/DV2-PHASE6.md G6):'m' | 'f',只影響紙娃娃外觀(女性頭部件 head_f_*,沒有就是男性頭;身體共用)。
 // 新獵人由 id 雜湊決定(約一半一半)——不呼叫 random(),所以招募/戰鬥的隨機數序列跟以前完全一樣。
 export const GENDERS = Object.freeze(['m', 'f']);
@@ -916,6 +918,13 @@ export function createGame(saved = null, opts = {}) {
     const n = state.gearCodex ? Object.keys(state.gearCodex).length : 0;
     return Math.min(0.20, Math.floor(n / 5) * 0.01);   // 每收集 5 件不同稀有／套裝／神鑄裝備：全村獵人攻擊與生命 +1%，上限 +20%
   }
+  function mountCollection() {
+    const seen = state.codex || {};
+    const unlocked = RIDEABLE.map(id => ({ id, name: ENEMY_NAME[id] || id, kills: seen[id] || 0, need: MOUNT_TAME_KILLS, unlocked: (seen[id] || 0) >= MOUNT_TAME_KILLS }));
+    const count = unlocked.filter(u => u.unlocked).length;
+    return { unlocked, count, total: RIDEABLE.length, bonusPct: count };
+  }
+  function mountCollectionBonus() { return mountCollection().count * 0.01; }
   function monsterCodexBonus() {
     const seen = state.codex || {};
     let n = 0;
@@ -1009,7 +1018,7 @@ export function createGame(saved = null, opts = {}) {
     // 2026-12-25 平衡共同解 + 主題套裝/雙詞綴/品質/升星/圖鑑收集/全村增益藥劑
     const bonus = gearBonus(h), weaponLevel = bonus.weapon ? h.weaponLevel || 0 : 0;
     const enhPerLv = 0.05 + 0.005 * Math.max(0, (state.buildings?.enhancement || 1) - 1);
-    const codexPct = gearCodexBonus() + monsterCodexBonus();
+    const codexPct = gearCodexBonus() + monsterCodexBonus() + mountCollectionBonus();
     const vbAtk = villageBuffVal('atk')?.val || 0;
     const vbDef = villageBuffVal('def')?.val || 0;
     const vbHpPct = villageBuffVal('def')?.hpPct || 0;
@@ -5224,6 +5233,7 @@ export function createGame(saved = null, opts = {}) {
       const h = state.hunters.find(q => q.id === hunterId); if (!h) return result(false, '找不到這位獵人。');
       if (species == null || species === '') { h.mount = null; return { ...result(true, `${h.name} 下了坐騎。`), mount: null }; }
       if (!isRideable(species)) return result(false, '這種魔物不能騎乘。');
+      if ((state.codex?.[species] || 0) < MOUNT_TAME_KILLS) return result(false, `${ENEMY_NAME[species] || species} 還沒馴服（圖鑑擊殺 ${state.codex?.[species] || 0}/${MOUNT_TAME_KILLS} 隻）。`);
       if (h.hp <= 0) return result(false, '這位獵人倒下了。');
       h.mount = species; return { ...result(true, `${h.name} 騎上了${ENEMY_NAME[species] || species}。`), mount: species };
     },
@@ -5415,6 +5425,7 @@ export function createGame(saved = null, opts = {}) {
     dailyBountyList,
     claimDailyBounty,
     arenaSeasonInfo,
+    mountCollection,
     monsterCodexSummary() {
       const seen = state.codex || {};
       let reached = 0;

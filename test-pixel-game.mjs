@@ -2125,6 +2125,7 @@ run(manual, 30, false, assertFiniteEconomy);
 {
   // 新獵人沒有坐騎;存檔照帶;舊存檔(沒有 mount 欄位)→ null;不認得的值/boss/倒地 → null;存檔版本不變
   const g = createGame(), h = g.state.hunters[0];
+  g.state.codex = { boar: 25, goat: 25, mole: 25, ram: 25, scorpion: 25, stag: 25 };
   assert.ok(g.state.hunters.every(x => x.mount === null), 'new hunters start unmounted');
   assert.equal(g.setMount('h-nope', 'boar').ok, false, 'unknown hunter');
   for (const bad of ['boss', 'dragon', 42, {}]) assert.equal(g.setMount(h.id, bad).ok, false, `not rideable: ${bad}`);
@@ -2145,7 +2146,7 @@ run(manual, 30, false, assertFiniteEconomy);
   g.setMount(h.id, 'goat'); h.hp = 0; g.tick(0.1);
   assert.equal(h.mount, null, 'KO in the field dismounts'); assert.equal(g.setMount(h.id, 'goat').ok, false, 'cannot mount while down');
   // 地下城/競技場裡倒地也下坐騎
-  const g2 = createGame(), d = g2.state.hunters[1]; g2.setMount(d.id, 'ram'); d.task = 'dungeon'; d.hp = 0; g2.tick(0.1);
+  const g2 = createGame(), d = g2.state.hunters[1]; g2.state.codex = { ram: 25 }; g2.setMount(d.id, 'ram'); d.task = 'dungeon'; d.hp = 0; g2.tick(0.1);
   assert.equal(d.mount, null, 'KO in the dungeon dismounts');
 }
 // ── 性別(docs/DV2-PHASE6.md G6;2026-11-15 跟名字走):h.gender 欄位、存檔遷移(加法欄位,版本不變,同 h.mount);
@@ -2199,7 +2200,7 @@ run(manual, 30, false, assertFiniteEconomy);
 {
   // 騎乘走速 = 職業走速 × MOUNT_SPEED_MULT(手動操控:同一個種子、同一段輸入,騎著的走得遠 1.3 倍)
   const dist = mount => {
-    const g = createGame(), h = isolate(g); if (mount) assert.ok(g.setMount(h.id, mount).ok);
+    const g = createGame(), h = isolate(g); g.state.codex = { boar: 25, goat: 25, mole: 25, ram: 25, scorpion: 25, stag: 25 }; if (mount) assert.ok(g.setMount(h.id, mount).ok);
     g.pilotStart(h.id); g.state.pilot.readyAt = 0; g.state.pilot.lockUntil = 0;
     const x0 = h.x, z0 = h.z; let best = 0;
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {   // 挑一個不撞牆的方向:第一個 0.3 秒內有前進的
@@ -2541,6 +2542,19 @@ run(manual, 30, false, assertFiniteEconomy);
   const raw = g.serialize(); delete raw.arenaSeason; raw.arena.wins = 7; raw.arena.losses = 1;
   const old = createGame(JSON.parse(JSON.stringify(raw)), { now: () => now });
   assert.equal(old.arenaSeasonInfo().wins, 7, 'old save keeps its arena wins');
+}
+{ // 2026-12 坐騎收集：圖鑑 25 殺馴服、每收集 1 種全獵人攻血 +1%、未馴服不能騎
+  const g = createGame(), h = g.state.hunters[1];
+  assert.equal(g.setMount(h.id, 'boar').ok, false, 'an untamed mount cannot be ridden');
+  assert.equal(g.mountCollection().count, 0);
+  g.state.codex = { boar: 24 }; assert.equal(g.mountCollection().count, 0, '24 kills is not enough');
+  g.state.codex = { boar: 25 }; assert.equal(g.mountCollection().count, 1, '25 kills tames the boar');
+  assert.equal(g.mountCollection().bonusPct, 1, 'one mount gives +1% attack and hp');
+  assert.equal(g.setMount(h.id, 'boar').ok, true, 'a tamed mount can be ridden');
+  const raw = g.serialize(); raw.codex = {}; const plain = createGame(JSON.parse(JSON.stringify(raw)));
+  raw.codex = { boar: 25 }; const withMount = createGame(JSON.parse(JSON.stringify(raw)));
+  assert.ok(withMount.state.hunters[1].attack > plain.state.hunters[1].attack, 'mount collection raises hunter attack after load');
+  assert.ok(withMount.state.hunters[1].maxHp > plain.state.hunters[1].maxHp, 'mount collection raises hunter max hp after load');
 }
 console.log(`PASS: ${CLASSES.length} hunters / ${CLASSES.length} classes, wanderer recruitment by affinity, conservation of personal and village gold, paid and emergency services, bounded trading, crafting and gear purchases, upgrades, training, skills, rebirth, difficulty gates, hunting, field boss, death/revival, dungeon combat and save continuation, NPC arena, navigation, malformed saves, pause, deterministic simulation, all ${questChain.length} quests and legacy (rev 1, rev 2) quest-save migration. Natural 60s: ${combat.state.totalKills} total kills; ${combat.state.counts.services} services.`);
 

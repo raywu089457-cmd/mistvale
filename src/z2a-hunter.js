@@ -9,7 +9,7 @@ export const initHunterUI=ctx=>{C=ctx;};
 // ───────── 獵人卡(規格 g) ─────────
 export const hc={tab:'info',id:''};   // 目前的子頁籤、正在看的獵人(換人或關掉再開就回到「資訊」)
 export const HC_TABS=[['info','資訊','hunter'],['skill','技能','scroll'],['gear','裝備','swords'],['rebirth','轉世','rebirth']];
-const xpNeed=l=>30+l*8;   // 同 pixel-game.js 的 xpNeeded(那邊沒匯出)
+const xpNeed=l=>Math.round((30+l*8)*1.4);   // 同 pixel-game.js 的 xpNeeded(那邊沒匯出)
 const attackInterval=h=>(h.classId==='sorcerer'?1.65:h.classId==='priest'?1.4:h.classId==='archer'?1.2:1.1)*(h.trait==='swift'?.9:1);   // 同 pixel-game.js 的 attackInterval
 const gradeOfLv=lv=>lv>=10?'legendary':lv>=7?'heroic':lv>=4?'superior':lv>=1?'rare':'normal';
 const STARS=5,STEP=4;   // 轉世 4 次點亮 1 顆星,20 次滿 5 星
@@ -65,11 +65,14 @@ function barHTML(kind,icon,label,cur,max,hid){const pct=max>0?Math.max(0,Math.mi
  return `<div class="z2-bar ${kind}" role="img" aria-label="${label} ${Math.floor(cur)}/${Math.floor(max)}"><i class="z2-bar-ic" aria-hidden="true">${C.iconHTML(icon,true)}</i><span class="z2-bar-box"><span class="z2-bar-fill" style="width:${pct.toFixed(1)}%"></span><b${hid?` data-lhp="${hid}" data-lhk="label" data-lbl="${label}"`:''}>${label} ${hid?(cur>0?Math.min(Math.ceil(cur),Math.ceil(max)):0)+'/'+Math.ceil(max):Math.floor(cur)+'/'+Math.floor(max)}</b></span></div>`;}   // 2026-11-24 B7:生命條跟其他面板同一條進位規則,面板開著由 liveHpSync 即時更新
 const valRow=(icon,label,v)=>`<div class="z2-val"><i aria-hidden="true">${C.iconHTML(icon,true)}</i><span>${label}</span><b>${v}</b></div>`;
 
+function mountRow(h){const g=C.game(),mc=g.mountCollection?.();if(!mc)return '';const I=C.iconHTML,cur=h.mount;
+ const chips=mc.unlocked.map(u=>u.unlocked?`<button type="button" class="pixel-button ${cur===u.id?'gold':'quiet'} z2-mount-btn" data-action="mountSet" data-id="${h.id}" data-mount="${u.id}" data-zb="${cur===u.id?'gold':'ghost'}">${C.esc(u.name)}${cur===u.id?'（騎乘中）':''}</button>`:`<span class="z2-mount-lock" title="圖鑑擊殺 ${u.kills}/${u.need}">${C.esc(u.name)} ${u.kills}/${u.need}</span>`).join('');
+ return rowHTML({icon:'compass',name:`坐騎收集 ${mc.count}/${mc.total}`,desc:'擊殺 25 隻可馴服；每收集 1 種全體獵人攻血 +1%（目前 +'+mc.bonusPct+'%）',reason:`<div class="z2-mount-list">${chips}${cur?`<button type="button" class="pixel-button quiet z2-mount-btn" data-action="mountSet" data-id="${h.id}" data-mount="" data-zb="ghost">下坐騎</button>`:''}</div>`});}
 function infoPanel(h,cls,r){const dps=h.attack/attackInterval(h),tr=C.TRAITS.find(t=>t.id===h.trait),sp=specOf(h);
  return `<div class="z2-id"><div class="z2-id-l"><span class="z2-rar-row"><em class="z2-rar" style="color:${r?.color}">${r?.name||''}</em>${promoteChip(h)}</span><span class="z2-cls">等級.${h.level} <b>${cls?.name||''}</b></span><small class="z2-st">${C.esc(h.status)}${tr?` · ${C.esc(tr.name)}`:''}${sp?` · ${C.esc(sp.name)}`:''}</small></div><div class="z2-dps"><small>每秒攻擊力</small><b>${dps.toFixed(1)}</b></div></div>`
   +`<div class="z2-cols"><div class="z2-bars">${barHTML('hp','hp','生命',h.hp,h.maxHp,h.id)}${barHTML('satiety','satiety','飽食',h.satiety,100)}${barHTML('stamina','stamina','精力',h.stamina,100)}${barHTML('mood','mood','心情',h.mood,100)}</div>`
   +`<div class="z2-vals">${valRow('atk','攻擊力',h.attack)}${valRow('def','防禦力',h.defense)}${valRow('scroll','技能等級',`Lv.${h.skillLevel||0}`)}${valRow('anvil','武器強化',`+${h.weaponLevel||0}`)}${valRow('rebirth','轉世',`${h.rebirths}/20`)}</div></div>`
-  +`<p class="z2-train z1-hint">${trainHint(h)}</p>`+dismissRow(h);}
+  +`<p class="z2-train z1-hint">${trainHint(h)}</p>`+dismissRow(h)+mountRow(h);}
 // 2026-11-18 送別:資訊頁最底下一顆不顯眼的鈕(名額滿時讓位給更好的旅人)。能不能送別讀 game.dismissCheck(跟 dismissHunter 同一組條件);按了先跳確認框。
 function dismissRow(h){const c=C.game().dismissCheck?.(h.id);if(!c)return '';
  const canPilot=h.hp>0&&h.task!=='dungeon'&&h.task!=='arena';
@@ -80,7 +83,7 @@ function trainState(h){const s=C.game().state;
  if(!s.buildings.training)return {ok:false,why:'要先蓋修煉地'};if(h.level>=100)return {ok:false,why:'已滿級'};if(h.hp<=0||h.task==='dungeon'||h.task==='arena')return {ok:false,why:'現在無法修煉'};
  const q=C.game().trainQuote?.(h.id);if(q&&h.gold<q.cost)return {ok:false,why:`還差 ${C.fmt(q.cost-h.gold)} 金`};return {ok:true,why:''};}
 // 2026-11-17 修煉重訂:學費＝20＋等級×10(個人金幣,付給村莊),每次約 1 級份經驗(修煉地升級最多 2 級份);2026-11-18 拿掉冷卻
-function trainHint(h){const t=trainState(h),q=C.game().trainQuote?.(h.id),lv=(q?.xp||0)/(30+h.level*8);return `<b>修煉</b>：花 ${C.fmt(q?.cost??0)} 個人金幣，得到約 ${Math.max(1,Math.round(lv*4)/4)} 級份經驗（升級修煉地可以更多）。${t.ok?'<span class="ok">現在可以修煉</span>':`<span class="no">${t.why}</span>`}`;}
+function trainHint(h){const t=trainState(h),q=C.game().trainQuote?.(h.id),lv=(q?.xp||0)/xpNeed(h.level);return `<b>修煉</b>：花 ${C.fmt(q?.cost??0)} 個人金幣，得到約 ${Math.max(1,Math.round(lv*4)/4)} 級份經驗（升級修煉地可以更多）。${t.ok?'<span class="ok">現在可以修煉</span>':`<span class="no">${t.why}</span>`}`;}
 
 function need(label,have,want){return `<span class="${have>=want?'ok':'no'}">${label} ${C.fmt(have)}/${C.fmt(want)}</span>`;}
 function rowHTML({icon,name,tone,desc,cost,reason,btn}){const I=C.iconHTML;
