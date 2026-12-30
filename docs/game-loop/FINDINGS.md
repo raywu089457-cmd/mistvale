@@ -65,30 +65,60 @@ model the Lv.65–100 slow stretch or the 4 late quest chapters' real targets.
 | `gold.start` | 100 / 500 / 2000 | Almost none (chapters 22 / 21 / 21, buildings 14 / 15 / 16). Hunter income dwarfs starting gold. |
 | `hunt.gains.power.chance` | 0.3 / 0.5 / 0.7 | Big. 0.3 → chapters 27, only 1 rebirth bonus (slower); 0.7 → chapters 18. Hunter level growth is the master pace knob. |
 | `rebirth.needs.floor` | 10 / 15 / 20 | Full-time players: none (24.8% → 25.7% win per session). Casual/skipping players: sensitive — the tests only hold at 15. Dungeon depth is the casual bottleneck. |
-| `rebirth.costs.gem` | 1 / 3 / 6 | 30% / 24.8% / 9.7% win per session. Gems come only from a 25% drop per dungeon run, so this is a hard RNG gate. |
+| `rebirth.costs.gem` | 1 / 3 / 6 | 30% / 24.8% / 9.7% win per session. In the model gems only drop from dungeon runs (25%), so this is a hard RNG gate inside the model — see the correction below. |
 
-## Balance notes for the real game (candidates, not applied)
+## Against `docs/BALANCE.md` (checked 2026-12)
 
-1. **Starting gold is not a difficulty lever.** If early-game pressure is
-   wanted, tune hunt income or first-level building costs, not the starting
-   purse. Matches the `gold.start` comparison.
-2. **Hunter XP/level speed sets the overall pace.** The model only slows down
-   or speeds up cleanly by changing the level-gain chance; in the real game
-   that is the XP curve from `ENEMIES` and quest thresholds in `QUESTS`.
-3. **Gems are the hard gate on rebirth** because they only drop from dungeon
-   chests. If Lv.100 hunters stall on gems rather than on level, add a
-   guaranteed gem source (quest reward, daily dungeon first clear) or scale the
-   cost. Compare `rebirth.costs.gem 1/3/6`.
-4. **Dungeon auto-continue is the casual safety net.** Without it the
-   "skips chores" profile drops from ~50% to ~5% first-rebirth share in an
-   earlier draft. Do not remove or gate auto-continue behind late unlocks.
-5. **Building upgrades scale with level and are capped by hall**, which maps
-   cleanly to the `hall-cap` rule; the forge finds no contradiction there. The
-   model stalls buildings around 14–16 levels, consistent with the late-game
-   hall cap.
-6. **Offline progress (8h)** is a care rule, not a simulated number. In the
-   model, player skipping is the only thing that lowers outcomes, which matches
-   the real design intent that idle time never punishes the player.
+Comparing the model with the live balance document exposed several places
+where the model is a simplification, not a recommendation:
+
+- **Rebirth in the real game costs nothing but Lv.100.** Gems (星晶) are not a
+  rebirth cost; their sink is 晉升 (rarity promotion: 30/75/180/450 gems plus
+  gold) and they can also be bought from the trading post at Lv.5 (250 gold
+  each, 10 at a time). The model's `rebirth.costs.gem` is therefore only a
+  stand-in for "a priced long-term sink", and the 1/3/6 comparison must not be
+  read as advice to tune real rebirth. The real doc already solved the gem
+  supply question (promotion + merchant).
+- **Real building cost grows ×2.1 per level** (`UPGRADE_GROWTH`), not linearly
+  as in the model; the doc chose 2.1 after trying 1.6 and 1.75. The model still
+  captures the shape (hall cap + increasing cost) and reproduces the same
+  qualitative result: buildings don't trivially max out.
+- **Real pace target is Lv.100 on day 22–24 and final quest on day 25–26**
+  (`docs/BALANCE.md` 長線節奏). The model reaches first rebirth at a median of
+  ~session 18, i.e. a few sessions early. It omits the merchant buying at ×6,
+  rarity promotion, arena, difficulty tiers and the 4 late quest targets, so
+  it should not be used to retune those numbers.
+- **Offline is already verified to 1.00×** in the doc's online-vs-offline
+  table (with stock caps and one-time gear buys). The model's `offline` care
+  rule only states the intent.
+- **Real dungeon death is rare** thanks to emergency retreat and the `DG_FIT`
+  risk checks. The model has a flat 20% risk, which overstates the danger.
+
+## Balance notes (kept only where they still say something)
+
+1. **Starting gold is not a difficulty lever.** True in both the model and the
+   real game: `docs/BALANCE.md` tunes `UPGRADE_GROWTH`, service prices and
+   merchant prices, never a starting purse. Matches the `gold.start`
+   comparison (100 / 500 / 2000 gold changes almost nothing).
+2. **Hunter level speed is the master pace knob.** In the model only the
+   level-gain chance moves the whole pace cleanly; in the real game that lever
+   is `ENEMIES` xp (scaled by region risk) and the Lv.65/80/90 quest
+   thresholds. `docs/BALANCE.md` already uses these deliberately (the 4 late
+   chapters were chosen from simulated dates).
+3. **Dungeon auto-continue is the casual safety net.** Without it the "skips
+   chores" profile drops from ~50% to ~5% first-rebirth share in an earlier
+   draft. The real doc relies on auto-continue too (with `DG_FIT`), so keep it
+   as a default rather than a late unlock.
+4. **Hall cap + growing upgrade cost is structurally sound.** The forge finds
+   no contradiction in the `hall-cap` rule, and the model stalls buildings
+   around 14–16 levels just like the real 70-level total cap does.
+5. **Idle time must not punish.** The model shows player skipping — not
+   offline time — is the only thing that lowers outcomes. The doc's offline
+   work (stock caps, warm-up window, one-time gear) is the concrete version of
+   that intent.
+6. **No new changes are proposed here.** Points that looked like gates in the
+   model (gem cost on rebirth, 20% dungeon risk) are model artifacts; the live
+   balance document already addresses the underlying systems.
 
 ## Rerun
 
