@@ -172,7 +172,8 @@ vs income, progression-sim 60m seed spread.
 ## 6. Status update (2026-12)
 
 - **Implemented:** monster codex kill milestones (50/200/500 kills → 5/10/20 gems, +0.25% village attack/hp per milestone, shown in the 魔物圖鑑 modal via `game.monsterCodexSummary()`). Reviewed by Astra Team (APPROVE), `npm test` 16 suites PASS.
-- **Remaining in Phase 1:** daily bounties, arena seasons, mounts as collectibles.
+- **Implemented:** daily bounties (3 per real-clock day, deterministic per-day selection from 8-bounty pool, progress measured against day-start counters, claim once per day for gold/gems/materials, forgiving reset — nothing is lost by missing a day; shown at the top of the 村長委託 modal). Reviewed by Astra Team (APPROVE after fixing bounty variety and grid cell), `npm test` 16 suites PASS.
+- **Remaining in Phase 1:** arena seasons, mounts as collectibles.
 
 ## 7. Model files
 

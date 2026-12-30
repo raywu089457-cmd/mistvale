@@ -911,9 +911,11 @@ function modalHTML(type){const s=game.state;
    const sep=t=>`<li class="z2b-sep" role="separator" aria-label="${t}"><span>${t}</span></li>`;
   const doneN=list.filter((_,i)=>done(i)).length;
   const head=`<div class="qs-banner hv-sumline"><div class="qs-meta"><span>第 <b>${Math.min(cur+1,list.length)}</b> 章／共 ${list.length} 章</span>${unlocked<list.length?`<span>已解鎖 <b>${unlocked}</b> 章</span>`:''}${s.quest.claimed?'<span>全部章節完成</span>':claimable?'<span class="qs-ready">本章獎勵可領取</span>':''}</div><div class="qs-prog" aria-hidden="true"><i style="width:${Math.round(doneN/Math.max(1,list.length)*100)}%"></i></div></div>`;
+  const daily=game.dailyBountyList?.()||[];
+  const dailyHTML=daily.length?`<section class="daily-bounties"><h4 class="z2b-sep" role="separator"><span>每日委託（每天 0 點重算，漏一天不會扣進度）</span></h4><ul class="z2b-rows">${daily.map(b=>`<li class="zq-row ${b.claimed?'done':b.ready?'ready':'current'}"><span class="zq-num" aria-hidden="true">${b.claimed?'✓':'日'}</span><div class="zq-body"><h3>${esc(b.title)}</h3><p>${esc(b.desc)}</p><div class="zq-line"><div class="zq-cap" role="progressbar" aria-valuemin="0" aria-valuemax="${b.target}" aria-valuenow="${b.progress}" aria-label="${esc(b.title)}進度"><span style="width:${Math.round(b.progress/Math.max(1,b.target)*100)}%"></span><b>${fmt(b.progress)}/${fmt(b.target)}</b></div><div class="cost zq-reward"><small>獎勵</small>${costs(b.reward)}</div></div></div><div class="zq-side">${b.claimed?'<em class="zq-tag done">已完成</em>':b.ready?'<button class="pixel-button gold zq-claim" data-action="dailyClaim" data-id="'+b.id+'">領取</button>':'<em class="zq-tag current">進行中</em>'}</div></li>`).join('')}</ul></section>`:'';
   const grp=f=>list.map((q,i)=>f(i)?step(q,i):'').join('');
   const nowH=grp(i=>!done(i)&&i===cur),laterH=grp(i=>i>cur),doneH=list.map((q,i)=>done(i)?step(q,i):'').reverse().join('');   // 2026-11-18:已完成改成最新的在上面(後期 17 章往下滑才看得到剛完成的)
-  return `${head}<ol class="quest-chain">${list.length?(nowH?sep('進行中')+nowH:'')+(laterH?sep('之後的章節')+laterH:'')+(doneH?sep('已完成')+doneH:''):emptyState('目前沒有新的委託','完成手上的章節就會解鎖下一章')}</ol>`;}
+  return `${head}${dailyHTML}<ol class="quest-chain">${list.length?(nowH?sep('進行中')+nowH:'')+(laterH?sep('之後的章節')+laterH:'')+(doneH?sep('已完成')+doneH:''):emptyState('目前沒有新的委託','完成手上的章節就會解鎖下一章')}</ol>`;}
  if(type==='inventory'){
    // 2026-11-25 鐵匠鋪貨架:每個配方×階級一格(全名＋階級),只列有庫存的;key = `配方@階`
    const SHELF={};for(const r0 of RECIPES)for(const g of GEAR_TIERS){const q=s.gearStock?.[r0.id]?.[g.tier]||0;if(q>0){const r=gearAt(r0,g.tier);SHELF[`${r0.id}@${g.tier}`]={rid:r0.id,tier:g.tier,name:gearFullName(r0,g.tier),price:r.price,q};}}
@@ -1346,6 +1348,7 @@ if(a==='setDifficulty'){r=game.setDifficulty(Number(id));logToast(r.message,r.ok
  if(a==='rcGo'){if(id==='build'||id==='trade'||id==='craft')openModal(id);return;}   // 招募頁的連結:開 建設/交易/製作
  if(a==='locateWanderer'){const w=(game.state.wanderers||[]).find(v=>v.id===id);if(!w)return logToast('這位流浪英雄已經離開了',false);const c=CLASSES.find(v=>v.id===w.classId);closeModal();world?.lookAt(w.x,w.z,Math.max(1.7,world?.getScale?.()||1.7));logToast(`${c?.name||''} ${w.name} Lv.${w.level}｜${w.status}｜好感 ${Math.floor(w.affinity||0)}`,true);return;}   // 2026-11-25 招募卡的定位小鈕(跟 peekWanderer 同一套鏡頭)
  if(a==='quest'){r=game.claimQuest();logToast(r.message,r.ok);openModal('quests');paint();save();return;}
+ if(a==='dailyClaim'){r=game.claimDailyBounty(id);logToast(r.message,r.ok);if(r.ok)sfx('coin');openModal('quests');paint();save();return;}
  if(a==='bossAsk'){openModal('bossconfirm');return;}   // Z2C(UX #6):召喚前先確認(首領名·血量·我方總攻擊·預估),取消回首領面板
  if(a==='bossBack'){openModal('boss');return;}
  if(a==='startBoss'){r=game.expedition();logToast(r.message,r.ok);closeModal();paint();return;}

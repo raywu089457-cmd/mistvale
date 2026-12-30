@@ -4,6 +4,7 @@ import {WORLD,REGIONS,RING_ORDER,walkable,inVillage,regionAt,regionContains,regi
 import {VILLAGE_BOUNDS,EXITS,blockAt,BUILDING_NUDGE,BUILDING_SLOTS,blockCenter,BLOCK_PLAN,rectOnMainRoad,onMainRoad,legacyBlockIndex} from './village-grid.js';
 import {wildProps,signProps,villageProps,createPropIndex,UNIT_R} from './world-props.js';
 import {sfx} from './sfx.js';
+import {localDayIndex} from './real-clock.js';
 import { SKILLS, BUILDINGS, CLASSES, RARITIES, PROMOTE, TRAITS, AFFINITY, MATERIALS, PRODUCTS, RECIPES, GEAR_SLOTS, EQUIP_SLOTS, GEAR_TIERS, GEAR_TIER_MAX, CLASS_ARMOR_WEIGHT, gearAt, DIFFICULTIES, CAMP, HUNT_ZONE, PILOT_ATTACK, PILOT_ORB, MERCHANT, TRADE_RESERVE, AI_ATTACK_LOCK, KITE, PROVOKE, MONSTER_RANGED, LEGACY_LAYOUT_V14, LEGACY_LAYOUT_V15, LEGACY_LAYOUT_V16, ART_LAYOUT_HISTORY, REGION_DENSITY, DEFAULT_REGION_DENSITY, MONSTER_POP, MONSTER_SPEED_MULT, MONSTER_ATTACK_RATE, EQUIPMENT, CLASS_STARTER, GEAR_DROP, gearItemView, gearGradeOf, dungeonGearGrade, recipeItemId, recipesForSlot, canWield, migrateGearId, craftWeaponFor, LEGACY_CRAFT_WEAPON, CRAFT_WEAPON_ITEMS, CLASS_WEAPON_TYPES, WEAPON_TYPES, academySkillMult, REALTIME, GEAR_SETS, GEAR_AFFIXES, GEAR_AFFIX_KEYS, GEAR_UNIQUE_BY_BIOME, GEAR_RELIC_WEAPONS, GEAR_BY_RARITY, GEAR_CHEST_POOLS, CONSUMABLES, CONSUMABLE_KEYS, ADVANCED_CRAFT_SERIES, advancedCraftCost, GEAR_QUALITIES, GEAR_QUALITY_KEYS, GEAR_STAR_MAX, GEAR_SUFFIXES, GEAR_SUFFIX_KEYS } from './pixel-data.js';
 import { SPECS, SPEC_BY_ID, STATUS_DEFS, SPEC_SWITCH_LV, SCHOOL_COLORS, defaultSpecOf, specsOf, specOf, unlockedSkills, heroSkills, skillSlotMult as skillSlotMultBase, skillSlotCd, heroWeaponType } from './pixel-skills.js';
 
@@ -256,6 +257,23 @@ const xpNeeded = level => Math.round((30 + level * 8) * 1.4);
 const MONSTER_CODEX_MILESTONES = [50, 200, 500];
 const MONSTER_CODEX_GEMS = [5, 10, 20];
 const MONSTER_CODEX_BONUS = 0.0025;
+// 2026-12 每日委託（真實時間每天 0 點重算，不懲罰漏一天）：每天從池子固定抽 3 個
+const DAILY_BOUNTY_POOL = [
+  { id: 'hunt-clean', title: '清剿魔物', desc: '今天累計擊殺 25 隻魔物', metric: 'totalKills', target: 25, reward: { gold: 180, gems: 1 } },
+  { id: 'dungeon-delver', title: '地城探險', desc: '今天完成 2 層地下城', metric: 'dungeonWins', target: 2, reward: { gold: 200, ore: 15, gems: 1 } },
+  { id: 'arena-challenger', title: '競技場挑戰', desc: '今天在競技場贏 1 場', metric: 'arenaWins', target: 1, reward: { gold: 150, gems: 1 } },
+  { id: 'market-day', title: '市場交易日', desc: '今天向獵人收購 10 份材料', metric: 'traded', target: 10, reward: { gold: 180, flour: 10 } },
+  { id: 'baker', title: '餐廳開爐', desc: '今天製作 10 份餐點', metric: 'foodCrafted', target: 10, reward: { gold: 160, herb: 8 } },
+  { id: 'drill', title: '訓練日', desc: '今天訓練獵人 2 次', metric: 'trained', target: 2, reward: { gold: 160, ore: 8 } },
+  { id: 'boss-hunt', title: '討伐首領', desc: '今天擊敗 1 位森林領主', metric: 'bossKills', target: 1, reward: { gold: 250, gems: 2 } },
+  { id: 'forge-day', title: '鐵匠爐火', desc: '今天鍛造 1 件裝備', metric: 'gearCrafted', target: 1, reward: { gold: 180, ore: 10 } },
+];
+const DAILY_METRICS = {
+  totalKills: s => s.totalKills || 0, bossKills: s => s.bossKills || 0, dungeonWins: s => s.counts?.dungeonWins || 0,
+  arenaWins: s => s.arena?.wins || 0, traded: s => s.counts?.traded || 0, foodCrafted: s => s.counts?.foodCrafted || 0,
+  trained: s => s.counts?.trained || 0, gearCrafted: s => s.counts?.gearCrafted || 0,
+};
+const DAILY_METRIC_KEYS = Object.keys(DAILY_METRICS);
 // 2026-11-18 使用者要求拿掉修煉冷卻,只靠學費限制(docs/BALANCE.md「修煉」)。
 // 2026-11-17 修煉重訂:原本 20 金幣＋5 級、冷卻 10 秒 → 一直按修煉,第 8 天就 Lv.100、30 天轉世 94 次(長線目標全被跳過)。
 // 改成:每次給「目前等級 1 級份」的經驗(修煉地每升 1 級多 25%,Lv.5 = 2 級份),學費隨等級平方上漲,冷卻 30 秒;學費照舊付給村莊
@@ -914,6 +932,36 @@ export function createGame(saved = null, opts = {}) {
     state.gems = (state.gems || 0) + gems;
     for (const h of state.hunters) updateStats(h, true);
     log(`魔物圖鑑里程碑：${type} 累計擊殺 ${after} 隻，村莊獲得 ${gems} 星晶！`, 'success');
+  }
+  function dailyPick(day) {
+    const hash = i => { let x = (Math.imul(day | 0, 374761393) + Math.imul(i + 1, 668265263)) >>> 0; x = Math.imul(x ^ (x >>> 13), 1274126177) >>> 0; return (x ^ (x >>> 16)) >>> 0; };
+    return DAILY_BOUNTY_POOL.map((b, i) => ({ b, k: hash(i) })).sort((a, b) => a.k - b.k || a.b.id.localeCompare(b.b.id)).slice(0, 3).map(x => x.b);
+  }
+  function ensureDaily() {
+    const day = localDayIndex(realNow());
+    if (state.daily && state.daily.day === day && state.daily.base && Array.isArray(state.daily.claimed)) return state.daily;
+    state.daily = { day, base: Object.fromEntries(DAILY_METRIC_KEYS.map(k => [k, DAILY_METRICS[k](state)])), claimed: [] };
+    return state.daily;
+  }
+  function dailyBountyList() {
+    const d = ensureDaily();
+    return dailyPick(d.day).map(b => {
+      const progress = Math.max(0, DAILY_METRICS[b.metric](state) - (d.base[b.metric] || 0));
+      return { id: b.id, title: b.title, desc: b.desc, metric: b.metric, target: b.target, reward: { ...b.reward }, progress: Math.min(b.target, progress), claimed: d.claimed.includes(b.id), ready: progress >= b.target && !d.claimed.includes(b.id) };
+    });
+  }
+  function claimDailyBounty(id) {
+    const d = ensureDaily();
+    const b = dailyPick(d.day).find(x => x.id === id);
+    if (!b) return result(false, '今天沒有這個每日委託。');
+    if (d.claimed.includes(id)) return result(false, '這個每日委託今天已經領過了。');
+    const progress = DAILY_METRICS[b.metric](state) - (d.base[b.metric] || 0);
+    if (progress < b.target) return result(false, `每日委託尚未完成（${Math.max(0, progress)}/${b.target}）。`);
+    d.claimed.push(id);
+    for (const [k, v] of Object.entries(b.reward)) state[k] = (state[k] || 0) + v;
+    const rewardText = Object.entries(b.reward).map(([k, v]) => `${MATERIALS[k]?.name || (k === 'gold' ? '金幣' : k === 'gems' ? '星晶' : k)} ${v}`).join('、');
+    log(`完成每日委託「${b.title}」：獲得 ${rewardText}。`, 'success');
+    return result(true, `完成每日委託「${b.title}」：獲得 ${rewardText}！`);
   }
   function recordGearCodex(itemId) {
     if (!itemId || !isCodexItem(EQUIP[itemId])) return false;
@@ -3908,7 +3956,7 @@ export function createGame(saved = null, opts = {}) {
     clearPendingHits();
     recentDowns.length = 0;
     for (const key of Object.keys(state)) delete state[key];
-    Object.assign(state, { version: 4, layoutRevision: LAYOUT_REVISION, worldRevision: 5, region: 'meadow', visitedRegions:['village','meadow'], gold: 1500, wood: 160, ore: 120, herb: 60, cloth: 60, flour: 80, leather: 50, gems: 20, time: 0, paused: false, speed: 1, difficulty: 0, kills: 0, totalKills: 0, bossKills: 0, codex: {}, recruited: 0, wandererDue: 0, wandererNextAt: null, hunters: [], enemies: [], buildings: Object.fromEntries(BUILDINGS.map(b => [b.id, UNBUILT.has(b.id) ? 0 : 1])), layout: Object.fromEntries(BUILDINGS.map(b => [b.id, { x: b.x, z: b.z }])), stocks: { food: 30, drink: 30, bed: 30, bandage: 30 }, craftTargets: Object.fromEntries(PRODUCT_KEYS.map(k => [k, 0])), gearStock: emptyGearStock(), gearStorage: [], gearSeq: 1, items: {}, villageBuffs: {}, gearCodex: {}, tradeRequests: { wood: 30, ore: 40, herb: 30, cloth: 30, flour: 40, leather: 30 }, tradeStanding: Object.fromEntries(MATERIAL_KEYS.map(k => [k, false])), autoJunk: 'sell', counts: { crafted: 0, foodCrafted: 0, traded: 0, gearCrafted: 0, weaponsCrafted: 0, gearSold: 0, gearUpgrades: 0, gearIncome: 0, services: 0, basicServices: 0, serviceIncome: 0, dungeonWins: 0, rebirths: 0, deaths: 0, trained: 0, hunterGold: 0, hunterPay: 0, wanderGold: 0, wanderPay: 0 }, effects: [], log: [], quest: { index: 0, claimed: false }, questRevision: QUEST_REVISION, questFinalPaid: false, expedition: { active: false, bossHp: 0, bossMaxHp: 1150, cooldown: 0, elapsed: 0 }, dungeon: { active: false, floor: 1, bestFloor: 0, wave: 0, enemyHp: 0, enemyMaxHp: 0, time: 0, hunterIds: [], reward: {}, cooldown: 0, phase: '待命', attackTimer: 1, foes: [], events: [], auto: false, startFloor: 0, rest: 0 }, healCooldown: 0, capacity: Math.max(8, CLASSES.length + 2), spawnTimer: 0, seed: 918273, nextId: 0, rally: null, dispatchTeams: defaultDispatchTeams(), regionDensity: normalizeRegionDensity(null), settings: { ...DEFAULT_SETTINGS } });
+    Object.assign(state, { version: 4, layoutRevision: LAYOUT_REVISION, worldRevision: 5, region: 'meadow', visitedRegions:['village','meadow'], gold: 1500, wood: 160, ore: 120, herb: 60, cloth: 60, flour: 80, leather: 50, gems: 20, time: 0, paused: false, speed: 1, difficulty: 0, kills: 0, totalKills: 0, bossKills: 0, codex: {}, recruited: 0, wandererDue: 0, wandererNextAt: null, hunters: [], enemies: [], buildings: Object.fromEntries(BUILDINGS.map(b => [b.id, UNBUILT.has(b.id) ? 0 : 1])), layout: Object.fromEntries(BUILDINGS.map(b => [b.id, { x: b.x, z: b.z }])), stocks: { food: 30, drink: 30, bed: 30, bandage: 30 }, craftTargets: Object.fromEntries(PRODUCT_KEYS.map(k => [k, 0])), gearStock: emptyGearStock(), gearStorage: [], gearSeq: 1, items: {}, villageBuffs: {}, gearCodex: {}, tradeRequests: { wood: 30, ore: 40, herb: 30, cloth: 30, flour: 40, leather: 30 }, tradeStanding: Object.fromEntries(MATERIAL_KEYS.map(k => [k, false])), autoJunk: 'sell', counts: { crafted: 0, foodCrafted: 0, traded: 0, gearCrafted: 0, weaponsCrafted: 0, gearSold: 0, gearUpgrades: 0, gearIncome: 0, services: 0, basicServices: 0, serviceIncome: 0, dungeonWins: 0, rebirths: 0, deaths: 0, trained: 0, hunterGold: 0, hunterPay: 0, wanderGold: 0, wanderPay: 0 }, effects: [], log: [], quest: { index: 0, claimed: false }, questRevision: QUEST_REVISION, questFinalPaid: false, expedition: { active: false, bossHp: 0, bossMaxHp: 1150, cooldown: 0, elapsed: 0 }, dungeon: { active: false, floor: 1, bestFloor: 0, wave: 0, enemyHp: 0, enemyMaxHp: 0, time: 0, hunterIds: [], reward: {}, cooldown: 0, phase: '待命', attackTimer: 1, foes: [], events: [], auto: false, startFloor: 0, rest: 0 }, healCooldown: 0, capacity: Math.max(8, CLASSES.length + 2), spawnTimer: 0, seed: 918273, nextId: 0, rally: null, dispatchTeams: defaultDispatchTeams(), regionDensity: normalizeRegionDensity(null), daily: null, settings: { ...DEFAULT_SETTINGS } });
     rebuildNavigation();
     state.arena = { active: false, wins: 0, losses: 0, enemyHp: 0, enemyMaxHp: 0, time: 0, hunterIds: [], cooldown: 0, phase: '待命', attackTimer: 1, opponent: '暮林訓練隊', reward: 0 };
     // 2026-10-28:開局每個職業各一隻(職業數變動時自動跟著長)
@@ -4017,6 +4065,9 @@ export function createGame(saved = null, opts = {}) {
     state.codex = source.codex && typeof source.codex === 'object'
       ? Object.fromEntries(Object.entries(source.codex).map(([k, v]) => [String(k), integer(v, 0, 0, 1e7)]).filter(([k, v]) => v > 0 && ENEMIES[k]))
       : {};
+    state.daily = source.daily && typeof source.daily === 'object' && Number.isFinite(Number(source.daily.day)) && source.daily.base && typeof source.daily.base === 'object'
+      ? { day: integer(source.daily.day, 0, 0, 1e8), base: Object.fromEntries(DAILY_METRIC_KEYS.map(k => [k, integer(source.daily.base[k], 0, 0, 1e9)])), claimed: Array.isArray(source.daily.claimed) ? [...new Set(source.daily.claimed.filter(x => typeof x === 'string' && DAILY_BOUNTY_POOL.some(b => b.id === x)).slice(0, 12))] : [] }
+      : null;
     state.kills = state.totalKills;
     state.buildings.hall = integer(source.buildings?.hall, 1, 1, 5);
     for (const b of BUILDINGS) if (b.id !== 'hall') state.buildings[b.id] = integer(source.buildings?.[b.id], UNBUILT.has(b.id) ? 0 : 1, UNBUILT.has(b.id) ? 0 : 1, Math.min(5, state.buildings.hall + 1));
@@ -4262,6 +4313,7 @@ export function createGame(saved = null, opts = {}) {
     traceReturns(on = true) { returnTrace = on ? (returnTrace || []) : null; return returnTrace; },   // 測試/平衡工具:返村原因紀錄(見 traceReturn)
     tick(dt) {
       if (state.paused || !Number.isFinite(dt) || dt <= 0) return;
+      ensureDaily();
       let remaining = Math.min(dt, 30) * number(state.speed, 1, 1, 3);
       while (remaining > 1e-7) { const size = Math.min(0.1, remaining); step(size); remaining -= size; }
     },
@@ -5329,6 +5381,8 @@ export function createGame(saved = null, opts = {}) {
       }
       return result(false, '無法使用此道具。');
     },
+    dailyBountyList,
+    claimDailyBounty,
     monsterCodexSummary() {
       const seen = state.codex || {};
       let reached = 0;

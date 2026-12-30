@@ -2491,6 +2491,37 @@ run(manual, 30, false, assertFiniteEconomy);
   assert.ok(gYes.state.hunters[0].attack > gNo.state.hunters[0].attack, 'codex milestones raise hunter attack after load');
   assert.ok(gYes.state.hunters[0].maxHp > gNo.state.hunters[0].maxHp, 'codex milestones raise hunter max hp after load');
 }
+{ // 2026-12 每日委託：每天固定 3 個、真實時間跨日重算、領取一次、存檔往返
+  const g = createGame(); let now = Date.UTC(2026, 11, 20, 4, 0, 0); g.setClock(() => now);
+  const list = g.dailyBountyList();
+  assert.equal(list.length, 3, 'three daily bounties per day');
+  assert.ok(list.every(b => b.progress === 0 && !b.claimed && !b.ready), 'fresh day starts at zero');
+  assert.deepEqual(g.dailyBountyList().map(b => b.id), list.map(b => b.id), 'same day gives the same bounties');
+  const b = list[0];
+  const before = { gold: g.state.gold, gems: g.state.gems };
+  if (b.metric === 'totalKills') g.state.totalKills += b.target;
+  else if (b.metric === 'bossKills') g.state.bossKills += b.target;
+  else if (b.metric === 'dungeonWins') g.state.counts.dungeonWins = (g.state.counts.dungeonWins || 0) + b.target;
+  else if (b.metric === 'arenaWins') g.state.arena.wins = (g.state.arena.wins || 0) + b.target;
+  else if (b.metric === 'traded') g.state.counts.traded = (g.state.counts.traded || 0) + b.target;
+  else if (b.metric === 'foodCrafted') g.state.counts.foodCrafted = (g.state.counts.foodCrafted || 0) + b.target;
+  else if (b.metric === 'trained') g.state.counts.trained = (g.state.counts.trained || 0) + b.target;
+  else if (b.metric === 'gearCrafted') g.state.counts.gearCrafted = (g.state.counts.gearCrafted || 0) + b.target;
+  const r = g.claimDailyBounty(b.id);
+  assert.equal(r.ok, true, 'claiming a completed daily bounty succeeds');
+  assert.equal(g.state.gold, before.gold + (b.reward.gold || 0), 'daily reward pays gold');
+  assert.equal(g.state.gems, before.gems + (b.reward.gems || 0), 'daily reward pays gems');
+  assert.equal(g.dailyBountyList().find(x => x.id === b.id).claimed, true, 'claimed flag sticks');
+  assert.equal(g.claimDailyBounty(b.id).ok, false, 'cannot claim twice');
+  const saved = g.serialize(); const loaded = createGame(saved, { now: () => now });
+  assert.equal(loaded.dailyBountyList().find(x => x.id === b.id).claimed, true, 'daily state survives save/load');
+  now += 24 * 3600 * 1000;
+  const next = g.dailyBountyList();
+  assert.equal(next.length, 3); assert.ok(next.every(x => !x.claimed && x.progress === 0), 'new day resets bounties and claimed flags');
+  assert.equal(g.claimDailyBounty(b.id).ok, false, 'old claim cannot be reused next day');
+  const sets = new Set(); let n = now; for (let d = 0; d < 7; d++) { g.setClock(() => n); sets.add(g.dailyBountyList().map(x => x.id).join(',')); n += 24 * 3600 * 1000; }
+  assert.ok(sets.size >= 4, 'daily bounties vary from day to day (got ' + sets.size + ' distinct sets in 7 days)');
+}
 console.log(`PASS: ${CLASSES.length} hunters / ${CLASSES.length} classes, wanderer recruitment by affinity, conservation of personal and village gold, paid and emergency services, bounded trading, crafting and gear purchases, upgrades, training, skills, rebirth, difficulty gates, hunting, field boss, death/revival, dungeon combat and save continuation, NPC arena, navigation, malformed saves, pause, deterministic simulation, all ${questChain.length} quests and legacy (rev 1, rev 2) quest-save migration. Natural 60s: ${combat.state.totalKills} total kills; ${combat.state.counts.services} services.`);
 
 { // 2026-11-18 野外掉落(初始件)與首領寶箱的舊件照「自動整理」處理:自動賣出時倉庫不會有初始裝備;放進倉庫時照舊收著
