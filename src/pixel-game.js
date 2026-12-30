@@ -251,7 +251,7 @@ const integer = (n, fallback, min = 0, max = 1e9) => Math.floor(number(n, fallba
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const result = (ok, message) => ({ ok, message });
 const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
-const xpNeeded = level => Math.round((30 + level * 8) * 1.3);
+const xpNeeded = level => Math.round((30 + level * 8) * 1.4);
 // 2026-11-18 使用者要求拿掉修煉冷卻,只靠學費限制(docs/BALANCE.md「修煉」)。
 // 2026-11-17 修煉重訂:原本 20 金幣＋5 級、冷卻 10 秒 → 一直按修煉,第 8 天就 Lv.100、30 天轉世 94 次(長線目標全被跳過)。
 // 改成:每次給「目前等級 1 級份」的經驗(修煉地每升 1 級多 25%,Lv.5 = 2 級份),學費隨等級平方上漲,冷卻 30 秒;學費照舊付給村莊

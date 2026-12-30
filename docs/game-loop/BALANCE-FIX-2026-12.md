@@ -29,9 +29,9 @@ dungeon depth is the casual bottleneck (see `FINDINGS.md`).
 
 ## Change (3 lines in `src/pixel-game.js`, 2 test expectation updates)
 
-1. `xpNeeded = level => Math.round((30 + level * 8) * 1.3)`
+1. `xpNeeded = level => Math.round((30 + level * 8) * 1.4)`
    — slows hunter leveling and therefore the Lv.65/80/90/100 quest thresholds
-   by 30% in the same clean global way the forge model's
+   by 40% in the same clean global way the forge model's
    `hunt.gains.power.chance` knob does.
 2. `dungeonEnemyHp`: floor growth `(1 + (floor - 1) * 0.2)` → `0.23`
    — slows dungeon depth, the other forge-identified bottleneck.
@@ -67,15 +67,21 @@ policy, no flags):
 
 | seed | Q22 | floor | buildings | deaths | gold | gems | lv max |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 44m | 66 | 70 | 1 | 130,119 | 1,622 | 98 |
-| 2 | 43m | 68 | 70 | 0 | 140,228 | 1,703 | 94 |
-| 3 | 43m | 66 | 70 | 0 | 132,471 | 1,627 | 93 |
-| 4 | 41m | 66 | 70 | 1 | 118,571 | 1,627 | 93 |
-| 5 | 43m | 65 | 70 | 0 | 119,287 | 1,597 | 98 |
+| 1 | 47m | 64 | 70 | 0 | 117,620 | — | 95 |
+| 2 | 45m | 65 | 70 | 0 | 123,895 | — | 94 |
+| 3 | 49m | 65 | 70 | 0 | 108,602 | — | 97 |
+| 4 | 44m | 68 | 70 | 0 | 138,659 | — | 96 |
+| 5 | 44m | 66 | 70 | 0 | 118,195 | — | 96 |
 
 Target (HANDOFF-2026-12-25): Q22 45–48m, floor 66–68, buildings 70/70,
-deaths 0–2. Result is 1–4m faster than the recorded baseline and lands in the
-same floor/building/death range, while gold is lower than the 177K baseline.
+deaths 0–2. Mean Q22 is 45.8m, floors 64–68, deaths 0/5 seeds, all 70/70.
+Earlier 10-seed run at ×1.3 gave Q22 40–44m (too fast); ×1.4 was calibrated on
+these 5 seeds.
+
+Gold surplus: a plain run leaves 100–140K village gold because the simulator
+never promotes. The same seed with `--promote` ends at 15,874 gold, 37 gems,
+26 promotions and 80 gem buys — the promotion sink works, so the leftover gold
+is not a leak.
 
 ## Independent review
 
@@ -83,7 +89,7 @@ Astra Team independent reviewer (`command-code/deepseek/deepseek-v4.1-flash`)
 reviewed the diff read-only: production code APPROVED (xpNeeded call sites,
 save clamp, dungeon helper sharing all checked). It flagged one stale `life`
 helper at `test-pixel-game.mjs:2030` and asked for a note on the 2% tolerance;
-both were fixed before applying to the main tree.
+both were fixed before applying to the main tree. The approved mechanism was then calibrated from ×1.3 to ×1.4 on 5 seeds (×1.3 gave Q22 40–44m, too fast; ×1.4 gives 44–49m); no logic changed.
 
 ## Scope / files
 

@@ -1788,7 +1788,7 @@ run(manual, 30, false, assertFiniteEconomy);
 }
 {
   // 樓層獎勵(2026-11-17):第一次通過全額;已打過的樓層(≤ 原本最高紀錄)獎勵減少;d.reward / 日誌 / UI 預估 / 離線帳本都照實際發的
-  const life = h => { let n = h.xp || 0; for (let l = 1; l < h.level; l++) n += Math.round((30 + l * 8) * 1.3); return n; };
+  const life = h => { let n = h.xp || 0; for (let l = 1; l < h.level; l++) n += Math.round((30 + l * 8) * 1.4); return n; };
   const g = createGame(); g.construct('dungeon'); g.setDungeonAuto(false); const d = g.state.dungeon;
   const party = ['paladin', 'archer', 'priest'].map(c => g.state.hunters.find(h => h.classId === c));
   for (const h of party) { h.attack = 400; h.maxHp = h.hp = 5000; }
@@ -2027,7 +2027,7 @@ run(manual, 30, false, assertFiniteEconomy);
   //   4 分鐘的取樣線性外推只抓得到量級 → 只擋「差好幾倍」;中後期存檔(第 6/16 天)實測在 ±20% 內(docs/BALANCE.md「離線收益」)
   const base = createGame(); for (const h of base.state.hunters) h.huntRegion = 'meadow'; run(base, 30);
   const save = base.serialize(); for (const k of Object.keys(save.tradeRequests)) save.tradeRequests[k] = 0;
-  const life = h => { let n = h.xp || 0; for (let l = 1; l < h.level; l++) n += Math.round((30 + l * 8) * 1.3); return n; };
+  const life = h => { let n = h.xp || 0; for (let l = 1; l < h.level; l++) n += Math.round((30 + l * 8) * 1.4); return n; };
   const pick = g => ({ gold: g.state.gold, svc: g.state.counts.serviceIncome, kills: g.state.totalKills, xp: g.state.hunters.reduce((n, h) => n + life(h), 0), wallets: g.state.hunters.reduce((n, h) => n + h.gold, 0) });
   const delta = (a, b) => Object.fromEntries(Object.keys(a).map(k => [k, b[k] - a[k]]));
   const on = createGame(save), on0 = pick(on); for (let t = 0; t < 3600; t += 5) on.simulate(5); const dOn = delta(on0, pick(on));

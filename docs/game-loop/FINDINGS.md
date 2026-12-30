@@ -148,8 +148,8 @@ has not been re-run/re-tuned against the current HEAD; this should be
 investigated before trusting either the doc targets or the current sim.
 
 **Resolved:** see `BALANCE-FIX-2026-12.md`. The fix slows hunter XP
-(xpNeeded ×1.3) and dungeon depth/attack scaling; 60m seeds 1–5 now finish Q22
-at 41–44m with floor 65–68 and buildings 70/70.
+(xpNeeded ×1.4) and dungeon depth/attack scaling; 60m seeds 1–5 now finish Q22
+at 44–49m with floor 64–68 and buildings 70/70.
 
 ## Rerun
 
