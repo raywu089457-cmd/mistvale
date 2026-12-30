@@ -2522,6 +2522,26 @@ run(manual, 30, false, assertFiniteEconomy);
   const sets = new Set(); let n = now; for (let d = 0; d < 7; d++) { g.setClock(() => n); sets.add(g.dailyBountyList().map(x => x.id).join(',')); n += 24 * 3600 * 1000; }
   assert.ok(sets.size >= 4, 'daily bounties vary from day to day (got ' + sets.size + ' distinct sets in 7 days)');
 }
+{ // 2026-12 競技場賽季：28 天重算、季末依勝場給星晶、生涯最佳保留、存檔往返
+  const g = createGame(); let now = Date.UTC(2026, 11, 20, 4, 0, 0); g.setClock(() => now);
+  g.state.arena.wins = 25; g.state.arena.losses = 3;
+  let si = g.arenaSeasonInfo();
+  assert.equal(si.wins, 25); assert.equal(si.bestWins, 25); assert.equal(si.totalDays, 28); assert.ok(si.daysLeft >= 1 && si.daysLeft <= 28);
+  const saved = g.serialize(); const loaded = createGame(saved, { now: () => now });
+  assert.equal(loaded.arenaSeasonInfo().wins, 25, 'season state survives save/load');
+  const gems0 = g.state.gems;
+  now += 28 * 24 * 3600 * 1000;   // next season
+  si = g.arenaSeasonInfo();
+  assert.equal(si.wins, 0, 'new season resets wins');
+  assert.equal(si.bestWins, 25, 'lifetime best wins is kept');
+  assert.equal(g.state.gems - gems0, 5, 'season with 20+ wins pays 5 gems');
+  assert.equal(g.state.arenaSeason.history.length, 1, 'finished season is archived');
+  assert.equal(g.state.arenaSeason.history[0].wins, 25);
+  // old save without arenaSeason keeps current wins as this season's start
+  const raw = g.serialize(); delete raw.arenaSeason; raw.arena.wins = 7; raw.arena.losses = 1;
+  const old = createGame(JSON.parse(JSON.stringify(raw)), { now: () => now });
+  assert.equal(old.arenaSeasonInfo().wins, 7, 'old save keeps its arena wins');
+}
 console.log(`PASS: ${CLASSES.length} hunters / ${CLASSES.length} classes, wanderer recruitment by affinity, conservation of personal and village gold, paid and emergency services, bounded trading, crafting and gear purchases, upgrades, training, skills, rebirth, difficulty gates, hunting, field boss, death/revival, dungeon combat and save continuation, NPC arena, navigation, malformed saves, pause, deterministic simulation, all ${questChain.length} quests and legacy (rev 1, rev 2) quest-save migration. Natural 60s: ${combat.state.totalKills} total kills; ${combat.state.counts.services} services.`);
 
 { // 2026-11-18 野外掉落(初始件)與首領寶箱的舊件照「自動整理」處理:自動賣出時倉庫不會有初始裝備;放進倉庫時照舊收著

@@ -274,6 +274,10 @@ const DAILY_METRICS = {
   trained: s => s.counts?.trained || 0, gearCrafted: s => s.counts?.gearCrafted || 0,
 };
 const DAILY_METRIC_KEYS = Object.keys(DAILY_METRICS);
+// 2026-12 競技場賽季：每 28 天（真實時間）一季，季末依上季勝場給星晶，勝敗與對手曲線重新開始；生涯最佳保留
+const ARENA_SEASON_DAYS = 28;
+const ARENA_SEASON_REWARDS = [{ wins: 50, gems: 10 }, { wins: 20, gems: 5 }, { wins: 5, gems: 2 }];
+const arenaSeasonReward = wins => ARENA_SEASON_REWARDS.find(r => wins >= r.wins)?.gems || 0;
 // 2026-11-18 使用者要求拿掉修煉冷卻,只靠學費限制(docs/BALANCE.md「修煉」)。
 // 2026-11-17 修煉重訂:原本 20 金幣＋5 級、冷卻 10 秒 → 一直按修煉,第 8 天就 Lv.100、30 天轉世 94 次(長線目標全被跳過)。
 // 改成:每次給「目前等級 1 級份」的經驗(修煉地每升 1 級多 25%,Lv.5 = 2 級份),學費隨等級平方上漲,冷卻 30 秒;學費照舊付給村莊
@@ -932,6 +936,29 @@ export function createGame(saved = null, opts = {}) {
     state.gems = (state.gems || 0) + gems;
     for (const h of state.hunters) updateStats(h, true);
     log(`魔物圖鑑里程碑：${type} 累計擊殺 ${after} 隻，村莊獲得 ${gems} 星晶！`, 'success');
+  }
+  function ensureArenaSeason() {
+    const day = localDayIndex(realNow());
+    const idx = Math.floor(day / ARENA_SEASON_DAYS);
+    const cur = state.arenaSeason;
+    if (cur && cur.index === idx) { cur.bestWins = Math.max(cur.bestWins || 0, state.arena?.wins || 0); return cur; }
+    if (cur && state.arena?.active) return cur;
+    if (cur) {
+      const wins = state.arena?.wins || 0;
+      const gems = arenaSeasonReward(wins);
+      if (gems > 0) { state.gems = (state.gems || 0) + gems; log(`競技場賽季結束：上季 ${wins} 勝，獲得 ${gems} 星晶。`, 'success'); }
+      const history = [...(cur.history || []), { index: cur.index, wins, bestWins: Math.max(cur.bestWins || 0, wins), day }].slice(-12);
+      state.arenaSeason = { index: idx, bestWins: Math.max(cur.bestWins || 0, wins), history };
+      if (state.arena) { state.arena.wins = 0; state.arena.losses = 0; state.arena.hunterIds = []; }
+      return state.arenaSeason;
+    }
+    state.arenaSeason = { index: idx, bestWins: state.arena?.wins || 0, history: [] };
+    return state.arenaSeason;
+  }
+  function arenaSeasonInfo() {
+    const s = ensureArenaSeason(), day = localDayIndex(realNow()), dayIn = ((day % ARENA_SEASON_DAYS) + ARENA_SEASON_DAYS) % ARENA_SEASON_DAYS;
+    const wins = state.arena?.wins || 0;
+    return { season: s.index, day: dayIn + 1, daysLeft: ARENA_SEASON_DAYS - dayIn, totalDays: ARENA_SEASON_DAYS, wins, losses: state.arena?.losses || 0, bestWins: Math.max(s.bestWins || 0, wins), nextReward: arenaSeasonReward(wins), rewards: ARENA_SEASON_REWARDS };
   }
   function dailyPick(day) {
     const hash = i => { let x = (Math.imul(day | 0, 374761393) + Math.imul(i + 1, 668265263)) >>> 0; x = Math.imul(x ^ (x >>> 13), 1274126177) >>> 0; return (x ^ (x >>> 16)) >>> 0; };
@@ -3956,7 +3983,7 @@ export function createGame(saved = null, opts = {}) {
     clearPendingHits();
     recentDowns.length = 0;
     for (const key of Object.keys(state)) delete state[key];
-    Object.assign(state, { version: 4, layoutRevision: LAYOUT_REVISION, worldRevision: 5, region: 'meadow', visitedRegions:['village','meadow'], gold: 1500, wood: 160, ore: 120, herb: 60, cloth: 60, flour: 80, leather: 50, gems: 20, time: 0, paused: false, speed: 1, difficulty: 0, kills: 0, totalKills: 0, bossKills: 0, codex: {}, recruited: 0, wandererDue: 0, wandererNextAt: null, hunters: [], enemies: [], buildings: Object.fromEntries(BUILDINGS.map(b => [b.id, UNBUILT.has(b.id) ? 0 : 1])), layout: Object.fromEntries(BUILDINGS.map(b => [b.id, { x: b.x, z: b.z }])), stocks: { food: 30, drink: 30, bed: 30, bandage: 30 }, craftTargets: Object.fromEntries(PRODUCT_KEYS.map(k => [k, 0])), gearStock: emptyGearStock(), gearStorage: [], gearSeq: 1, items: {}, villageBuffs: {}, gearCodex: {}, tradeRequests: { wood: 30, ore: 40, herb: 30, cloth: 30, flour: 40, leather: 30 }, tradeStanding: Object.fromEntries(MATERIAL_KEYS.map(k => [k, false])), autoJunk: 'sell', counts: { crafted: 0, foodCrafted: 0, traded: 0, gearCrafted: 0, weaponsCrafted: 0, gearSold: 0, gearUpgrades: 0, gearIncome: 0, services: 0, basicServices: 0, serviceIncome: 0, dungeonWins: 0, rebirths: 0, deaths: 0, trained: 0, hunterGold: 0, hunterPay: 0, wanderGold: 0, wanderPay: 0 }, effects: [], log: [], quest: { index: 0, claimed: false }, questRevision: QUEST_REVISION, questFinalPaid: false, expedition: { active: false, bossHp: 0, bossMaxHp: 1150, cooldown: 0, elapsed: 0 }, dungeon: { active: false, floor: 1, bestFloor: 0, wave: 0, enemyHp: 0, enemyMaxHp: 0, time: 0, hunterIds: [], reward: {}, cooldown: 0, phase: '待命', attackTimer: 1, foes: [], events: [], auto: false, startFloor: 0, rest: 0 }, healCooldown: 0, capacity: Math.max(8, CLASSES.length + 2), spawnTimer: 0, seed: 918273, nextId: 0, rally: null, dispatchTeams: defaultDispatchTeams(), regionDensity: normalizeRegionDensity(null), daily: null, settings: { ...DEFAULT_SETTINGS } });
+    Object.assign(state, { version: 4, layoutRevision: LAYOUT_REVISION, worldRevision: 5, region: 'meadow', visitedRegions:['village','meadow'], gold: 1500, wood: 160, ore: 120, herb: 60, cloth: 60, flour: 80, leather: 50, gems: 20, time: 0, paused: false, speed: 1, difficulty: 0, kills: 0, totalKills: 0, bossKills: 0, codex: {}, recruited: 0, wandererDue: 0, wandererNextAt: null, hunters: [], enemies: [], buildings: Object.fromEntries(BUILDINGS.map(b => [b.id, UNBUILT.has(b.id) ? 0 : 1])), layout: Object.fromEntries(BUILDINGS.map(b => [b.id, { x: b.x, z: b.z }])), stocks: { food: 30, drink: 30, bed: 30, bandage: 30 }, craftTargets: Object.fromEntries(PRODUCT_KEYS.map(k => [k, 0])), gearStock: emptyGearStock(), gearStorage: [], gearSeq: 1, items: {}, villageBuffs: {}, gearCodex: {}, tradeRequests: { wood: 30, ore: 40, herb: 30, cloth: 30, flour: 40, leather: 30 }, tradeStanding: Object.fromEntries(MATERIAL_KEYS.map(k => [k, false])), autoJunk: 'sell', counts: { crafted: 0, foodCrafted: 0, traded: 0, gearCrafted: 0, weaponsCrafted: 0, gearSold: 0, gearUpgrades: 0, gearIncome: 0, services: 0, basicServices: 0, serviceIncome: 0, dungeonWins: 0, rebirths: 0, deaths: 0, trained: 0, hunterGold: 0, hunterPay: 0, wanderGold: 0, wanderPay: 0 }, effects: [], log: [], quest: { index: 0, claimed: false }, questRevision: QUEST_REVISION, questFinalPaid: false, expedition: { active: false, bossHp: 0, bossMaxHp: 1150, cooldown: 0, elapsed: 0 }, dungeon: { active: false, floor: 1, bestFloor: 0, wave: 0, enemyHp: 0, enemyMaxHp: 0, time: 0, hunterIds: [], reward: {}, cooldown: 0, phase: '待命', attackTimer: 1, foes: [], events: [], auto: false, startFloor: 0, rest: 0 }, healCooldown: 0, capacity: Math.max(8, CLASSES.length + 2), spawnTimer: 0, seed: 918273, nextId: 0, rally: null, dispatchTeams: defaultDispatchTeams(), regionDensity: normalizeRegionDensity(null), daily: null, arenaSeason: null, settings: { ...DEFAULT_SETTINGS } });
     rebuildNavigation();
     state.arena = { active: false, wins: 0, losses: 0, enemyHp: 0, enemyMaxHp: 0, time: 0, hunterIds: [], cooldown: 0, phase: '待命', attackTimer: 1, opponent: '暮林訓練隊', reward: 0 };
     // 2026-10-28:開局每個職業各一隻(職業數變動時自動跟著長)
@@ -4067,6 +4094,9 @@ export function createGame(saved = null, opts = {}) {
       : {};
     state.daily = source.daily && typeof source.daily === 'object' && Number.isFinite(Number(source.daily.day)) && source.daily.base && typeof source.daily.base === 'object'
       ? { day: integer(source.daily.day, 0, 0, 1e8), base: Object.fromEntries(DAILY_METRIC_KEYS.map(k => [k, integer(source.daily.base[k], 0, 0, 1e9)])), claimed: Array.isArray(source.daily.claimed) ? [...new Set(source.daily.claimed.filter(x => typeof x === 'string' && DAILY_BOUNTY_POOL.some(b => b.id === x)).slice(0, 12))] : [] }
+      : null;
+    state.arenaSeason = source.arenaSeason && typeof source.arenaSeason === 'object' && Number.isFinite(Number(source.arenaSeason.index))
+      ? { index: integer(source.arenaSeason.index, 0, 0, 1e8), bestWins: integer(source.arenaSeason.bestWins, 0, 0, 1e7), history: Array.isArray(source.arenaSeason.history) ? source.arenaSeason.history.filter(h => h && typeof h === 'object').slice(-12).map(h => ({ index: integer(h.index, 0, 0, 1e8), wins: integer(h.wins, 0, 0, 1e7), bestWins: integer(h.bestWins, 0, 0, 1e7), day: integer(h.day, 0, 0, 1e8) })) : [] }
       : null;
     state.kills = state.totalKills;
     state.buildings.hall = integer(source.buildings?.hall, 1, 1, 5);
@@ -4314,6 +4344,7 @@ export function createGame(saved = null, opts = {}) {
     tick(dt) {
       if (state.paused || !Number.isFinite(dt) || dt <= 0) return;
       ensureDaily();
+      ensureArenaSeason();
       let remaining = Math.min(dt, 30) * number(state.speed, 1, 1, 3);
       while (remaining > 1e-7) { const size = Math.min(0.1, remaining); step(size); remaining -= size; }
     },
@@ -5383,6 +5414,7 @@ export function createGame(saved = null, opts = {}) {
     },
     dailyBountyList,
     claimDailyBounty,
+    arenaSeasonInfo,
     monsterCodexSummary() {
       const seen = state.codex || {};
       let reached = 0;
