@@ -1,0 +1,545 @@
+{
+  "format": 1,
+  "title": "Mistvale long game (years)",
+  "kind": "game",
+  "pitch": "The village already runs itself. What keeps a player here for years is choosing which hunters to carry through endless rebirths, filling the collection, climbing the ladder and coming back for the daily and seasonal reasons to care.",
+  "players": {
+    "who": "Returning idle-RPG players who like collecting, optimizing and seasonal ladders",
+    "min": 1,
+    "max": 1
+  },
+  "session": "A few minutes: collect offline loot, do daily bounties, push a dungeon floor, promote/rebirth, check the codex and ladder",
+  "lasts": 365,
+  "drives": {
+    "accomplishment": 8,
+    "ownership": 7,
+    "unpredictability": 5,
+    "social": 4,
+    "meaning": 3
+  },
+  "resources": [
+    {
+      "id": "gold",
+      "name": "Village gold",
+      "kind": "spend",
+      "start": 500
+    },
+    {
+      "id": "material",
+      "name": "Loot materials",
+      "kind": "spend",
+      "start": 20
+    },
+    {
+      "id": "gem",
+      "name": "Gems",
+      "kind": "spend",
+      "start": 0
+    },
+    {
+      "id": "power",
+      "name": "Strongest hunter level",
+      "kind": "progress",
+      "start": 1
+    },
+    {
+      "id": "floor",
+      "name": "Dungeon best floor",
+      "kind": "progress",
+      "start": 0
+    },
+    {
+      "id": "rebirths",
+      "name": "Total rebirths",
+      "kind": "progress",
+      "start": 0
+    },
+    {
+      "id": "bonus",
+      "name": "Permanent rebirth bonus",
+      "kind": "progress",
+      "start": 1
+    },
+    {
+      "id": "rarity",
+      "name": "Top hunter rarity tier",
+      "kind": "progress",
+      "start": 1
+    },
+    {
+      "id": "codex",
+      "name": "Codex entries",
+      "kind": "progress",
+      "start": 0,
+      "cap": 350
+    },
+    {
+      "id": "ladder",
+      "name": "Arena ladder wins",
+      "kind": "progress",
+      "start": 0
+    },
+    {
+      "id": "tier",
+      "name": "Ascension tier",
+      "kind": "progress",
+      "start": 1
+    },
+    {
+      "id": "daily",
+      "name": "Daily bounties left",
+      "kind": "limit",
+      "start": 3,
+      "resets": true
+    }
+  ],
+  "actions": [
+    {
+      "id": "hunt",
+      "name": "Hunters hunt on their own",
+      "does": "Auto-hunting brings loot, gold and experience, and sometimes a new codex entry.",
+      "gains": {
+        "material": {
+          "amount": [
+            1,
+            3
+          ]
+        },
+        "gold": {
+          "amount": [
+            5,
+            12
+          ],
+          "per": "rarity"
+        },
+        "power": {
+          "amount": 1,
+          "per": "bonus",
+          "chance": 0.4
+        },
+        "codex": {
+          "amount": 1,
+          "chance": 0.2
+        }
+      },
+      "risk": {
+        "chance": 0.08,
+        "lose": {
+          "gold": 10
+        }
+      },
+      "choice": "Stay in the safe zone, or move to the region that matches your strongest hunter for better codex odds.",
+      "feedback": "Loot pops, the codex ticks up, and a hunter walks it all home.",
+      "cards": [
+        "caretaker",
+        "collection-set"
+      ]
+    },
+    {
+      "id": "dungeon",
+      "name": "Push the endless dungeon",
+      "does": "Send a party one floor deeper. Every floor pays gems and materials, every ten floors a boss chest.",
+      "costs": {
+        "material": 6
+      },
+      "gains": {
+        "floor": [
+          1,
+          2
+        ],
+        "gem": {
+          "amount": 1,
+          "chance": 0.3
+        },
+        "codex": {
+          "amount": 1,
+          "chance": 0.3
+        }
+      },
+      "risk": {
+        "chance": 0.15,
+        "lose": {
+          "material": 4
+        }
+      },
+      "choice": "Push one more floor with a tired party, or stop and heal for tomorrow.",
+      "feedback": "The party vanishes through the door and comes back with a glowing chest.",
+      "cards": [
+        "rising-challenge",
+        "big-test",
+        "rare-find"
+      ]
+    },
+    {
+      "id": "arena-run",
+      "name": "Climb the seasonal arena ladder",
+      "does": "Three hunters fight the NPC ladder. Wins pay gold, gems and ladder rating; the ladder resets each season.",
+      "costs": {
+        "daily": 1
+      },
+      "gains": {
+        "gold": 120,
+        "gem": {
+          "amount": 1,
+          "chance": 0.2
+        },
+        "power": {
+          "amount": 1,
+          "chance": 0.3
+        },
+        "ladder": 1
+      },
+      "risk": {
+        "chance": 0.3,
+        "lose": {
+          "gold": 20
+        }
+      },
+      "choice": "Spend today's attempt on the ladder, or save the squad for the dungeon boss.",
+      "feedback": "The arena gate opens and the ladder number moves up or down.",
+      "cards": [
+        "seasons",
+        "small-league",
+        "show-and-tell"
+      ]
+    },
+    {
+      "id": "daily-quest",
+      "name": "Daily bounties",
+      "does": "Three short bounties a day pay gold, materials and a gem.",
+      "costs": {
+        "daily": 1
+      },
+      "gains": {
+        "gold": 200,
+        "material": 10,
+        "gem": 1
+      },
+      "feedback": "The bounty board stamps today's three seals.",
+      "cards": [
+        "streak",
+        "event-deck"
+      ]
+    },
+    {
+      "id": "promote",
+      "name": "Promote a hunter's rarity",
+      "does": "Spend village gold and gems to raise one hunter one rarity tier.",
+      "needs": {
+        "power": 25
+      },
+      "costs": {
+        "gold": {
+          "amount": 1200,
+          "per": "rarity"
+        },
+        "gem": {
+          "amount": 4,
+          "per": "rarity"
+        }
+      },
+      "gains": {
+        "rarity": 1
+      },
+      "choice": "Spend a building's worth of gold on one hunter, or spread it across the roster.",
+      "feedback": "The hunter card frame turns a new colour and their stats jump.",
+      "cards": [
+        "collection-set",
+        "rare-find"
+      ]
+    },
+    {
+      "id": "rebirth-hunter",
+      "name": "Rebirth a Lv.100 hunter",
+      "does": "Reset one Lv.100 hunter to Lv.1 at the sanctuary, keep a permanent bonus and count one rebirth.",
+      "needs": {
+        "power": 100,
+        "floor": 20
+      },
+      "costs": {
+        "power": 100,
+        "gem": 3
+      },
+      "gains": {
+        "bonus": 1,
+        "rebirths": 1
+      },
+      "choice": "Rebirth now for the permanent bonus, or push the dungeon one more floor first.",
+      "feedback": "Light pours out of the sanctuary and the hunter starts again, stronger than before.",
+      "cards": [
+        "rising-challenge",
+        "mastery-marks"
+      ]
+    },
+    {
+      "id": "raise-tier",
+      "name": "Ascend to a harder cycle",
+      "does": "After five rebirths, the village can enter the next ascension tier: monsters are tougher, everything pays more.",
+      "needs": {
+        "rebirths": 5,
+        "ladder": 20
+      },
+      "gains": {
+        "tier": 1
+      },
+      "choice": "Stay in a comfortable tier and farm, or ascend for better returns and risk.",
+      "feedback": "The sky changes colour over the village and the hunters look up.",
+      "cards": [
+        "new-verb",
+        "seasons",
+        "rising-challenge"
+      ],
+      "costs": {
+        "gold": {
+          "amount": 1500,
+          "per": "tier"
+        },
+        "gem": {
+          "amount": 6,
+          "per": "tier"
+        }
+      }
+    },
+    {
+      "id": "showcase",
+      "name": "Show the collection",
+      "does": "Every set of codex entries fills the village museum slot and pays a small gem reward.",
+      "needs": {
+        "codex": 20
+      },
+      "gains": {
+        "gem": 2,
+        "gold": 100
+      },
+      "choice": "Keep hunting for the last missing entries, or spend the afternoon showing off the set.",
+      "feedback": "Visitors stand in front of the display cases and the codex page glows.",
+      "cards": [
+        "collection-set",
+        "leave-a-mark"
+      ],
+      "costs": {
+        "material": 12
+      }
+    },
+    {
+      "id": "buy-gem",
+      "name": "Buy a bundle of gems from the merchant",
+      "does": "Pay village gold for a gem at the trading post.",
+      "costs": {
+        "gold": 2500
+      },
+      "gains": {
+        "gem": 10
+      },
+      "feedback": "A small glowing gem lands in the chest.",
+      "choice": "Spend the spare gold on gems now, or keep it for a rarity promotion."
+    }
+  ],
+  "loops": [
+    {
+      "id": "hunt-round",
+      "name": "A round of hunting",
+      "scale": "moment",
+      "steps": [
+        "hunt"
+      ],
+      "repeat": 8
+    },
+    {
+      "id": "gem-buying",
+      "name": "Buy gems with spare gold",
+      "scale": "moment",
+      "steps": [
+        "buy-gem"
+      ],
+      "repeat": 1
+    },
+    {
+      "id": "evening",
+      "name": "One evening in the long game",
+      "scale": "session",
+      "steps": [
+        "hunt-round",
+        "dungeon?",
+        "arena-run?",
+        "daily-quest?",
+        "promote?",
+        "rebirth-hunter?",
+        "raise-tier?",
+        "showcase?",
+        "gem-buying?"
+      ]
+    },
+    {
+      "id": "legacy",
+      "name": "A hunter's whole life",
+      "scale": "long",
+      "steps": [
+        "rebirth-hunter?"
+      ],
+      "repeat": 1
+    }
+  ],
+  "rules": [
+    {
+      "id": "setup",
+      "type": "setup",
+      "text": "The village starts with gold, seven hunters and a hall. Everything else is built from here."
+    },
+    {
+      "id": "order",
+      "type": "turn",
+      "text": "Hunters {hunt} without the player. Each evening the player picks which daily attempts and long-term tracks to spend: {dungeon}, {arena-run}, {promote}, {rebirth-hunter}."
+    },
+    {
+      "id": "daily-reset",
+      "type": "care",
+      "text": "Bounties and arena attempts come back every day. If a player misses a day, nothing is lost and no streak is broken by force."
+    },
+    {
+      "id": "offline",
+      "type": "care",
+      "text": "Away from the game the village keeps hunting for up to 8 hours; nothing is lost, and the game tells you what happened."
+    },
+    {
+      "id": "no-dead-end",
+      "type": "limit",
+      "text": "Every tier can always be farmed at the player's own pace; ascending is optional and never takes away what is already owned."
+    },
+    {
+      "id": "long-road",
+      "type": "score",
+      "text": "Rebirths, dungeon floors, arena wins, rarity and codex entries all count toward the everlasting record."
+    }
+  ],
+  "journey": {
+    "discovery": {
+      "goal": "The first evening, a hunter brings back loot and the codex gains its first entry.",
+      "cards": [
+        "first-win",
+        "collection-set"
+      ]
+    },
+    "onboarding": {
+      "goal": "By the first week the player has done a daily bounty, a promotion and a dungeon run without being told.",
+      "cards": [
+        "streak",
+        "visible-progress"
+      ]
+    },
+    "scaffolding": {
+      "goal": "Mid-game the player picks a long-term project: push the dungeon, climb the ladder, or complete the codex.",
+      "cards": [
+        "seasons",
+        "rising-challenge",
+        "mastery-marks"
+      ]
+    },
+    "endgame": {
+      "goal": "Endless ascension tiers, seasonal ladders and codex completion give a reason to return every week for years.",
+      "cards": [
+        "leave-a-mark",
+        "rare-find",
+        "small-league"
+      ]
+    }
+  },
+  "tests": [
+    {
+      "id": "veteran",
+      "name": "Plays every evening for a year, does every optional step",
+      "sessions": 365,
+      "expect": [
+        {
+          "of": "rebirths",
+          "amount": [
+            100,
+            100000
+          ]
+        },
+        {
+          "of": "floor",
+          "amount": [
+            200,
+            100000
+          ]
+        },
+        {
+          "of": "codex",
+          "amount": [
+            200,
+            350
+          ]
+        },
+        {
+          "of": "ladder",
+          "amount": [
+            100,
+            100000
+          ]
+        },
+        {
+          "of": "tier",
+          "amount": [
+            2,
+            50
+          ]
+        }
+      ]
+    },
+    {
+      "id": "busy",
+      "name": "Plays a few evenings a week and skips half the optional steps",
+      "player": {
+        "skips": 0.5
+      },
+      "sessions": 365,
+      "expect": [
+        {
+          "of": "rebirths",
+          "amount": [
+            30,
+            100000
+          ]
+        },
+        {
+          "of": "codex",
+          "amount": [
+            100,
+            350
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ladder-fan",
+      "name": "Never touches the dungeon, only hunts and climbs the arena",
+      "player": {
+        "avoids": [
+          "dungeon"
+        ]
+      },
+      "sessions": 365,
+      "expect": [
+        {
+          "of": "ladder",
+          "amount": [
+            100,
+            100000
+          ]
+        }
+      ]
+    }
+  ],
+  "accept": [
+    {
+      "check": "snowball",
+      "on": "power",
+      "because": "Prestige growth is the point of an idle game. The real game caps a hunter at Lv.100 and resets on rebirth; this model lets the multiplier compound to show long-term runaway."
+    },
+    {
+      "check": "reward-heavy",
+      "because": "The core loop is a cosy idle game; the reward is the village visibly growing. Year-long retention comes from collection, ladder and ascension goals, not from novel verbs every evening."
+    }
+  ]
+}
