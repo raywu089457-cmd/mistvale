@@ -103,7 +103,7 @@ flowchart LR
 
 The hunters in the field fight monsters and drag the loot home.
 
-- **Gives:** 2 to 5 Loot materials, 15 to 40 Village gold for each Top hunter rarity tier, 1 Strongest hunter level for each Permanent rebirth bonus (50% of the time)
+- **Gives:** 2 to 5 Loot materials, 15 to 40 Village gold for each Top hunter rarity tier, 1 Strongest hunter level for each Permanent rebirth bonus (40% of the time)
 - **Risk:** 10% chance to lose 10 Village gold
 - **Choice:** Leave the hunters in the safe forest, or push them into a harder zone for more loot and more risk.
 - **Feedback:** Loot drops pop out of each monster and the hunter walks it back to the village.
@@ -303,42 +303,42 @@ The third column counts what is written in the actions and phases. It shows emph
 
 | Action | First done in session | Times per session |
 | --- | --- | --- |
-| Hunters hunt on their own | 1 | 6.2 |
-| Buy loot at the trading post | 1 | 0.7 |
-| Cook meals | 1 | 0.7 |
-| Hunters buy supplies | 1 | 0.7 |
-| Forge gear | 1 | 0.7 |
-| Hunters buy gear | 1 | 0.7 |
-| Upgrade a building | 2 | 0.6 |
-| Train and enhance | 1 | 0.7 |
+| Hunters hunt on their own | 1 | 6.7 |
+| Buy loot at the trading post | 1 | 0.8 |
+| Cook meals | 1 | 0.8 |
+| Hunters buy supplies | 1 | 0.8 |
+| Forge gear | 1 | 0.8 |
+| Hunters buy gear | 1 | 0.8 |
+| Upgrade a building | 2 | 0.7 |
+| Train and enhance | 1 | 0.8 |
 | Send a dungeon party | 3 | 0.7 |
-| Claim a quest chapter | 1 | 0.7 |
-| Rebirth a Lv.100 hunter | 17 | 0 |
-| Promote a hunter rarity | 11 | 0 |
-| Enter the arena ladder | 4 | 0.6 |
-| Hunt a harder zone | 7 | 0.5 |
+| Claim a quest chapter | 1 | 0.8 |
+| Rebirth a Lv.100 hunter | 19 | 0 |
+| Promote a hunter rarity | 12 | 0 |
+| Enter the arena ladder | 4 | 0.7 |
+| Hunt a harder zone | 8 | 0.5 |
 
-- `first-prestige` (win) ends 30% of sessions.
+- `first-prestige` (win) ends 22% of sessions.
 
 ## Tests
 
 ### Plays every evening, does every optional step: holds
 
-- The rule "first-prestige" comes up in 95.5% of plays, wanted 70% to 100%
-- The rule "first-prestige" first comes up in session 17, wanted 12 to 26
-- "Quest chapters done" at the end: 20, wanted 10 to 22
+- The rule "first-prestige" comes up in 94% of plays, wanted 70% to 100%
+- The rule "first-prestige" first comes up in session 19, wanted 12 to 26
+- "Quest chapters done" at the end: 22, wanted 10 to 22
 - 0% of plays run out of things to do, wanted none
 
 ### Someone who skips the optional village chores one evening in three: holds
 
-- The rule "first-prestige" comes up in 48.5% of plays, wanted 20% to 90%
-- "Strongest hunter level" at the end: 37, wanted 1 to 400
+- The rule "first-prestige" comes up in 41% of plays, wanted 20% to 90%
+- "Strongest hunter level" at the end: 100, wanted 1 to 400
 - 0% of plays run out of things to do, wanted none
 
 ### What if the village started with only 100 gold instead of 500?: holds
 
-- The rule "first-prestige" comes up in 96.5% of plays, wanted 70% to 100%
-- "Quest chapters done" at the end: 21, wanted 10 to 22
+- The rule "first-prestige" comes up in 94.5% of plays, wanted 70% to 100%
+- "Quest chapters done" at the end: 22, wanted 10 to 22
 - 0% of plays run out of things to do, wanted none
 
 ## Decided on purpose

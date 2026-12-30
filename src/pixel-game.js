@@ -251,7 +251,7 @@ const integer = (n, fallback, min = 0, max = 1e9) => Math.floor(number(n, fallba
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const result = (ok, message) => ({ ok, message });
 const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
-const xpNeeded = level => 30 + level * 8;
+const xpNeeded = level => Math.round((30 + level * 8) * 1.3);
 // 2026-11-18 使用者要求拿掉修煉冷卻,只靠學費限制(docs/BALANCE.md「修煉」)。
 // 2026-11-17 修煉重訂:原本 20 金幣＋5 級、冷卻 10 秒 → 一直按修煉,第 8 天就 Lv.100、30 天轉世 94 次(長線目標全被跳過)。
 // 改成:每次給「目前等級 1 級份」的經驗(修煉地每升 1 級多 25%,Lv.5 = 2 級份),學費隨等級平方上漲,冷卻 30 秒;學費照舊付給村莊
@@ -2591,7 +2591,7 @@ export function createGame(saved = null, opts = {}) {
     state.quest.complete = state.quest.progress >= state.quest.target;
   }
 
-  function dungeonEnemyHp(floor, wave) { return Math.round((220 + floor * 80) * (1 + (wave - 1) * 0.25) * (1 + (floor - 1) * 0.2)); }
+  function dungeonEnemyHp(floor, wave) { return Math.round((220 + floor * 80) * (1 + (wave - 1) * 0.25) * (1 + (floor - 1) * 0.23)); }
 
   // ── 地下城(2026-10-30 改版:橫條戰鬥畫面) ──
   // 每層 3 波,每波 1–3 隻真的魔物(總血量 = 舊版那一波的血量,難度不變),素材用野外同一套魔物表:每 3 層換一區(由易到難)。
@@ -2609,7 +2609,7 @@ export function createGame(saved = null, opts = {}) {
   const DG_TIRED_BELOW = 15, DG_TIRED_MULT = 0.6, dgTired = h => h.satiety < DG_TIRED_BELOW || h.stamina < DG_TIRED_BELOW;
   // 2026-12-25 平衡共同解：DG_FIT_TIME 改為 0.95（171s，扣除 2 次波間 3.2s，不再放行必逾時的樓層）。
   const DG_FIT_MIN_HP = 0.35, DG_FIT_RISK = 0.6, DG_FIT_TIME = 0.95, DG_RETREAT_RISK = 1, DG_HEAL_EFF = 0.6, DG_UNLUCKY = 1.5;
-  function dgFoeAttack(floor, wave) { return 13 + Math.round(floor * 4.2) + wave * 2; }
+  function dgFoeAttack(floor, wave) { return 13 + Math.round(floor * 4.4) + wave * 2; }
   // 地下城帳本:離線取樣那段時間裡地下城發了多少獎勵 → offlineFinish 算「野外速率」時扣掉,地下城自己另外照實模擬(不會重複算)
   let dgLedger = null;
   // gear/gearWander/gearPay:取樣期裡獵人(依 id)/流浪英雄買裝備花的錢 → 外推時不重複算(裝備庫存離線不會補貨)

@@ -126,7 +126,7 @@ where the model is a simplification, not a recommendation:
    model (gem cost on rebirth, 20% dungeon risk) are model artifacts; the live
    balance document already addresses the underlying systems.
 
-## progression-sim drift (observed 2026-12)
+## progression-sim drift (observed 2026-12; fixed in BALANCE-FIX-2026-12.md)
 
 Running `tools/progression-sim.mjs` against the current HEAD does **not**
 match the numbers recorded in `docs/BALANCE.md` (2026-11-16 targets).
@@ -146,6 +146,10 @@ are the December commits to crafting/gear (`5284eb1`, `5c84ce8`) and the
 automatic difficulty escalation to 噩夢 seen in the output. `docs/BALANCE.md`
 has not been re-run/re-tuned against the current HEAD; this should be
 investigated before trusting either the doc targets or the current sim.
+
+**Resolved:** see `BALANCE-FIX-2026-12.md`. The fix slows hunter XP
+(xpNeeded ×1.3) and dungeon depth/attack scaling; 60m seeds 1–5 now finish Q22
+at 41–44m with floor 65–68 and buildings 70/70.
 
 ## Rerun
 

@@ -113,7 +113,7 @@
         "power": {
           "amount": 1,
           "per": "bonus",
-          "chance": 0.5
+          "chance": 0.4
         }
       },
       "risk": {
