@@ -74,4 +74,50 @@ for (const [key, cues] of Object.entries(pixelCues)) {
   assert.equal(fx.done(), true, key);
 }
 assert.notDeepEqual(airFrames.get('mage_fire_ring'), airFrames.get('berserk_fire_ring'));
+// The procedural cyclone must stay deterministic across casts, respect
+// terrain cuts in both the vortex and its smoke, and expire without residue.
+{
+  const {mod, ppw} = PIXEL_FIRE.cinder_cyclone;
+  const [w, h] = mod.meta.size, [x, y] = mod.meta.origin;
+  const frame = createFrame(w, h);
+  frame.depth = new Uint8Array(w * h);
+  frame.tracked = true;
+  const land = (u, z) => ({x: u, y: z * .5, dvz: -z / ppw});
+  function sample(t, floorProject = land, part = 'air-3d', options = {}) {
+    const fx = createFx(mod, {x, y, part, seed: 7, floorProject, ...options});
+    fx.update(t);
+    clearFrame(frame);
+    fx.draw(frame, 'front');
+    return frame.color.slice();
+  }
+  const peak = sample(1.03);
+  assert.ok(frame.dy0 < y - 150 && frame.dy1 > y, 'the crown and skirt span the full column');
+  assert.ok(peak.some(c => (c >>> 16 & 255) > 125), 'the hot core shines through the coils');
+  assert.notDeepEqual(peak, sample(1.18), 'the spiral advances');
+  // Isolate the column: animated sparks alone must not satisfy these tests.
+  const body = {smokeOn: 0, crownOn: 0, embersOn: 0};
+  const column = (t, options) => sample(t, land, 'air-3d', {...body, ...options});
+  const core = column(1.03);
+  assert.ok(core.some(Boolean), 'the column is independently drawable');
+  assert.notDeepEqual(core, column(1.03, {seed: 11}), 'the seed changes the shape of the coils');
+  assert.notDeepEqual(core, column(1.032), 'motion is continuous between display frames');
+  assert.deepEqual(core, sample(1.03, null, 'air', body), 'flat terrain preserves the 2D projection');
+  assert.ok(!column(2.02).some(Boolean), 'the column burns out before the smoke');
+  assert.ok(sample(2.02, land, 'air-3d', {columnOn: 0, crownOn: 0, embersOn: 0}).some(Boolean),
+    'smoke hangs in the air after the core is gone');
+  const floor = sample(1.03, null, 'floor-decal');
+  const radius = frame.dx1 - x;
+  sample(1.03, null, 'floor-decal', {radius: 1.2});
+  assert.ok(frame.dx1 - x < radius * .75, 'the seal scales with the spell radius');
+  assert.deepEqual(sample(1.03, null, 'floor'), floor, 'redrawing after resizing restores the seal');
+  for (const t of [.45, 1.03, 2.02]) {
+    const cut = sample(t, (u, z) => u < 0 ? land(u, z) : null);
+    assert.ok(cut.some(Boolean) && frame.dx1 < x, 'no flames or particles cross the waterline');
+    assert.ok(!sample(t, () => null).some(Boolean), 'fully submerged cast is invisible');
+  }
+  assert.deepEqual(sample(1.03), peak, 'replaying a cast restores the same frame');
+  for (const part of ['air-3d', 'floor-decal']) {
+    assert.ok(!sample(mod.meta.duration, land, part).some(Boolean), part + ' clears at expiry');
+  }
+}
 console.log('PASS PixelFX fire VFX: six casts, warning and impact phases, floor and air passes, and expiry.');

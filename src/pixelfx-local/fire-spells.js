@@ -196,12 +196,19 @@ const fireball=sequence(blast,{size:[432,288],origin:[216,192],duration:1.28},
 const impact=sequence(meteor,{...meteor.meta,duration:2.35},meteorClock,warning,fall.delay);
 const eruption=sequence(nuke,{...nuke.meta,duration:3},
   t=>Math.max(0,t-fall.delay)*nuke.meta.duration/(3-fall.delay),warning,fall.delay);
+// The HD-2D exposure and bloom raise the midtones. Leave the highest
+// three values for breaks in the outer coils and the incandescent core.
+const cycloneRamp = [
+  '#48110b','#58160c','#681c0c','#7a210c','#87280c',
+  '#922f0d','#9b3610','#a04013','#a74b17','#b1561a',
+  '#ba6720','#c6782a','#d18f39','#dfac52','#e6d499',
+];
 const funnel=pixel({...cyclone.meta,duration:2.36},(p,t,o)=>{
-  cyclone.draw(p,t*cyclone.meta.duration/2.36,{...o,palette,height:105,width:1.8,radius:1.22});
+  cyclone.draw(p,t*cyclone.meta.duration/2.36,{...o,palette:cycloneRamp});
 });
 
 export const PIXEL_FIRE = {
-  cinder_cyclone:{mod:funnel,ppw:20,light:.22},
+  cinder_cyclone:{mod:funnel,ppw:28,light:.22},
   fire_blast:{mod:fireball,ppw:18},
   mage_fire_ring:{mod:pixel(ringMeta,drawRing(false)),ppw:20},
   berserk_fire_ring:{mod:pixel(ringMeta,drawRing(true)),ppw:20},
